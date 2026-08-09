@@ -35,6 +35,12 @@ type SourceStatusTabProps = {
   onCheckAll: () => void;
 };
 
+const SUCCESS = "text-[#21ce9f]!";
+const WARNING = "text-[#e8b449]!";
+const ERROR = "text-[#ff7772]!";
+const MUTED = "text-[var(--muted)]!";
+const ACCENT = "text-[var(--accent)]!";
+
 function statusLabel(status: SourceStatusItem["status"]) {
   switch (status) {
     case "online":
@@ -58,13 +64,64 @@ function statusLabel(status: SourceStatusItem["status"]) {
   }
 }
 
+function statusColor(status: SourceStatusItem["status"]) {
+  switch (status) {
+    case "online":
+    case "configured":
+      return SUCCESS;
+    case "credentials":
+    case "not-configured":
+    case "warning":
+      return WARNING;
+    case "offline":
+    case "error":
+      return ERROR;
+    case "checking":
+      return ACCENT;
+    case "not-checked":
+      return MUTED;
+  }
+}
+
+function messageColor(source: SourceStatusItem, checking: boolean) {
+  if (checking) return source.skipDuringCheck ? WARNING : MUTED;
+
+  switch (source.status) {
+    case "offline":
+    case "error":
+      return ERROR;
+    case "warning":
+    case "credentials":
+    case "not-configured":
+      return WARNING;
+    default:
+      return MUTED;
+  }
+}
+
+function detailColor(source: SourceStatusItem, checking: boolean) {
+  if (checking && !source.skipDuringCheck) return MUTED;
+
+  switch (source.status) {
+    case "offline":
+    case "error":
+      return ERROR;
+    case "warning":
+    case "credentials":
+    case "not-configured":
+      return WARNING;
+    default:
+      return MUTED;
+  }
+}
+
 function StatusIndicator({ status }: { status: SourceStatusItem["status"] }) {
   switch (status) {
     case "online":
     case "configured":
       return <CheckCircle2 aria-hidden="true" />;
     case "checking":
-      return <Loader2 aria-hidden="true" />;
+      return <Loader2 className="animate-spin" aria-hidden="true" />;
     case "credentials":
     case "not-configured":
       return <KeyRound aria-hidden="true" />;
@@ -97,17 +154,24 @@ function DetailIndicator({
 }
 
 function SourceLogo({ source }: { source: SourceStatusItem }) {
+  const frameClasses =
+    "grid h-7! min-h-7! max-h-7! w-7! min-w-7! max-w-7! flex-[0_0_28px]! place-items-center! overflow-hidden! rounded-[6px] border border-[var(--border)] bg-[var(--surface-2,var(--surface2))] p-0.5! text-[var(--secondary)]!";
+
   if (source.logo) {
     return (
-      <span className="source-status-logo">
-        <img src={source.logo} alt="" />
+      <span className={frameClasses}>
+        <img
+          className="block! h-[22px]! min-h-0! max-h-[22px]! w-[22px]! min-w-0! max-w-[22px]! object-contain! object-center!"
+          src={source.logo}
+          alt=""
+        />
       </span>
     );
   }
 
   return (
     <span
-      className="source-status-logo source-status-logo-fallback"
+      className={`${frameClasses} text-[8px]! leading-none! font-[750]!`}
       aria-hidden="true"
     >
       {source.name.slice(0, 2).toUpperCase()}
@@ -121,113 +185,105 @@ export function SourceStatusTab({
   onCheckAll,
 }: SourceStatusTabProps) {
   return (
-    <div className="source-status-tab">
-      <div className="source-status-header">
-        <div className="settings-heading">
+    <div className="source-status-tab grid w-full min-w-0 gap-4">
+      <div className="flex items-start justify-between gap-[18px] max-[720px]:grid">
+        <div className="settings-heading min-w-0! m-0!">
           <h3>Source Status</h3>
           <p>Check metadata services, credentials and response latency.</p>
         </div>
 
         <button
           type="button"
-          className="primary source-status-check-button"
+          className="primary h-[34px]! min-h-[34px]! w-auto! min-w-[148px]! flex-none! gap-[7px]! px-3! py-[5px]! whitespace-nowrap disabled:cursor-default! disabled:opacity-[0.72]! max-[720px]:justify-self-start"
           disabled={checking}
           onClick={onCheckAll}
         >
           {checking ? (
             <Loader2
-              className="source-status-check-spinner"
+              className="h-[18px]! w-[18px]! animate-spin stroke-[2.1]!"
               aria-hidden="true"
             />
           ) : (
-            <PlugZap aria-hidden="true" />
+            <PlugZap className="h-[15px]! w-[15px]!" aria-hidden="true" />
           )}
           Check All Sources
         </button>
       </div>
 
-      <div className="source-status-grid">
-        {sources.map((source) => (
-          <article
-            key={source.name}
-            className={`source-status-card source-status-${source.status} ${
-              checking && !source.skipDuringCheck
-                ? "source-status-checking-active"
-                : ""
-            }`}
-          >
-            <div className="source-status-card-header">
-              <div className="source-status-identity">
-                <SourceLogo source={source} />
-                <strong title={source.name}>{source.name}</strong>
+      <div className="grid w-full min-w-0 grid-cols-2 gap-3 pb-7 max-[720px]:grid-cols-1">
+        {sources.map((source) => {
+          const activelyChecking = checking && !source.skipDuringCheck;
+          const message = checking
+            ? source.skipDuringCheck
+              ? "Skipped, provider key is not configured"
+              : "Checking service..."
+            : source.message ||
+              source.description ||
+              statusLabel(source.status);
+
+          return (
+            <article
+              key={source.name}
+              className="grid w-full min-w-0 grid-rows-[auto_auto] gap-[11px] rounded-[9px] border border-[var(--border)] bg-[var(--surface)] px-[14px] py-[13px] text-[var(--text)] shadow-[inset_0_1px_rgb(255_255_255_/_3%),0_1px_2px_rgb(0_0_0_/_10%)] transition-[border-color,background,box-shadow] duration-150 [[data-theme=light]_&]:shadow-[inset_0_1px_rgb(255_255_255_/_75%),0_1px_3px_rgb(0_0_0_/_8%)]"
+            >
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-[11px]">
+                  <SourceLogo source={source} />
+                  <strong
+                    className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[13px] leading-[18px] font-[650] text-[var(--text)]"
+                    title={source.name}
+                  >
+                    {source.name}
+                  </strong>
+                </div>
+
+                <span
+                  className={`grid h-6 w-6 min-w-6 flex-[0_0_24px] place-items-center transition-[color,opacity] duration-150 [&_svg]:h-5! [&_svg]:w-5! [&_svg]:stroke-[2]! ${
+                    activelyChecking ? MUTED : statusColor(source.status)
+                  }`}
+                  title={
+                    activelyChecking ? "Checking" : statusLabel(source.status)
+                  }
+                  aria-label={
+                    activelyChecking ? "Checking" : statusLabel(source.status)
+                  }
+                >
+                  {activelyChecking ? null : (
+                    <StatusIndicator status={source.status} />
+                  )}
+                </span>
               </div>
 
-              <span
-                className={`source-status-indicator source-status-indicator-${source.status}`}
-                title={
-                  checking && !source.skipDuringCheck
-                    ? "Checking"
-                    : statusLabel(source.status)
-                }
-                aria-label={
-                  checking && !source.skipDuringCheck
-                    ? "Checking"
-                    : statusLabel(source.status)
-                }
-              >
-                {checking && !source.skipDuringCheck ? null : (
-                  <StatusIndicator status={source.status} />
+              <div className="grid min-h-[27px] min-w-0 grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 border-t border-[var(--border)] pt-[10px]">
+                <span
+                  className={`grid h-4 w-4 place-items-center [&_svg]:h-[14px]! [&_svg]:w-[14px]! [&_svg]:stroke-[2]! ${detailColor(
+                    source,
+                    checking,
+                  )}`}
+                  aria-hidden="true"
+                >
+                  <DetailIndicator source={source} checking={checking} />
+                </span>
+
+                <span
+                  className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[10.5px] leading-[15px] ${messageColor(
+                    source,
+                    checking,
+                  )}`}
+                  title={message}
+                >
+                  {message}
+                </span>
+
+                {!checking && source.latencyMs > 0 && (
+                  <small className="whitespace-nowrap text-[10px] leading-[15px] text-[var(--muted)]! [font-variant-numeric:tabular-nums]">
+                    {source.latencyMs} ms
+                  </small>
                 )}
-              </span>
-            </div>
-
-            <div className="source-status-message-row">
-              <span
-                className="source-status-message-icon source-status-message-icon-detail"
-                aria-hidden="true"
-              >
-                <DetailIndicator source={source} checking={checking} />
-              </span>
-
-              <span
-                className={`source-status-message ${
-                  checking
-                    ? source.skipDuringCheck
-                      ? "source-status-message-warning"
-                      : "source-status-message-checking"
-                    : source.status === "offline" || source.status === "error"
-                      ? "source-status-message-error"
-                      : source.status === "warning" ||
-                          source.status === "credentials" ||
-                          source.status === "not-configured"
-                        ? "source-status-message-warning"
-                        : "source-status-message-normal"
-                }`}
-                title={
-                  checking
-                    ? source.skipDuringCheck
-                      ? "Skipped, provider key is not configured"
-                      : "Checking service..."
-                    : source.message || source.description
-                }
-              >
-                {checking
-                  ? source.skipDuringCheck
-                    ? "Skipped, provider key is not configured"
-                    : "Checking service..."
-                  : source.message ||
-                    source.description ||
-                    statusLabel(source.status)}
-              </span>
-
-              {!checking && source.latencyMs > 0 && (
-                <small className="source-status-latency">
-                  {source.latencyMs} ms
-                </small>
-              )}
-            </div>
-          </article>
-        ))}
+              </div>
+            </article>
+          );
+        })}
       </div>
     </div>
   );
