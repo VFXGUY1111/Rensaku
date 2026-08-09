@@ -4959,13 +4959,6 @@ select {
 .radix-tooltip-arrow {
   fill: var(--surface);
 }
-.select-option-logo {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 auto;
-  object-fit: contain;
-  border-radius: 4px;
-}
 .select-option-swatch {
   width: 10px;
   height: 10px;
@@ -5814,25 +5807,6 @@ select {
   flex: 0 0 auto !important;
 }
 
-/*
- * Provider logos are custom AniLoom content.
- * Keep the same 8px item gap used by SpotiFLAC.
- */
-.select-option-logo {
-  width: 20px !important;
-  height: 20px !important;
-  min-width: 20px !important;
-  flex: 0 0 20px !important;
-  margin: 0 !important;
-  border-radius: 3px !important;
-  object-fit: contain !important;
-}
-
-img.select-option-logo[src=""],
-img.select-option-logo:not([src]) {
-  display: none !important;
-}
-
 /* Stable metadata result cards with contained posters and text. */
 .metadata-results {
   min-height: 0 !important;
@@ -6200,38 +6174,8 @@ img.select-option-logo:not([src]) {
   line-height: 14px !important;
 }
 
-/* Provider logo fallback for unavailable or broken images. */
-.select-option-logo-fallback {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  box-sizing: border-box !important;
-
-  width: 20px !important;
-  height: 20px !important;
-  min-width: 20px !important;
-  flex: 0 0 20px !important;
-
-  margin: 0 !important;
-  overflow: hidden !important;
-
-  border: 1px solid var(--border) !important;
-  border-radius: 4px !important;
-
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface2)) !important;
-
-  color: var(--secondary) !important;
-
-  font-size: 8px !important;
-  font-weight: 700 !important;
-  line-height: 1 !important;
-  letter-spacing: -0.2px !important;
-  text-align: center !important;
-}
-
 /* Enlarge the TMDB artwork without changing the shared text alignment. */
-/* TMDB uses a wide logo, so give only this row additional width. */
-.select-option-logo-wide {
+/* TMDB uses a wide logo {
   width: 38px !important;
   height: 22px !important;
   min-width: 38px !important;
@@ -6248,70 +6192,16 @@ img.select-option-logo:not([src]) {
  */
 
 /* Give every dropdown option containing a logo consistent spacing. */
-.polished-select-content .polished-select-item:has(.select-option-logo) {
+.polished-select-content .polished-select-item.has-option-logo {
   min-height: 44px !important;
   gap: 10px !important;
   padding-left: 8px !important;
   padding-right: 32px !important;
 }
 
-/* Every provider logo gets the same wider layout column. */
-.polished-select-content .select-option-logo {
-  display: block !important;
-  width: 30px !important;
-  height: 25px !important;
-  min-width: 30px !important;
-  max-width: 30px !important;
-  flex: 0 0 30px !important;
-
-  margin: 0 !important;
-  border-radius: 4px !important;
-
-  object-fit: contain !important;
-  object-position: center !important;
-  transform: none !important;
-}
-
-/* Remove the previous special TMDB sizing inside this dropdown. */
-.polished-select-content .select-option-logo-wide {
-  width: 30px !important;
-  height: 25px !important;
-  min-width: 30px !important;
-  max-width: 30px !important;
-  flex: 0 0 30px !important;
-
-  object-fit: contain !important;
-  object-position: center !important;
-  transform: none !important;
-}
-
-/* Failed-logo fallback occupies the same logo column. */
-.polished-select-content .select-option-logo-fallback {
-  display: inline-flex !important;
-  width: 30px !important;
-  height: 25px !important;
-  min-width: 30px !important;
-  max-width: 30px !important;
-  flex: 0 0 30px !important;
-
-  align-items: center !important;
-  justify-content: center !important;
-  box-sizing: border-box !important;
-
-  margin: 0 !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 5px !important;
-  background: var(--surface2) !important;
-  color: var(--secondary) !important;
-
-  font-size: 9px !important;
-  font-weight: 700 !important;
-  line-height: 1 !important;
-}
-
 /* Make the ItemText wrapper use the remaining width. */
 .polished-select-content
-  .polished-select-item:has(.select-option-logo)
+  .polished-select-item.has-option-logo
   > span:not(.polished-select-indicator) {
   min-width: 0 !important;
   max-width: none !important;
@@ -6321,7 +6211,7 @@ img.select-option-logo:not([src]) {
 
 /* Keep all provider names aligned after the 32px logo column. */
 .polished-select-content
-  .polished-select-item:has(.select-option-logo)
+  .polished-select-item.has-option-logo
   .polished-select-copy {
   min-width: 0 !important;
   width: 100% !important;
@@ -7553,27 +7443,6 @@ img.select-option-logo:not([src]) {
 /* Use the accent's contrasting foreground color for enabled switch thumbs. */
 .sound-switch .radix-switch[data-state="checked"] .radix-switch-thumb {
   background: var(--on-accent) !important;
-}
-
-/* Show the selected provider logo inside the closed Metadata source field. */
-.provider-radix-select .polished-select-trigger-value .select-option-logo,
-.provider-radix-select
-  .polished-select-trigger-value
-  .select-option-logo-fallback {
-  width: 26px !important;
-  min-width: 26px !important;
-  max-width: 26px !important;
-
-  height: 24px !important;
-  min-height: 24px !important;
-  max-height: 24px !important;
-
-  flex: 0 0 26px !important;
-
-  margin: 0 !important;
-
-  object-fit: contain !important;
-  object-position: center !important;
 }
 
 /* Preserve the two-line provider title and status. */

@@ -388,6 +388,7 @@ function PolishedSelect({
               ? createElement(SelectOptionLogo, {
                   src: selectedOption.logo,
                   name: selectedOption.label,
+                  variant: "trigger",
                 })
               : null}
 
@@ -422,12 +423,13 @@ function PolishedSelect({
               <Select.Item
                 key={option.value}
                 value={option.value}
-                className="polished-select-item"
+                className={`polished-select-item ${option.logo ? "has-option-logo" : ""}`}
               >
                 {option.logo
                   ? createElement(SelectOptionLogo, {
                       src: option.logo,
                       name: option.label,
+                      variant: "option",
                     })
                   : null}
                 {option.color && (

@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type SelectOptionLogoProps = {
   src?: string;
   name: string;
+  variant?: "trigger" | "option";
   className?: string;
 };
 
@@ -20,9 +21,14 @@ const PROVIDER_INITIALS: Record<string, string> = {
 export function SelectOptionLogo({
   src,
   name,
+  variant = "option",
   className = "",
 }: SelectOptionLogoProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   const initials = useMemo(() => {
     const knownInitials = PROVIDER_INITIALS[name];
@@ -41,12 +47,15 @@ export function SelectOptionLogo({
     );
   }, [name]);
 
+  const sizeClasses =
+    variant === "trigger"
+      ? "h-6! min-h-6! max-h-6! w-[26px]! min-w-[26px]! max-w-[26px]! flex-[0_0_26px]!"
+      : "h-[25px]! min-h-[25px]! max-h-[25px]! w-[30px]! min-w-[30px]! max-w-[30px]! flex-[0_0_30px]!";
+
   if (!src || failed) {
     return (
       <span
-        className={`select-option-logo select-option-logo-fallback ${
-          name === "TheMovieDB" ? "select-option-logo-wide" : ""
-        } ${className}`.trim()}
+        className={`inline-flex! ${sizeClasses} box-border! items-center! justify-center! overflow-hidden! rounded-[5px]! border! border-[var(--border)]! bg-[var(--surface2)]! text-center! text-[9px]! leading-none! font-bold! text-[var(--secondary)]! ${className}`.trim()}
         aria-hidden="true"
         title={name}
       >
@@ -57,9 +66,7 @@ export function SelectOptionLogo({
 
   return (
     <img
-      className={`select-option-logo ${
-        name === "TheMovieDB" ? "select-option-logo-wide" : ""
-      } ${className}`.trim()}
+      className={`block! ${sizeClasses} m-0! rounded-[4px]! object-contain! object-center! ${className}`.trim()}
       src={src}
       alt=""
       aria-hidden="true"
