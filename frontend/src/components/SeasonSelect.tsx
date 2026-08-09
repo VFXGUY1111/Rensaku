@@ -269,7 +269,7 @@ export function SeasonSelect({
         show &&
         createPortal(
           <div
-            className="season-preview-portal"
+            className="pointer-events-auto fixed z-[45000] max-[900px]:hidden"
             style={previewStyle}
             onMouseEnter={clearTimers}
             onMouseLeave={scheduleClose}

@@ -8274,7 +8274,6 @@ img.select-option-logo:not([src]) {
 /* =========================================================
    Selected show and season metadata previews
    ========================================================= */
-
 .selected-metadata-control,
 .season-select-control {
   position: relative;
@@ -8380,13 +8379,11 @@ img.select-option-logo:not([src]) {
 .season-select-menu {
   min-width: 330px !important;
 }
-.metadata-hover-card,
-.season-preview-portal {
+.metadata-hover-card {
   position: fixed;
   z-index: 45000;
 }
-.metadata-hover-card,
-.season-hover-card {
+.metadata-hover-card {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
@@ -8400,31 +8397,26 @@ img.select-option-logo:not([src]) {
     0 20px 55px rgb(0 0 0 / 55%),
     inset 0 1px rgb(255 255 255 / 4%);
 }
-.metadata-hover-poster,
-.season-hover-poster {
+.metadata-hover-poster {
   width: 96px;
   height: 136px;
 }
-.metadata-hover-copy,
-.season-hover-copy {
+.metadata-hover-copy {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.metadata-hover-copy strong,
-.season-hover-copy strong {
+.metadata-hover-copy strong {
   font-size: 16px;
   line-height: 20px;
 }
-.metadata-hover-copy > span,
-.season-hover-copy > span {
+.metadata-hover-copy > span {
   color: var(--secondary);
   font-size: 10.5px;
   line-height: 14px;
 }
-.metadata-hover-copy p,
-.season-hover-copy p {
+.metadata-hover-copy p {
   margin: 2px 0 0;
   display: -webkit-box;
   overflow: hidden;
@@ -8434,8 +8426,7 @@ img.select-option-logo:not([src]) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
-.metadata-hover-copy small,
-.season-hover-copy small {
+.metadata-hover-copy small {
   margin-top: auto;
   overflow: hidden;
   color: var(--secondary);
@@ -8443,9 +8434,6 @@ img.select-option-logo:not([src]) {
   line-height: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.season-hover-card {
-  width: 350px;
 }
 .season-field {
   min-width: 0;
@@ -8458,8 +8446,7 @@ img.select-option-logo:not([src]) {
   .season-select-menu {
     min-width: min(330px, calc(100vw - 24px)) !important;
   }
-  .metadata-hover-card,
-  .season-preview-portal {
+  .metadata-hover-card {
     display: none;
   }
 }
@@ -8620,31 +8607,22 @@ img.select-option-logo:not([src]) {
   height: 62px !important;
   min-height: 62px !important;
 }
-.metadata-hover-card,
-.season-preview-portal {
+.metadata-hover-card {
   pointer-events: auto !important;
 }
 .metadata-hover-card {
   grid-template-columns: 88px minmax(0, 1fr) !important;
   width: 390px !important;
 }
-.season-hover-card {
-  width: 410px !important;
-  grid-template-columns: 88px minmax(0, 1fr) !important;
-  gap: 14px !important;
-}
-.metadata-hover-poster,
-.season-hover-poster {
+.metadata-hover-poster {
   width: 88px !important;
   height: 126px !important;
 }
-.metadata-hover-copy p,
-.season-hover-copy p {
+.metadata-hover-copy p {
   -webkit-line-clamp: 3 !important;
 }
 @media (max-width: 900px) {
-  .metadata-hover-card,
-  .season-preview-portal {
+  .metadata-hover-card {
     display: none !important;
   }
 }
@@ -8674,12 +8652,7 @@ img.select-option-logo:not([src]) {
   width: 350px !important;
   grid-template-columns: 76px minmax(0, 1fr) !important;
 }
-.season-hover-card {
-  width: 365px !important;
-  grid-template-columns: 76px minmax(0, 1fr) !important;
-}
-.metadata-hover-poster,
-.season-hover-poster {
+.metadata-hover-poster {
   width: 76px !important;
   height: 108px !important;
 }
