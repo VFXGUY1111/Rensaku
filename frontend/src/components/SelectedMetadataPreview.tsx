@@ -96,7 +96,7 @@ export function SelectedMetadataPreview({
   return (
     <div
       ref={wrapperRef}
-      className={`selected-metadata-control ${selectedHit ? "has-selection" : "is-empty"}`}
+      className="relative block min-w-0"
       onMouseEnter={scheduleOpen}
       onMouseLeave={scheduleClose}
       onFocusCapture={scheduleOpen}
@@ -119,7 +119,11 @@ export function SelectedMetadataPreview({
         }}
       >
         <Select.Trigger
-          className="selected-metadata-trigger"
+          className={`relative grid w-full! min-w-0! box-border! items-center text-left! text-[var(--text)]! bg-[var(--surface)]! border! border-[var(--border)]! rounded-[8px]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! disabled:cursor-default! disabled:opacity-[0.58]! ${
+            selectedHit
+              ? "h-[62px]! min-h-[62px]! grid-cols-[38px_minmax(0,1fr)_16px]! gap-[8px]! py-[5px]! pr-[53px]! pl-[6px]!"
+              : "h-[48px]! min-h-[48px]! grid-cols-[minmax(0,1fr)_auto]! py-[7px]! px-[12px]!"
+          }`}
           aria-label="Select a search result"
         >
           {selectedHit ? (
@@ -127,12 +131,17 @@ export function SelectedMetadataPreview({
               <MetadataArtwork
                 src={selectedHit.poster}
                 alt={`${selectedHit.title} poster`}
-                className="selected-show-thumbnail"
+                className="h-[52px] w-[38px]"
               />
-              <span className="selected-metadata-copy">
-                <strong title={selectedHit.title}>{selectedHit.title}</strong>
+              <span className="grid w-full min-w-0 gap-[3px]">
+                <strong
+                  className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[12px] leading-[16px]"
+                  title={selectedHit.title}
+                >
+                  {selectedHit.title}
+                </strong>
 
-                <small>
+                <small className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-[14px] text-[var(--muted)]">
                   {selectedHit.provider}
 
                   {selectedHit.year ? ` · ${selectedHit.year}` : ""}
@@ -146,17 +155,17 @@ export function SelectedMetadataPreview({
               </span>
             </>
           ) : (
-            <span className="selected-metadata-placeholder">
+            <span className="text-[11px] text-[var(--muted)]">
               Select a search result
             </span>
           )}
           <Select.Icon asChild>
-            <ChevronDown />
+            <ChevronDown className="absolute! right-[8px]! h-[15px]! w-[15px]! text-[var(--muted)]!" />
           </Select.Icon>
         </Select.Trigger>
         <Select.Portal>
           <Select.Content
-            className="polished-select-content selected-metadata-menu"
+            className="polished-select-content w-[var(--radix-select-trigger-width)]! min-w-[var(--radix-select-trigger-width)]! max-w-[min(360px,calc(100vw-24px))]!"
             position="popper"
             sideOffset={6}
             collisionPadding={12}
@@ -167,12 +176,12 @@ export function SelectedMetadataPreview({
                 <Select.Item
                   key={hit.id}
                   value={hit.id}
-                  className="polished-select-item selected-metadata-option"
+                  className="polished-select-item grid-cols-[auto_minmax(0,1fr)_20px]! min-h-[58px]! w-full! box-border!"
                 >
                   <MetadataArtwork
                     src={hit.poster}
                     alt=""
-                    className="selected-show-option-poster"
+                    className="h-[44px] w-[32px]"
                   />
                   <Select.ItemText>
                     <span className="polished-select-copy">
@@ -199,7 +208,7 @@ export function SelectedMetadataPreview({
       {selectedHit && (
         <button
           type="button"
-          className="selector-info-button selected-metadata-info"
+          className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
           aria-label={`Show details for ${selectedHit.title}`}
           aria-pressed={previewPinned}
           title="Show details"
@@ -220,7 +229,7 @@ export function SelectedMetadataPreview({
         !selectOpen &&
         createPortal(
           <aside
-            className="metadata-hover-card"
+            className="pointer-events-auto fixed z-[45000] box-border grid w-[350px]! grid-cols-[76px_minmax(0,1fr)]! gap-[15px] rounded-[11px] border border-[var(--border)] bg-[var(--panel)] p-[14px] text-[var(--text)] shadow-[0_20px_55px_rgb(0_0_0_/_55%),inset_0_1px_rgb(255_255_255_/_4%)] max-[900px]:hidden!"
             style={previewStyle}
             onMouseEnter={clearTimers}
             onMouseLeave={scheduleClose}
@@ -228,12 +237,16 @@ export function SelectedMetadataPreview({
             <MetadataArtwork
               src={selectedHit.poster}
               alt={`${selectedHit.title} poster`}
-              className="metadata-hover-poster"
+              className="h-[108px]! w-[76px]!"
             />
-            <div className="metadata-hover-copy">
-              <strong>{selectedHit.title}</strong>
-              <span>{releaseSummary(selectedHit)}</span>
-              <span>
+            <div className="flex min-w-0 flex-col gap-[6px]">
+              <strong className="text-[16px] leading-[20px]">
+                {selectedHit.title}
+              </strong>
+              <span className="text-[10.5px] leading-[14px] text-[var(--secondary)]">
+                {releaseSummary(selectedHit)}
+              </span>
+              <span className="text-[10.5px] leading-[14px] text-[var(--secondary)]">
                 {[
                   selectedHit.contentType,
                   selectedHit.mediaType,
@@ -242,12 +255,14 @@ export function SelectedMetadataPreview({
                   .filter(Boolean)
                   .join(" · ")}
               </span>
-              <span>{productionSummary(selectedHit)}</span>
-              <p>
+              <span className="text-[10.5px] leading-[14px] text-[var(--secondary)]">
+                {productionSummary(selectedHit)}
+              </span>
+              <p className="mt-[2px] overflow-hidden text-[11px] leading-[16px] text-[var(--muted)] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:3]">
                 {selectedHit.summary ||
                   "No description is available for this result."}
               </p>
-              <small>
+              <small className="mt-auto overflow-hidden text-ellipsis whitespace-nowrap text-[9.5px] leading-[13px] text-[var(--secondary)]">
                 {[
                   ...(selectedHit.genres || []),
                   `Source: ${selectedHit.provider}`,
