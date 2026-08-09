@@ -7725,88 +7725,6 @@ img.select-option-logo:not([src]) {
 .rename-action-hint.can-undo {
   color: #21ce9f !important;
 }
-
-.season-select-control {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 34px;
-  gap: 7px;
-  min-width: 0;
-}
-.season-select-trigger {
-  width: 100%;
-  min-width: 0;
-  min-height: 62px;
-  padding: 5px 10px 5px 6px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  text-align: left;
-}
-.season-select-trigger:hover {
-  border-color: var(--border-strong);
-}
-.season-select-trigger:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.season-select-trigger > svg {
-  width: 15px;
-  height: 15px;
-  color: var(--muted);
-}
-.season-select-thumbnail {
-  width: 34px;
-  height: 48px;
-}
-.season-select-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-.season-select-copy strong {
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.season-select-copy small {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.season-select-info {
-  width: 34px !important;
-  min-width: 34px !important;
-  height: 62px !important;
-  padding: 0 !important;
-  display: grid !important;
-  place-items: center !important;
-}
-.season-select-info svg {
-  width: 16px !important;
-  height: 16px !important;
-}
-.season-select-option {
-  grid-template-columns: auto minmax(0, 1fr) 20px !important;
-  min-height: 58px !important;
-}
-.season-option-poster {
-  width: 30px;
-  height: 42px;
-}
-.season-select-menu {
-  min-width: 330px !important;
-}
 .season-field {
   min-width: 0;
 }
@@ -7814,130 +7732,6 @@ img.select-option-logo:not([src]) {
   grid-template-columns: minmax(0, 2.15fr) minmax(86px, 0.85fr) !important;
 }
 @media (max-width: 760px) {
-  .season-select-menu {
-    min-width: min(330px, calc(100vw - 24px)) !important;
-  }
-}
-
-.season-select-control {
-  position: relative !important;
-  display: block !important;
-  min-width: 0 !important;
-}
-.season-select-trigger {
-  position: relative !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  box-sizing: border-box !important;
-}
-.season-select-control.is-basic .season-select-trigger {
-  min-height: 48px !important;
-  height: 48px !important;
-  grid-template-columns: minmax(0, 1fr) auto !important;
-  padding: 7px 10px !important;
-}
-.season-select-control.has-metadata .season-select-trigger {
-  min-height: 62px !important;
-  height: 62px !important;
-  padding: 5px 54px 5px 5px !important;
-}
-.season-select-thumbnail {
-  width: 30px !important;
-  height: 46px !important;
-}
-.season-select-copy {
-  gap: 2px !important;
-}
-.season-select-copy strong {
-  font-size: 11px !important;
-  line-height: 15px !important;
-}
-.season-select-copy small {
-  font-size: 9.5px !important;
-  line-height: 13px !important;
-}
-.season-select-basic-label {
-  min-width: 0 !important;
-  overflow: hidden !important;
-  font-size: 11px !important;
-  font-weight: 650 !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-.selector-info-button {
-  position: absolute !important;
-  z-index: 2 !important;
-  top: 50% !important;
-  right: 29px !important;
-  width: 26px !important;
-  min-width: 26px !important;
-  height: 30px !important;
-  min-height: 30px !important;
-  padding: 0 !important;
-  display: grid !important;
-  place-items: center !important;
-  color: var(--muted) !important;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 5px !important;
-  transform: translateY(-50%) !important;
-}
-.selector-info-button:hover,
-.selector-info-button[aria-pressed="true"] {
-  color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
-}
-.selector-info-button svg {
-  width: 14px !important;
-  height: 14px !important;
-}
-.season-select-trigger > svg {
-  position: absolute !important;
-  right: 10px !important;
-}
-.season-select-menu {
-  width: var(--radix-select-trigger-width) !important;
-  min-width: var(--radix-select-trigger-width) !important;
-  max-width: min(360px, calc(100vw - 24px)) !important;
-}
-.season-select-option {
-  width: 100% !important;
-  box-sizing: border-box !important;
-}
-.season-select-option.has-metadata {
-  min-height: 56px !important;
-  grid-template-columns: 30px minmax(0, 1fr) 18px !important;
-  gap: 9px !important;
-  padding: 6px 8px !important;
-}
-.season-select-option.is-basic {
-  min-height: 40px !important;
-  grid-template-columns: minmax(0, 1fr) 18px !important;
-  padding: 7px 9px !important;
-}
-.season-option-poster {
-  width: 28px !important;
-  height: 42px !important;
-}
-.season-option-copy {
-  min-width: 0 !important;
-}
-.season-option-copy strong,
-.season-option-copy small {
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-.season-option-copy strong {
-  font-size: 10.5px !important;
-}
-.season-option-copy small {
-  font-size: 9px !important;
-}
-.season-select-viewport {
-  max-height: min(252px, calc(100vh - 36px)) !important;
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
 }
 .season-first-row {
   grid-template-columns: minmax(0, 1fr) 104px !important;
@@ -7956,14 +7750,6 @@ img.select-option-logo:not([src]) {
 }
 @media (max-width: 900px) {
 }
-.season-select-copy strong {
-  font-size: 12px !important;
-  letter-spacing: 0.02em;
-}
-.season-select-menu {
-  width: min(270px, calc(100vw - 24px)) !important;
-  min-width: min(270px, calc(100vw - 24px)) !important;
-}
 .first-episode-field {
   width: 96px !important;
   max-width: 96px !important;
@@ -7979,19 +7765,6 @@ img.select-option-logo:not([src]) {
 .first-episode-field {
   width: 82px !important;
   max-width: 82px !important;
-}
-.season-select-control.is-basic .season-select-menu {
-  width: var(--radix-select-trigger-width) !important;
-  min-width: var(--radix-select-trigger-width) !important;
-}
-.season-select-control.has-metadata .season-select-menu,
-.season-select-menu {
-  width: min(300px, calc(100vw - 24px)) !important;
-  min-width: min(300px, calc(100vw - 24px)) !important;
-}
-.season-select-trigger:disabled {
-  cursor: default !important;
-  opacity: 0.58 !important;
 }
 .sidebar-scroll {
   padding-bottom: 20px !important;
@@ -8065,76 +7838,6 @@ body.resizing-sidebar * {
   user-select: none !important;
 }
 
-/* Compact Season selector while preserving the full detail line. */
-.season-select-control.has-metadata .season-select-trigger {
-  grid-template-columns:
-    27px
-    minmax(0, 1fr)
-    14px !important;
-
-  gap: 6px !important;
-
-  padding: 5px 46px 5px 5px !important;
-}
-
-.season-select-thumbnail {
-  width: 27px !important;
-  height: 43px !important;
-}
-
-.season-select-copy {
-  width: 100% !important;
-  min-width: 0 !important;
-  gap: 2px !important;
-}
-
-.season-select-copy strong {
-  font-size: 11.5px !important;
-  line-height: 14px !important;
-}
-
-.season-select-copy small {
-  max-width: none !important;
-
-  overflow: visible !important;
-
-  font-size: 9px !important;
-  line-height: 12px !important;
-
-  text-overflow: clip !important;
-  white-space: nowrap !important;
-}
-
-/* Move the Info icon and dropdown arrow closer together. */
-.selector-info-button {
-  right: 25px !important;
-
-  width: 22px !important;
-  min-width: 22px !important;
-}
-
-.season-select-trigger > svg {
-  right: 8px !important;
-}
-
-/* Basic Season menu matches the closed control. */
-.season-select-menu.is-basic {
-  width: var(--radix-select-trigger-width) !important;
-
-  min-width: var(--radix-select-trigger-width) !important;
-
-  max-width: var(--radix-select-trigger-width) !important;
-}
-
-/* Metadata Season menu is wide enough but remains contained. */
-.season-select-menu.has-metadata {
-  width: min(280px, calc(100vw - 24px)) !important;
-
-  min-width: min(280px, calc(100vw - 24px)) !important;
-
-  max-width: min(280px, calc(100vw - 24px)) !important;
-}
-
 /* Season and First episode row. */
 .season-first-row {
   grid-template-columns:
@@ -8206,29 +7909,6 @@ footer .app-status.app-status-info > i {
   max-width: none !important;
 }
 
-/* Basic Season menu follows its closed selector. */
-.season-select-menu.is-basic {
-  width: var(--radix-select-trigger-width) !important;
-
-  min-width: var(--radix-select-trigger-width) !important;
-
-  max-width: var(--radix-select-trigger-width) !important;
-}
-
-/* Rich Season menu is wide enough for metadata but not oversized. */
-.season-select-menu.has-metadata {
-  width: 280px !important;
-  min-width: 280px !important;
-  max-width: 280px !important;
-}
-
 /* Keep the Season menu within narrow application windows. */
 @media (max-width: 760px) {
-  .season-select-menu.has-metadata {
-    width: min(280px, calc(100vw - 24px)) !important;
-
-    min-width: min(280px, calc(100vw - 24px)) !important;
-
-    max-width: min(280px, calc(100vw - 24px)) !important;
-  }
 }
