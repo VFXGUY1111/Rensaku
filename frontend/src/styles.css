@@ -5274,10 +5274,6 @@ select {
   grid-template-columns: minmax(0, 2fr) minmax(92px, 0.85fr) !important;
   align-items: end !important;
 }
-.first-episode-field input {
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
 .metadata-overlay {
   z-index: 24000 !important;
 }
@@ -6162,8 +6158,7 @@ img.select-option-logo:not([src]) {
   align-items: end !important;
 }
 
-.season-first-row .season-field .polished-select-trigger,
-.season-first-row .first-episode-field input {
+.season-first-row .season-field .polished-select-trigger {
   box-sizing: border-box !important;
   height: 48px !important;
   min-height: 48px !important;
@@ -6172,15 +6167,6 @@ img.select-option-logo:not([src]) {
 /* Preserve enough room for the Season's two text lines. */
 .season-first-row .season-field .polished-select-trigger {
   padding: 5px 11px !important;
-}
-
-/* Keep the episode number centered without enlarging the field. */
-.season-first-row .first-episode-field input {
-  padding-top: 0 !important;
-  padding-bottom: 0 !important;
-  text-align: center !important;
-  font-size: 15px !important;
-  font-weight: 600 !important;
 }
 
 /* Keep the Season title and details compact. */
@@ -8603,10 +8589,6 @@ img.select-option-logo:not([src]) {
   display: flex !important;
   align-items: center !important;
 }
-.first-episode-field input {
-  height: 62px !important;
-  min-height: 62px !important;
-}
 .metadata-hover-card {
   pointer-events: auto !important;
 }
@@ -8643,11 +8625,6 @@ img.select-option-logo:not([src]) {
   width: 96px !important;
   max-width: 96px !important;
 }
-.first-episode-field input {
-  width: 96px !important;
-  padding-inline: 10px 24px !important;
-  font-variant-numeric: tabular-nums;
-}
 .metadata-hover-card {
   width: 350px !important;
   grid-template-columns: 76px minmax(0, 1fr) !important;
@@ -8667,11 +8644,6 @@ img.select-option-logo:not([src]) {
 .first-episode-field {
   width: 82px !important;
   max-width: 82px !important;
-}
-.first-episode-field input {
-  width: 82px !important;
-  padding-left: 10px !important;
-  padding-right: 22px !important;
 }
 .season-select-control.is-basic .season-select-menu {
   width: var(--radix-select-trigger-width) !important;
