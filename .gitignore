@@ -1,0 +1,32 @@
+# Frontend dependencies
+frontend/node_modules/
+
+# Generated frontend build
+frontend/dist/
+
+# Wails build output
+build/bin/
+
+# Executables and installers
+*.exe
+*.msi
+
+# Go build and test output
+*.test
+*.out
+
+# Environment files and secrets
+.env
+.env.*
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Editor configuration
+.vscode/
+
+# Operating system files
+Thumbs.db
+Desktop.ini
+.DS_Store

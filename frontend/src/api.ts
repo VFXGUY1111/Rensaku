@@ -1,0 +1,21 @@
+const app = () => (window as any).go?.main?.App;
+export const api = {
+  minimize: () => app()?.WindowMinimise(),
+  maximize: () => app()?.WindowToggleMaximise(),
+  close: () => app()?.WindowClose(),
+  pickFolder: () => app()?.PickFolder(),
+  search: (p: string, q: string, k: string) => app()?.SearchMetadata(p, q, k),
+  episodes: (p: string, id: string, s: number) => app()?.LoadEpisodes(p, id, s),
+  seasons: (p: string, id: string) => app()?.LoadSeasons(p, id),
+  seasonDetails: (p: string, id: string) => app()?.LoadSeasonDetails(p, id),
+  preview: (r: any, t: string, s: number, f: number, p: string, q: boolean) =>
+    app()?.BuildPreview(r, t, s, f, p, q),
+  rename: (r: any) => app()?.Rename(r),
+  undo: () => app()?.Undo(),
+  loadSettings: () => app()?.LoadSettings(),
+  saveSettings: (s: any) => app()?.SaveSettings(s),
+  settingsPath: () => app()?.SettingsPath(),
+  nextEpisode: (t: string) => app()?.OpenNextEpisode(t),
+  validate: (p: string, k: string) => app()?.ValidateProvider(p, k),
+  checkSources: (s: any) => app()?.CheckSources(s),
+};

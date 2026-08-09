@@ -1,0 +1,1021 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"aniloom/internal/metadata"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+type App struct {
+	ctx    context.Context
+	folder string
+	undo   []RenamePair
+	client *http.Client
+}
+type FileRow struct {
+	Original        string `json:"original"`
+	NewName         string `json:"newName"`
+	FullPath        string `json:"fullPath"`
+	Included        bool   `json:"included"`
+	Episode         int    `json:"episode"`
+	DetectedEpisode int    `json:"detectedEpisode"`
+	EpisodeTitle    string `json:"episodeTitle"`
+}
+type RenamePair struct {
+	Old string `json:"old"`
+	New string `json:"new"`
+}
+type Settings struct {
+	Theme        string `json:"theme"`
+	Accent       string `json:"accent"`
+	Font         string `json:"font"`
+	CustomFont   string `json:"customFont"`
+	SoundEffects bool   `json:"soundEffects"`
+
+	TMDB  string `json:"tmdb"`
+	TVDB  string `json:"tvdb"`
+	OMDB  string `json:"omdb"`
+	AniDB string `json:"anidb"`
+}
+type ValidationResult struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+type ScanResult struct {
+	Rows           []FileRow `json:"rows"`
+	Title          string    `json:"title"`
+	Seasons        []int     `json:"seasons"`
+	SelectedSeason int       `json:"selectedSeason"`
+}
+type SearchHit = metadata.SearchHit
+type EpisodeInfo = metadata.EpisodeInfo
+type SeasonDetail = metadata.SeasonDetail
+
+type SourceStatus struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	Message     string `json:"message"`
+	LatencyMS   int64  `json:"latencyMs"`
+}
+
+func NewApp() *App                          { return &App{client: &http.Client{Timeout: 25 * time.Second}} }
+func (a *App) Startup(ctx context.Context)  { a.ctx = ctx }
+func (a *App) DomReady(ctx context.Context) { runtime.WindowShow(ctx) }
+func (a *App) WindowMinimise()              { runtime.WindowMinimise(a.ctx) }
+func (a *App) WindowToggleMaximise() {
+	if runtime.WindowIsMaximised(a.ctx) {
+		runtime.WindowUnmaximise(a.ctx)
+	} else {
+		runtime.WindowMaximise(a.ctx)
+	}
+}
+func (a *App) WindowClose() { runtime.Quit(a.ctx) }
+
+func appDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d, "AniLoom") }
+func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
+func defaultSettings() Settings {
+	return Settings{
+		Theme:        "dark",
+		Accent:       "blue",
+		Font:         "Google Sans",
+		CustomFont:   "",
+		SoundEffects: true,
+		TMDB:         "",
+		TVDB:         "",
+		OMDB:         "",
+		AniDB:        "",
+	}
+}
+func (a *App) LoadSettings() Settings {
+	b, e := os.ReadFile(settingsPath())
+	if e != nil {
+		return defaultSettings()
+	}
+	s := defaultSettings()
+
+	if json.Unmarshal(b, &s) != nil {
+		return defaultSettings()
+	}
+	if s.Theme == "" {
+		s.Theme = "dark"
+	}
+	if s.Accent == "" {
+		s.Accent = "blue"
+	}
+
+	if s.Font == "" {
+		s.Font = "Google Sans"
+	}
+
+	return s
+}
+func (a *App) SaveSettings(s Settings) error {
+	if s.Theme == "" {
+		s.Theme = "dark"
+	}
+
+	if s.Accent == "" {
+		s.Accent = "blue"
+	}
+
+	if s.Font == "" {
+		s.Font = "Google Sans"
+	}
+
+	if err := os.MkdirAll(appDir(), 0700); err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(
+		settingsPath(),
+		data,
+		0600,
+	)
+}
+func (a *App) SettingsPath() string { return settingsPath() }
+func (a *App) OpenNextEpisode(title string) {
+	q := strings.TrimSpace(title)
+	if q == "" {
+		runtime.BrowserOpenURL(a.ctx, "https://next-episode.net/")
+		return
+	}
+	// Next Episode show pages use lowercase, hyphen-separated title slugs.
+	slug := strings.ToLower(q)
+	slug = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '-'
+	}, slug)
+	slug = strings.Trim(slug, "-")
+	for strings.Contains(slug, "--") {
+		slug = strings.ReplaceAll(slug, "--", "-")
+	}
+	if slug == "" {
+		runtime.BrowserOpenURL(a.ctx, "https://next-episode.net/")
+		return
+	}
+	runtime.BrowserOpenURL(a.ctx, "https://next-episode.net/"+url.PathEscape(slug))
+}
+
+func (a *App) PickFolder() (ScanResult, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Select anime show or movie folder"})
+	if err != nil || dir == "" {
+		return ScanResult{}, err
+	}
+	a.folder = dir
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ScanResult{}, err
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".mkv") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	rows := make([]FileRow, 0, len(names))
+	seasonsSet := map[int]bool{}
+	detectedTitle := ""
+	selectedSeason := 1
+	rx := regexp.MustCompile(`(?i)^(.+?)[ ._-]+S(\d{1,2})[ ._-]*(?:E|EP)(\d{1,3})`)
+	for i, n := range names {
+		ep := i + 1
+		if m := rx.FindStringSubmatch(strings.TrimSuffix(n, filepath.Ext(n))); len(m) > 0 {
+			if detectedTitle == "" {
+				detectedTitle = strings.TrimSpace(regexp.MustCompile(`[._]+`).ReplaceAllString(m[1], " "))
+			}
+			if s, e := strconv.Atoi(m[2]); e == nil {
+				seasonsSet[s] = true
+				selectedSeason = s
+			}
+			if x, e := strconv.Atoi(m[3]); e == nil {
+				ep = x
+			}
+		}
+		rows = append(rows, FileRow{
+			Original:        n,
+			NewName:         n,
+			FullPath:        filepath.Join(dir, n),
+			Included:        true,
+			Episode:         ep,
+			DetectedEpisode: ep,
+		})
+	}
+	if detectedTitle == "" {
+		detectedTitle = filepath.Base(dir)
+	}
+	var seasons []int
+	for s := range seasonsSet {
+		seasons = append(seasons, s)
+	}
+	if len(seasons) == 0 {
+		seasons = []int{1}
+	}
+	sort.Ints(seasons)
+	return ScanResult{Rows: rows, Title: detectedTitle, Seasons: seasons, SelectedSeason: selectedSeason}, nil
+}
+func (a *App) metadataContext() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
+}
+
+func (a *App) SearchMetadata(providerName, query, key string) ([]SearchHit, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errors.New("enter a title")
+	}
+	provider, err := metadata.Resolve(providerName, a.client)
+	if err != nil {
+		// Preserve the existing search behavior until this provider is migrated.
+		return []SearchHit{}, nil
+	}
+	return provider.Search(a.metadataContext(), query, key)
+}
+
+func (a *App) LoadEpisodes(providerName, id string, season int) ([]EpisodeInfo, error) {
+	provider, err := metadata.Resolve(providerName, a.client)
+	if err != nil {
+		return nil, errors.New("episode loading for this provider is not migrated yet")
+	}
+	return provider.LoadEpisodes(a.metadataContext(), id, season, "")
+}
+
+func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {
+	provider, err := metadata.Resolve(providerName, a.client)
+	if err != nil {
+		return nil, errors.New("season loading for this provider is not migrated yet")
+	}
+	return provider.LoadSeasonDetails(a.metadataContext(), id, "")
+}
+
+func (a *App) LoadSeasons(providerName, id string) ([]int, error) {
+	provider, err := metadata.Resolve(providerName, a.client)
+	if err != nil {
+		return nil, errors.New("season loading for this provider is not migrated yet")
+	}
+	return provider.LoadSeasons(a.metadataContext(), id, "")
+}
+
+func sanitize(v string) string {
+	bad := regexp.MustCompile(`[<>:"/\|?*]`)
+	v = bad.ReplaceAllString(v, "")
+	v = regexp.MustCompile(`\s+`).ReplaceAllString(v, " ")
+	return strings.Trim(v, " .-")
+}
+func (a *App) BuildPreview(
+	rows []FileRow,
+	title string,
+	season int,
+	first int,
+	format string,
+	quotes bool,
+) []FileRow {
+	if season < 1 {
+		season = 1
+	}
+
+	if first < 1 {
+		first = 1
+	}
+	if first > 9999 {
+		first = 9999
+	}
+
+	title = sanitize(title)
+
+	if len(rows) == 0 {
+		return rows
+	}
+
+	baseDetectedEpisode := 0
+
+	for index := range rows {
+		detectedEpisode := rows[index].DetectedEpisode
+
+		// Compatibility with rows created before DetectedEpisode existed.
+		if detectedEpisode < 1 {
+			detectedEpisode = rows[index].Episode
+		}
+
+		if detectedEpisode > 0 {
+			baseDetectedEpisode = detectedEpisode
+			break
+		}
+	}
+
+	if baseDetectedEpisode < 1 {
+		baseDetectedEpisode = 1
+	}
+	maxDetectedEpisode := baseDetectedEpisode
+	for index := range rows {
+		detectedEpisode := rows[index].DetectedEpisode
+		if detectedEpisode < 1 {
+			detectedEpisode = rows[index].Episode
+		}
+		if detectedEpisode > maxDetectedEpisode {
+			maxDetectedEpisode = detectedEpisode
+		}
+	}
+	maxFirstEpisode := 9999 - (maxDetectedEpisode - baseDetectedEpisode)
+	if maxFirstEpisode < 1 {
+		maxFirstEpisode = 1
+	}
+	if first > maxFirstEpisode {
+		first = maxFirstEpisode
+	}
+
+	for index := range rows {
+		detectedEpisode := rows[index].DetectedEpisode
+
+		if detectedEpisode < 1 {
+			detectedEpisode = rows[index].Episode
+		}
+
+		if detectedEpisode < 1 {
+			detectedEpisode = baseDetectedEpisode + index
+		}
+
+		rows[index].DetectedEpisode = detectedEpisode
+
+		/*
+			Preserve gaps between detected episodes.
+
+			Detected 15, 16, 18 with first=15 becomes 15, 16, 18.
+			Detected 15, 16, 18 with first=1 becomes 1, 2, 4.
+		*/
+		episodeNumber :=
+			first +
+				(detectedEpisode - baseDetectedEpisode)
+
+		if episodeNumber < 1 {
+			episodeNumber = 1
+		}
+
+		rows[index].Episode = episodeNumber
+
+		episodeTitle :=
+			strings.TrimSpace(
+				rows[index].EpisodeTitle,
+			)
+
+		if episodeTitle == "" ||
+			regexp.MustCompile(
+				`(?i)^Episode\s+\d+$`,
+			).MatchString(episodeTitle) {
+			episodeTitle =
+				"Episode " +
+					strconv.Itoa(episodeNumber)
+		}
+
+		rows[index].EpisodeTitle = episodeTitle
+
+		formattedEpisodeTitle := episodeTitle
+
+		if quotes {
+			formattedEpisodeTitle =
+				`"` + formattedEpisodeTitle + `"`
+		}
+
+		name := format
+		name = strings.ReplaceAll(
+			name,
+			"{title}",
+			title,
+		)
+		name = strings.ReplaceAll(
+			name,
+			"{season}",
+			fmt.Sprintf("%02d", season),
+		)
+		name = strings.ReplaceAll(
+			name,
+			"{episode}",
+			fmt.Sprintf("%02d", episodeNumber),
+		)
+		name = strings.ReplaceAll(
+			name,
+			"{episodeTitle}",
+			formattedEpisodeTitle,
+		)
+
+		rows[index].NewName =
+			sanitize(name) + ".mkv"
+	}
+
+	return rows
+}
+func (a *App) Rename(rows []FileRow) (int, error) {
+	if a.folder == "" {
+		return 0, errors.New("select a folder first")
+	}
+
+	seen := map[string]bool{}
+	var todo []RenamePair
+
+	for _, row := range rows {
+		if !row.Included {
+			continue
+		}
+
+		destination := filepath.Join(
+			a.folder,
+			row.NewName,
+		)
+
+		normalizedDestination :=
+			strings.ToLower(destination)
+
+		if seen[normalizedDestination] {
+			return 0, errors.New(
+				"duplicate target filename: " +
+					row.NewName,
+			)
+		}
+
+		seen[normalizedDestination] = true
+
+		/*
+			The current filename already matches the proposed filename.
+			Nothing needs to be renamed for this row.
+		*/
+		if filepath.Clean(row.FullPath) ==
+			filepath.Clean(destination) {
+			continue
+		}
+
+		if _, err := os.Stat(destination); err == nil {
+			return 0, errors.New(
+				"target already exists: " +
+					row.NewName,
+			)
+		} else if !os.IsNotExist(err) {
+			return 0, err
+		}
+
+		todo = append(
+			todo,
+			RenamePair{
+				Old: row.FullPath,
+				New: destination,
+			},
+		)
+	}
+
+	/*
+		Every selected filename already matches its destination.
+		Return zero and leave Undo unavailable.
+	*/
+	if len(todo) == 0 {
+		return 0, nil
+	}
+
+	temporaryPairs := make(
+		[]RenamePair,
+		0,
+		len(todo),
+	)
+
+	for _, pair := range todo {
+		temporaryPath := filepath.Join(
+			a.folder,
+			".aniloom-"+
+				strconv.FormatInt(
+					time.Now().UnixNano(),
+					36,
+				)+
+				"-"+
+				strconv.Itoa(
+					len(temporaryPairs),
+				)+
+				".tmp",
+		)
+
+		if err := os.Rename(
+			pair.Old,
+			temporaryPath,
+		); err != nil {
+			return 0, err
+		}
+
+		temporaryPairs = append(
+			temporaryPairs,
+			RenamePair{
+				Old: temporaryPath,
+				New: pair.New,
+			},
+		)
+	}
+
+	for _, pair := range temporaryPairs {
+		if err := os.Rename(
+			pair.Old,
+			pair.New,
+		); err != nil {
+			return 0, err
+		}
+	}
+
+	a.undo = todo
+
+	return len(todo), nil
+}
+func (a *App) Undo() error {
+	if len(a.undo) == 0 {
+		return errors.New("there is no rename to undo")
+	}
+
+	for index := len(a.undo) - 1; index >= 0; index-- {
+		pair := a.undo[index]
+
+		if _, err := os.Stat(pair.New); err != nil {
+			if os.IsNotExist(err) {
+				return fmt.Errorf(
+					"renamed file no longer exists: %s",
+					filepath.Base(pair.New),
+				)
+			}
+
+			return err
+		}
+
+		if _, err := os.Stat(pair.Old); err == nil {
+			return fmt.Errorf(
+				"original filename already exists: %s",
+				filepath.Base(pair.Old),
+			)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+
+		if err := os.Rename(
+			pair.New,
+			pair.Old,
+		); err != nil {
+			return err
+		}
+	}
+
+	a.undo = nil
+
+	return nil
+}
+
+func (a *App) CheckSources(
+	settings Settings,
+) []SourceStatus {
+	type sourceCheck struct {
+		name        string
+		description string
+		request     *http.Request
+		requestErr  error
+		credential  string
+		key         string
+	}
+
+	makeRequest := func(
+		method string,
+		endpoint string,
+		body io.Reader,
+	) (*http.Request, error) {
+		request, err := http.NewRequest(
+			method,
+			endpoint,
+			body,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		request.Header.Set(
+			"User-Agent",
+			"AniLoom-Wails/1.0",
+		)
+
+		return request, nil
+	}
+
+	tvmazeRequest, tvmazeErr := makeRequest(
+		http.MethodGet,
+		"https://api.tvmaze.com/shows/1",
+		nil,
+	)
+
+	jikanRequest, jikanErr := makeRequest(
+		http.MethodGet,
+		"https://api.jikan.moe/v4/top/anime?limit=1",
+		nil,
+	)
+
+	anilistRequest, anilistErr := makeRequest(
+		http.MethodPost,
+		"https://graphql.anilist.co",
+		strings.NewReader(
+			`{"query":"query { Page(page: 1, perPage: 1) { media { id } } }"}`,
+		),
+	)
+
+	if anilistRequest != nil {
+		anilistRequest.Header.Set(
+			"Content-Type",
+			"application/json",
+		)
+	}
+
+	kitsuRequest, kitsuErr := makeRequest(
+		http.MethodGet,
+		"https://kitsu.io/api/edge/anime?page[limit]=1",
+		nil,
+	)
+
+	checks := []sourceCheck{
+		{
+			name:        "TVmaze",
+			description: "Public metadata provider",
+			request:     tvmazeRequest,
+			requestErr:  tvmazeErr,
+		},
+		{
+			name:        "Jikan / MyAnimeList",
+			description: "Public anime metadata provider",
+			request:     jikanRequest,
+			requestErr:  jikanErr,
+		},
+		{
+			name:        "AniList",
+			description: "Public anime metadata provider",
+			request:     anilistRequest,
+			requestErr:  anilistErr,
+		},
+		{
+			name:        "Kitsu",
+			description: "Public anime metadata provider",
+			request:     kitsuRequest,
+			requestErr:  kitsuErr,
+		},
+		{
+			name:        "TheMovieDB",
+			description: "Credential-based metadata provider",
+			credential:  "tmdb",
+			key:         settings.TMDB,
+		},
+		{
+			name:        "TheTVDB",
+			description: "Credential-based metadata provider",
+			credential:  "tvdb",
+			key:         settings.TVDB,
+		},
+		{
+			name:        "OMDb",
+			description: "Credential-based metadata provider",
+			credential:  "omdb",
+			key:         settings.OMDB,
+		},
+		{
+			name:        "AniDB",
+			description: "Credential-based anime provider",
+			credential:  "anidb",
+			key:         settings.AniDB,
+		},
+	}
+
+	results := make(
+		[]SourceStatus,
+		len(checks),
+	)
+
+	var waitGroup sync.WaitGroup
+
+	for index := range checks {
+		index := index
+		check := checks[index]
+
+		waitGroup.Add(1)
+
+		go func() {
+			defer waitGroup.Done()
+
+			started := time.Now()
+
+			result := SourceStatus{
+				Name:        check.name,
+				Description: check.description,
+				Status:      "error",
+				Message:     "Status check failed",
+				LatencyMS:   0,
+			}
+
+			if check.credential != "" {
+				key := strings.TrimSpace(check.key)
+
+				if key == "" {
+					result.Status = "not-configured"
+					result.Message = "Provider key is not configured"
+					results[index] = result
+					return
+				}
+
+				validation := a.ValidateProvider(
+					check.credential,
+					key,
+				)
+
+				result.LatencyMS =
+					time.Since(started).Milliseconds()
+
+				if validation.OK {
+					result.Status = "configured"
+					result.Message = "Credential is valid"
+				} else {
+					result.Status = "credentials"
+					result.Message = validation.Message
+				}
+
+				results[index] = result
+				return
+			}
+
+			if check.requestErr != nil {
+				result.Status = "error"
+				result.Message = check.requestErr.Error()
+				results[index] = result
+				return
+			}
+
+			if check.request == nil {
+				result.Status = "error"
+				result.Message = "Could not create status request"
+				results[index] = result
+				return
+			}
+
+			requestContext, cancelRequest :=
+				context.WithTimeout(
+					context.Background(),
+					10*time.Second,
+				)
+
+			defer cancelRequest()
+
+			request := check.request.Clone(
+				requestContext,
+			)
+
+			response, err := a.client.Do(request)
+
+			result.LatencyMS =
+				time.Since(started).Milliseconds()
+
+			if err != nil {
+				result.Status = "offline"
+
+				if errors.Is(
+					requestContext.Err(),
+					context.DeadlineExceeded,
+				) {
+					result.Message =
+						"Status check timed out"
+				} else {
+					result.Message =
+						"Connection failed"
+				}
+
+				results[index] = result
+				return
+			}
+
+			defer response.Body.Close()
+
+			_, _ = io.Copy(
+				io.Discard,
+				io.LimitReader(
+					response.Body,
+					4096,
+				),
+			)
+
+			if response.StatusCode >= http.StatusOK &&
+				response.StatusCode <
+					http.StatusMultipleChoices {
+				result.Status = "online"
+				result.Message = "Service is online"
+			} else {
+				result.Status = "offline"
+				result.Message = fmt.Sprintf(
+					"Service returned HTTP %d",
+					response.StatusCode,
+				)
+			}
+
+			results[index] = result
+		}()
+	}
+
+	waitGroup.Wait()
+
+	return results
+}
+
+func (a *App) ValidateProvider(
+	provider string,
+	key string,
+) ValidationResult {
+	key = strings.TrimSpace(key)
+
+	if key == "" {
+		return ValidationResult{
+			OK:      true,
+			Message: "Not configured",
+		}
+	}
+
+	var request *http.Request
+	var err error
+
+	switch provider {
+	case "tmdb":
+		endpoint :=
+			"https://api.themoviedb.org/3/authentication"
+
+		if strings.HasPrefix(key, "eyJ") ||
+			strings.Count(key, ".") == 2 {
+			request, err = http.NewRequest(
+				http.MethodGet,
+				endpoint,
+				nil,
+			)
+
+			if err == nil {
+				request.Header.Set(
+					"Authorization",
+					"Bearer "+key,
+				)
+			}
+		} else {
+			request, err = http.NewRequest(
+				http.MethodGet,
+				endpoint+
+					"?api_key="+
+					url.QueryEscape(key),
+				nil,
+			)
+		}
+
+	case "tvdb":
+		requestData, marshalErr :=
+			json.Marshal(
+				map[string]string{
+					"apikey": key,
+				},
+			)
+
+		if marshalErr != nil {
+			return ValidationResult{
+				OK:      false,
+				Message: marshalErr.Error(),
+			}
+		}
+
+		request, err = http.NewRequest(
+			http.MethodPost,
+			"https://api4.thetvdb.com/v4/login",
+			strings.NewReader(
+				string(requestData),
+			),
+		)
+
+		if err == nil {
+			request.Header.Set(
+				"Content-Type",
+				"application/json",
+			)
+		}
+
+	case "omdb":
+		request, err = http.NewRequest(
+			http.MethodGet,
+			"https://www.omdbapi.com/?apikey="+
+				url.QueryEscape(key)+
+				"&i=tt0111161",
+			nil,
+		)
+
+	case "anidb":
+		request, err = http.NewRequest(
+			http.MethodGet,
+			"https://api.anidb.net:9001/httpapi"+
+				"?request=anime"+
+				"&client="+
+				url.QueryEscape(key)+
+				"&clientver=1"+
+				"&protover=1"+
+				"&aid=1",
+			nil,
+		)
+
+	default:
+		return ValidationResult{
+			OK:      false,
+			Message: "Unknown provider",
+		}
+	}
+
+	if err != nil {
+		return ValidationResult{
+			OK:      false,
+			Message: err.Error(),
+		}
+	}
+
+	if request == nil {
+		return ValidationResult{
+			OK:      false,
+			Message: "Could not create provider request",
+		}
+	}
+
+	request.Header.Set(
+		"User-Agent",
+		"AniLoom-Wails/1.0",
+	)
+
+	response, err := a.client.Do(request)
+	if err != nil {
+		return ValidationResult{
+			OK: false,
+			Message: "Connection failed: " +
+				err.Error(),
+		}
+	}
+
+	defer response.Body.Close()
+
+	responseBody, readErr := io.ReadAll(
+		io.LimitReader(
+			response.Body,
+			4096,
+		),
+	)
+
+	if readErr != nil {
+		return ValidationResult{
+			OK:      false,
+			Message: readErr.Error(),
+		}
+	}
+
+	if response.StatusCode < http.StatusOK ||
+		response.StatusCode >=
+			http.StatusMultipleChoices {
+		return ValidationResult{
+			OK: false,
+			Message: fmt.Sprintf(
+				"Rejected (HTTP %d)",
+				response.StatusCode,
+			),
+		}
+	}
+
+	if provider == "omdb" &&
+		strings.Contains(
+			string(responseBody),
+			`"Response":"False"`,
+		) {
+		return ValidationResult{
+			OK:      false,
+			Message: "OMDb rejected this key",
+		}
+	}
+
+	return ValidationResult{
+		OK:      true,
+		Message: "Credential is valid",
+	}
+}

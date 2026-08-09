@@ -1,0 +1,214 @@
+export namespace main {
+	
+	export class FileRow {
+	    original: string;
+	    newName: string;
+	    fullPath: string;
+	    included: boolean;
+	    episode: number;
+	    detectedEpisode: number;
+	    episodeTitle: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FileRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.original = source["original"];
+	        this.newName = source["newName"];
+	        this.fullPath = source["fullPath"];
+	        this.included = source["included"];
+	        this.episode = source["episode"];
+	        this.detectedEpisode = source["detectedEpisode"];
+	        this.episodeTitle = source["episodeTitle"];
+	    }
+	}
+	export class ScanResult {
+	    rows: FileRow[];
+	    title: string;
+	    seasons: number[];
+	    selectedSeason: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScanResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rows = this.convertValues(source["rows"], FileRow);
+	        this.title = source["title"];
+	        this.seasons = source["seasons"];
+	        this.selectedSeason = source["selectedSeason"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Settings {
+	    theme: string;
+	    accent: string;
+	    font: string;
+	    customFont: string;
+	    soundEffects: boolean;
+	    tmdb: string;
+	    tvdb: string;
+	    omdb: string;
+	    anidb: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.theme = source["theme"];
+	        this.accent = source["accent"];
+	        this.font = source["font"];
+	        this.customFont = source["customFont"];
+	        this.soundEffects = source["soundEffects"];
+	        this.tmdb = source["tmdb"];
+	        this.tvdb = source["tvdb"];
+	        this.omdb = source["omdb"];
+	        this.anidb = source["anidb"];
+	    }
+	}
+	export class SourceStatus {
+	    name: string;
+	    description: string;
+	    status: string;
+	    message: string;
+	    latencyMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SourceStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.status = source["status"];
+	        this.message = source["message"];
+	        this.latencyMs = source["latencyMs"];
+	    }
+	}
+	export class ValidationResult {
+	    ok: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ValidationResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.message = source["message"];
+	    }
+	}
+
+}
+
+export namespace metadata {
+	
+	export class EpisodeInfo {
+	    number: number;
+	    title: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new EpisodeInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.number = source["number"];
+	        this.title = source["title"];
+	    }
+	}
+	export class SearchHit {
+	    id: string;
+	    title: string;
+	    year: string;
+	    provider: string;
+	    poster?: string;
+	    summary?: string;
+	    contentType?: string;
+	    mediaType?: string;
+	    language?: string;
+	    genres?: string[];
+	    status?: string;
+	    premiered?: string;
+	    ended?: string;
+	    seasonCount?: number;
+	    episodeCount?: number;
+	    runtime?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SearchHit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.year = source["year"];
+	        this.provider = source["provider"];
+	        this.poster = source["poster"];
+	        this.summary = source["summary"];
+	        this.contentType = source["contentType"];
+	        this.mediaType = source["mediaType"];
+	        this.language = source["language"];
+	        this.genres = source["genres"];
+	        this.status = source["status"];
+	        this.premiered = source["premiered"];
+	        this.ended = source["ended"];
+	        this.seasonCount = source["seasonCount"];
+	        this.episodeCount = source["episodeCount"];
+	        this.runtime = source["runtime"];
+	    }
+	}
+	export class SeasonDetail {
+	    season: number;
+	    name?: string;
+	    episodes: number;
+	    year?: string;
+	    premiered?: string;
+	    ended?: string;
+	    poster?: string;
+	    summary?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SeasonDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.season = source["season"];
+	        this.name = source["name"];
+	        this.episodes = source["episodes"];
+	        this.year = source["year"];
+	        this.premiered = source["premiered"];
+	        this.ended = source["ended"];
+	        this.poster = source["poster"];
+	        this.summary = source["summary"];
+	    }
+	}
+
+}
+

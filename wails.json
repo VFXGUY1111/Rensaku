@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "AniLoom",
+  "outputfilename": "AniLoom",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "Neeraj Saini"
+  },
+  "info": {
+    "productName": "AniLoom",
+    "productVersion": "1.5.1"
+  },
+  "wailsjsdir": "./frontend/src/wailsjs",
+  "assetdir": "./frontend/dist",
+  "reloaddirs": "./frontend/src"
+}
