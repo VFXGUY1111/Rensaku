@@ -98,28 +98,7 @@ main {
   display: grid;
   grid-template-columns: 315px minmax(0, 1fr);
 }
-.sidebar {
-  min-height: 0;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-.sidebar-scroll {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.sidebar-actions {
-  border-top: 1px solid var(--border);
-  padding: 10px 16px 12px;
-  display: grid;
-  gap: 9px;
-  background: var(--panel);
-}
+
 .content {
   min-height: 0;
   min-width: 0;
@@ -128,17 +107,7 @@ main {
   grid-template-rows: auto minmax(0, 1fr);
   background: var(--bg);
 }
-.field {
-  display: grid;
-  gap: 6px;
-  color: var(--secondary);
-  font-size: 12px;
-  font-weight: 540;
-}
-.field > span,
-.field + span {
-  letter-spacing: 0.1px;
-}
+
 input,
 select,
 button {
@@ -194,19 +163,7 @@ button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
-.button-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.search-row:has(button:only-child) {
-  grid-template-columns: 1fr;
-}
-.two {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
+
 hr {
   border: 0;
   border-top: 1px solid var(--border);
@@ -285,39 +242,14 @@ hr {
   color: var(--muted);
   font-weight: 450;
 }
-.template-preview {
-  min-height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 10px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.check {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  color: var(--text);
-  font-weight: 550;
-}
-.check input,
+
 .tr input {
   accent-color: var(--accent);
   width: 17px;
   height: 17px;
   min-height: 0;
 }
-.safety {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
-}
+
 .table {
   min-height: 0;
   min-width: 0;
@@ -502,9 +434,7 @@ body {
   font-weight: 400;
   letter-spacing: -0.05px;
 }
-.sidebar {
-  background: #202020;
-}
+
 .content {
   background: #191919;
 }
@@ -537,19 +467,9 @@ button {
 .primary {
   font-weight: 600;
 }
-.safety,
-.template-preview {
-  background: #262626;
-}
+
 .provider-trigger {
   font-size: 13px;
-}
-.sidebar-actions button {
-  min-height: 36px;
-}
-.check {
-  font-size: 13px;
-  font-weight: 500;
 }
 
 /* v1.5.1 neutral compact corrections */
@@ -563,56 +483,14 @@ body,
 main {
   grid-template-columns: 292px minmax(0, 1fr);
 }
-.sidebar {
-  min-width: 0;
-  overflow: hidden;
-}
-.sidebar-scroll {
-  min-width: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 12px 14px;
-  gap: 9px;
-  scrollbar-gutter: auto;
-}
-.sidebar-actions {
-  min-width: 0;
-  padding: 8px 14px 10px;
-  gap: 7px;
-}
-.sidebar-scroll > * {
-  min-width: 0;
-  max-width: 100%;
-}
-.field,
-.field input,
-.field select,
+
 .provider-control,
-.provider-trigger,
-.template-preview,
-.safety,
-.check,
-.button-row,
-.two {
+.provider-trigger {
   min-width: 0;
   max-width: 100%;
   width: 100%;
 }
-.two {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 7px;
-  overflow: hidden;
-}
-.two .field {
-  min-width: 0;
-  overflow: hidden;
-}
-.two input,
-.two select {
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-}
+
 input,
 select,
 button {
@@ -636,33 +514,7 @@ button svg {
 .primary {
   font-weight: 600;
 }
-.search-row,
-.search-row:has(button:only-child) {
-  display: flex;
-  justify-content: flex-start;
-}
-.search-row .primary {
-  width: auto;
-  min-width: 132px;
-  padding-inline: 12px;
-}
-.button-row {
-  display: flex;
-  align-items: stretch;
-  gap: 7px;
-}
-.button-row > button {
-  flex: 0 1 auto;
-  width: auto;
-  min-width: 0;
-  padding-inline: 10px;
-}
-.button-row > button:first-child {
-  flex: 1 1 0;
-}
-.button-row > button:last-child {
-  flex: 1 1 0;
-}
+
 .provider-trigger {
   height: 32px;
   grid-template-columns: 22px minmax(0, 1fr) auto 14px;
@@ -680,40 +532,12 @@ button svg {
   width: 15px;
   height: 15px;
 }
-.template-preview {
-  min-height: 31px;
-  height: 31px;
-  padding: 6px 9px;
-  font-size: 12px;
-}
-.safety {
-  height: auto;
-  min-height: 0;
-  padding: 8px 9px;
-  font-size: 11.5px;
-  line-height: 1.35;
-}
-.check {
-  height: 28px;
-  font-size: 12px;
-  gap: 7px;
-}
-.check input,
+
 .tr input {
   width: 15px;
   height: 15px;
 }
-.sidebar-scroll > button {
-  align-self: flex-start;
-  width: auto;
-  padding-inline: 11px;
-}
-.sidebar-actions button {
-  width: 100%;
-  height: 32px;
-  min-height: 32px;
-  font-size: 12.5px;
-}
+
 .table {
   grid-template-rows: 35px minmax(0, 1fr);
 }
@@ -744,10 +568,7 @@ footer {
   border-width: 2px;
   background: #5c5c5c;
 }
-.sidebar-scroll::-webkit-scrollbar:horizontal {
-  display: none;
-  height: 0;
-}
+
 @media (max-width: 1100px) {
   main {
     grid-template-columns: 280px minmax(0, 1fr);
@@ -972,20 +793,6 @@ main {
   background: var(--bg) !important;
 }
 
-.sidebar {
-  background: var(--panel) !important;
-  border-right-color: var(--border) !important;
-}
-
-.sidebar-scroll,
-.sidebar-actions {
-  background: var(--panel) !important;
-}
-
-.sidebar-actions {
-  border-top-color: var(--border) !important;
-}
-
 .content {
   background: var(--bg) !important;
 }
@@ -1030,14 +837,6 @@ body {
    Form controls
    --------------------------------------------------------- */
 
-.field {
-  color: var(--secondary) !important;
-}
-
-.field > span {
-  color: var(--secondary) !important;
-}
-
 input,
 select,
 textarea {
@@ -1078,18 +877,6 @@ textarea:disabled {
   border-color: var(--disabled-border) !important;
 }
 
-.template-preview,
-.safety {
-  background: var(--surface) !important;
-  color: var(--muted) !important;
-  border-color: var(--border) !important;
-}
-
-.check {
-  color: var(--text) !important;
-}
-
-.check input,
 .tr input {
   accent-color: var(--accent);
 }
@@ -1305,16 +1092,11 @@ button:disabled {
   border-color: transparent !important;
 }
 
-.dialog > .two,
 .dialog > h3,
 .dialog > .credential,
 .dialog > .actions {
   margin-left: 20px !important;
   margin-right: 20px !important;
-}
-
-.dialog > .two {
-  margin-top: 18px !important;
 }
 
 .dialog h3 {
@@ -1326,15 +1108,6 @@ button:disabled {
   font-weight: 650;
 }
 
-.dialog .two {
-  grid-template-columns:
-    minmax(0, 1fr)
-    minmax(0, 1fr) !important;
-
-  gap: 14px !important;
-  overflow: visible !important;
-}
-
 .dialog .credential {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) 92px;
@@ -1343,10 +1116,6 @@ button:disabled {
 
   margin-top: 10px !important;
   margin-bottom: 10px !important;
-}
-
-.dialog .credential .field {
-  min-width: 0;
 }
 
 .dialog .credential > button {
@@ -1403,10 +1172,6 @@ button:disabled {
     max-height: calc(100vh - 20px) !important;
   }
 
-  .dialog .two {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
-
   .dialog .credential {
     grid-template-columns: minmax(0, 1fr) !important;
     align-items: stretch;
@@ -1457,9 +1222,6 @@ button:disabled {
 [data-theme="black"] body,
 [data-theme="black"] #root,
 [data-theme="black"] .window,
-[data-theme="black"] .sidebar,
-[data-theme="black"] .sidebar-scroll,
-[data-theme="black"] .sidebar-actions,
 [data-theme="black"] footer {
   background: #000000 !important;
 }
@@ -1472,9 +1234,6 @@ button:disabled {
   background: #f5f5f5 !important;
 }
 
-[data-theme="light"] .sidebar,
-[data-theme="light"] .sidebar-scroll,
-[data-theme="light"] .sidebar-actions,
 [data-theme="light"] footer {
   background: #ffffff !important;
   color: #1a1a1a !important;
@@ -1497,10 +1256,6 @@ button:disabled {
 
 [data-theme="light"] .thead {
   background: #eeeeee !important;
-}
-
-[data-theme="light"] .sidebar-actions {
-  border-top-color: #cfcfcf !important;
 }
 
 [data-theme="light"] footer {
@@ -2921,9 +2676,6 @@ select {
   font-family: "JetBrains Mono", Consolas, monospace;
   font-size: 10.5px !important;
 }
-.custom-format-input {
-  margin-top: 6px !important;
-}
 
 /* Visible provider keys */
 .credential-card input[type="text"] {
@@ -3525,9 +3277,6 @@ select {
   font-family: "JetBrains Mono", Consolas, monospace;
   font-size: 10.5px !important;
 }
-.custom-format-input {
-  margin-top: 6px !important;
-}
 
 /* Visible provider keys */
 .credential-card input[type="text"] {
@@ -3703,12 +3452,10 @@ select {
 .settings-footer {
   border-radius: 0 0 10px 10px;
 }
-.settings-footer .primary:hover svg,
-.sidebar-scroll > button:hover svg {
+.settings-footer .primary:hover svg {
   transform: translateY(-1px) scale(1.08);
 }
-.settings-footer svg,
-.sidebar-scroll > button svg {
+.settings-footer svg {
   transition: transform 150ms ease;
 }
 .font-menu,
@@ -3730,11 +3477,7 @@ select {
   overflow-x: visible;
   padding-right: 3px;
 }
-.load-titles-button {
-  white-space: nowrap !important;
-  font-size: 11.5px !important;
-  padding-inline: 8px !important;
-}
+
 .provider-logo img,
 .status-source-logo img {
   image-rendering: auto;
@@ -4224,9 +3967,6 @@ select {
   font-family: "JetBrains Mono", Consolas, monospace;
   font-size: 10.5px !important;
 }
-.custom-format-input {
-  margin-top: 6px !important;
-}
 
 /* Visible provider keys */
 .credential-card input[type="text"] {
@@ -4402,12 +4142,10 @@ select {
 .settings-footer {
   border-radius: 0 0 10px 10px;
 }
-.settings-footer .primary:hover svg,
-.sidebar-scroll > button:hover svg {
+.settings-footer .primary:hover svg {
   transform: translateY(-1px) scale(1.08);
 }
-.settings-footer svg,
-.sidebar-scroll > button svg {
+.settings-footer svg {
   transition: transform 150ms ease;
 }
 .font-menu,
@@ -4429,11 +4167,7 @@ select {
   overflow-x: visible;
   padding-right: 3px;
 }
-.load-titles-button {
-  white-space: nowrap !important;
-  font-size: 11.5px !important;
-  padding-inline: 8px !important;
-}
+
 .provider-logo img,
 .status-source-logo img {
   image-rendering: auto;
@@ -4540,9 +4274,7 @@ select {
   height: 13px !important;
   color: var(--accent);
 }
-.two .polished-select-trigger {
-  font-size: 11px !important;
-}
+
 .settings-field .polished-select-trigger {
   height: 32px !important;
   min-height: 32px !important;
@@ -4923,42 +4655,9 @@ select {
 }
 
 /* Consistent internal spacing for every left-panel control. */
-.sidebar-scroll {
-  padding: 16px 18px 18px !important;
-  gap: 12px !important;
-}
-.sidebar-scroll input,
-.sidebar-scroll .polished-select-trigger,
-.sidebar-scroll .provider-trigger,
-.sidebar-scroll .template-preview,
-.sidebar-scroll .safety {
-  box-sizing: border-box !important;
-  padding-left: 13px !important;
-  padding-right: 13px !important;
-}
-.sidebar-scroll .template-preview {
-  min-height: 36px !important;
-  height: auto !important;
-  display: flex !important;
-  align-items: center !important;
-}
-.sidebar-scroll .safety {
-  padding-top: 12px !important;
-  padding-bottom: 12px !important;
-  line-height: 1.45 !important;
-}
-.sidebar-scroll .custom-format-input {
-  padding-inline: 13px !important;
-}
-.sidebar-scroll hr {
-  margin: 4px 0 !important;
-}
 
 /* Metadata selection, balanced season row, and persistent SpotiFLAC-style status cards */
-.season-first-row {
-  grid-template-columns: minmax(0, 2fr) minmax(92px, 0.85fr) !important;
-  align-items: end !important;
-}
+
 .metadata-overlay {
   z-index: 24000 !important;
 }
@@ -5286,9 +4985,7 @@ select {
 }
 
 /* Padding belongs to closed two-line selectors only. */
-.provider-radix-select .polished-select-trigger,
-.season-field .polished-select-trigger,
-.sidebar-scroll > .polished-select .polished-select-trigger {
+.provider-radix-select .polished-select-trigger {
   min-height: 48px !important;
   height: auto !important;
   padding: 7px 12px !important;
@@ -5820,33 +5517,10 @@ select {
 /* Final sidebar control-height alignment */
 
 /* Align only the Season and First episode controls. */
-.season-first-row {
-  align-items: end !important;
-}
-
-.season-first-row .season-field .polished-select-trigger {
-  box-sizing: border-box !important;
-  height: 48px !important;
-  min-height: 48px !important;
-}
 
 /* Preserve enough room for the Season's two text lines. */
-.season-first-row .season-field .polished-select-trigger {
-  padding: 5px 11px !important;
-}
 
 /* Keep the Season title and details compact. */
-.season-first-row .season-field .polished-select-copy {
-  gap: 1px !important;
-}
-
-.season-first-row .season-field .polished-select-copy strong {
-  line-height: 16px !important;
-}
-
-.season-first-row .season-field .polished-select-copy small {
-  line-height: 14px !important;
-}
 
 /* Slightly improve spacing between two-line dropdown options. */
 .polished-select-item {
@@ -5906,75 +5580,20 @@ select {
 }
 
 /* Keep Search metadata and Provider key balanced on one row. */
-.search-row {
-  display: grid !important;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) !important;
-  gap: 10px !important;
-  align-items: stretch !important;
-}
 
 /* Search metadata uses the remaining available width. */
-.search-row .primary {
-  width: 100% !important;
-  min-width: 0 !important;
-  padding-inline: 14px !important;
-  white-space: nowrap !important;
-}
 
 /* Provider key stays compact and does not wrap. */
-.search-row > button:not(.primary) {
-  width: auto !important;
-  padding-inline: 14px !important;
-  white-space: nowrap !important;
-}
 
 /* Keep button icons and labels centered together. */
-.search-row > button {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 8px !important;
-}
 
 /* When Provider key is absent, Search metadata fills the full row. */
-.search-row > button:only-child {
-  grid-column: 1 / -1 !important;
-}
 
 /* Credential-provider search row: 60% Search, 40% Provider key. */
-.sidebar-scroll .button-row.search-row {
-  display: grid !important;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) !important;
-  gap: 10px !important;
-  align-items: stretch !important;
-}
-
-.sidebar-scroll .button-row.search-row > button {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  padding-inline: 10px !important;
-
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 7px !important;
-
-  white-space: nowrap !important;
-}
 
 /* When Provider key is absent, Search metadata uses the full row. */
-.sidebar-scroll .button-row.search-row > button:only-child {
-  grid-column: 1 / -1 !important;
-}
 
 /* Make only the Search metadata icon slightly larger and stronger. */
-.sidebar-scroll .search-row .primary svg {
-  width: 18px !important;
-  height: 18px !important;
-  stroke-width: 2.4 !important;
-  flex: 0 0 18px !important;
-}
 
 /* Rich metadata facts and stronger Search again icon. */
 .metadata-search-row .primary svg {
@@ -6057,45 +5676,12 @@ select {
 }
 
 /* Windowed mode: let the safety message grow without overlapping Settings. */
-.sidebar-scroll .safety {
-  width: 100% !important;
-  height: auto !important;
-  min-height: 0 !important;
-  flex: 0 0 auto !important;
-
-  box-sizing: border-box !important;
-  padding: 11px 13px !important;
-
-  overflow: visible !important;
-  white-space: normal !important;
-
-  line-height: 1.45 !important;
-  overflow-wrap: break-word !important;
-}
 
 /* Keep the Settings button below the complete safety message. */
-.sidebar-scroll .safety + button {
-  flex: 0 0 auto !important;
-  align-self: flex-start !important;
-  margin-top: 2px !important;
-}
 
 /* Let the sidebar scroll instead of shrinking or overlapping its controls. */
-.sidebar-scroll {
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-}
-
-.sidebar-scroll > * {
-  flex: 0 0 auto !important;
-}
 
 /* Preserve the normal Season and First episode row. */
-.sidebar-scroll .season-first-row {
-  width: 100% !important;
-  height: auto !important;
-  overflow: visible !important;
-}
 
 /* =========================================================
    SpotiFLAC accent collection
@@ -7121,71 +6707,12 @@ select {
 }
 
 /* Compact the rename helper and action-button spacing. */
-.sidebar-actions {
-  display: grid !important;
-  grid-template-rows: auto auto auto !important;
-  align-content: end !important;
-  gap: 10px !important;
-}
-
-.sidebar-actions .rename-action-hint {
-  margin: 0 0 2px !important;
-}
 
 /* Keep passive rename guidance subtle. */
-.rename-action-hint {
-  color: var(--muted) !important;
-}
 
 /* Highlight only actionable states. */
-.rename-action-hint.has-changes {
-  color: var(--accent) !important;
-}
-
-.rename-action-hint.can-undo {
-  color: #21ce9f !important;
-}
-.season-field {
-  min-width: 0;
-}
-.season-first-row {
-  grid-template-columns: minmax(0, 2.15fr) minmax(86px, 0.85fr) !important;
-}
-@media (max-width: 760px) {
-}
-.season-first-row {
-  grid-template-columns: minmax(0, 1fr) 104px !important;
-  gap: 9px !important;
-  align-items: end !important;
-}
-.season-field,
-.first-episode-field {
-  min-width: 0 !important;
-}
-.season-field > span,
-.first-episode-field > span {
-  min-height: 16px !important;
-  display: flex !important;
-  align-items: center !important;
-}
-@media (max-width: 900px) {
-}
-.first-episode-field {
-  width: 96px !important;
-  max-width: 96px !important;
-}
 
 /* Final empty-state, season-menu, and episode-input corrections. */
-.season-first-row {
-  grid-template-columns: minmax(0, 1fr) 82px !important;
-}
-.first-episode-field {
-  width: 82px !important;
-  max-width: 82px !important;
-}
-.sidebar-scroll {
-  padding-bottom: 20px !important;
-}
 
 /* =========================================================
    Resizable sidebar and compact metadata controls
@@ -7199,55 +6726,7 @@ main {
     minmax(0, 1fr) !important;
 }
 
-.sidebar {
-  width: auto !important;
-  min-width: 0 !important;
-}
-
 /* Sidebar drag handle. */
-.sidebar-resize-handle {
-  position: relative !important;
-  z-index: 20 !important;
-
-  width: 5px !important;
-  min-width: 5px !important;
-  height: 100% !important;
-
-  padding: 0 !important;
-  margin: 0 !important;
-
-  cursor: col-resize !important;
-
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-}
-
-.sidebar-resize-handle::after {
-  content: "";
-
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 2px;
-
-  width: 1px;
-
-  background: var(--border);
-
-  transition:
-    width 120ms ease,
-    left 120ms ease,
-    background 120ms ease;
-}
-
-.sidebar-resize-handle:hover::after,
-body.resizing-sidebar .sidebar-resize-handle::after {
-  left: 1px;
-  width: 3px;
-
-  background: var(--accent);
-}
 
 body.resizing-sidebar,
 body.resizing-sidebar * {
@@ -7256,18 +6735,6 @@ body.resizing-sidebar * {
 }
 
 /* Season and First episode row. */
-.season-first-row {
-  grid-template-columns:
-    minmax(0, 1fr)
-    78px !important;
-
-  gap: 8px !important;
-}
-
-.first-episode-field {
-  width: 78px !important;
-  max-width: 78px !important;
-}
 
 /* Hide resizing on narrow application windows. */
 @media (max-width: 980px) {
@@ -7277,10 +6744,6 @@ body.resizing-sidebar * {
       0
       minmax(0, 1fr) !important;
   }
-
-  .sidebar-resize-handle {
-    display: none !important;
-  }
 }
 
 /* =========================================================
@@ -7289,29 +6752,7 @@ body.resizing-sidebar * {
    ========================================================= */
 
 /* Force the First episode column to remain compact. */
-.two.season-first-row {
-  display: grid !important;
-
-  grid-template-columns:
-    minmax(0, 1fr)
-    78px !important;
-
-  gap: 12px !important;
-}
-
-.two.season-first-row > .first-episode-field {
-  width: 78px !important;
-  min-width: 78px !important;
-  max-width: 78px !important;
-}
 
 /* Keep the Season field flexible. */
-.two.season-first-row > .season-field {
-  width: auto !important;
-  min-width: 0 !important;
-  max-width: none !important;
-}
 
 /* Keep the Season menu within narrow application windows. */
-@media (max-width: 760px) {
-}
