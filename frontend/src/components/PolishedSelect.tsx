@@ -1,0 +1,134 @@
+import * as Select from "@radix-ui/react-select";
+import { Check, ChevronDown } from "lucide-react";
+import { SelectOptionLogo } from "./SelectOptionLogo";
+
+export type SelectOption = {
+  value: string;
+  label: string;
+  detail?: string;
+  logo?: string;
+  color?: string;
+  fontFamily?: string;
+};
+
+type PolishedSelectProps = {
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+  className?: string;
+};
+
+export function PolishedSelect({
+  value,
+  options,
+  onChange,
+  placeholder = "Select an option",
+  className = "",
+}: PolishedSelectProps) {
+  const selectedOption =
+    options.find((option) => option.value === value) ?? null;
+
+  return (
+    <Select.Root value={value || undefined} onValueChange={onChange}>
+      <div className={`w-full min-w-0 ${className}`.trim()}>
+        <Select.Trigger
+          className="polished-select-trigger"
+          aria-label={placeholder}
+        >
+          <span className="flex min-w-0 items-center gap-[9px] overflow-hidden">
+            {selectedOption?.logo ? (
+              <SelectOptionLogo
+                src={selectedOption.logo}
+                name={selectedOption.label}
+                variant="trigger"
+              />
+            ) : null}
+
+            {selectedOption?.color && (
+              <span
+                className="h-[11px] min-h-[11px] w-[11px] min-w-[11px] flex-[0_0_11px] rounded-full shadow-[0_0_0_1px_color-mix(in_srgb,currentColor_18%,transparent),inset_0_0_0_1px_rgb(255_255_255_/_12%)]"
+                style={{ background: selectedOption.color }}
+                aria-hidden="true"
+              />
+            )}
+
+            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+              <Select.Value placeholder={placeholder} />
+            </span>
+          </span>
+
+          <Select.Icon asChild>
+            <ChevronDown />
+          </Select.Icon>
+        </Select.Trigger>
+      </div>
+
+      <Select.Portal>
+        <Select.Content
+          className="polished-select-content"
+          position="popper"
+          sideOffset={6}
+          collisionPadding={12}
+          avoidCollisions
+        >
+          <Select.ScrollUpButton className="polished-select-scroll-button">
+            ▲
+          </Select.ScrollUpButton>
+
+          <Select.Viewport className="polished-select-viewport">
+            {options.map((option) => (
+              <Select.Item
+                key={option.value}
+                value={option.value}
+                className={`polished-select-item ${
+                  option.logo
+                    ? "min-h-11! gap-[10px]! py-[7px]! pr-8! pl-2!"
+                    : ""
+                }`}
+              >
+                {option.logo ? (
+                  <SelectOptionLogo
+                    src={option.logo}
+                    name={option.label}
+                    variant="option"
+                  />
+                ) : null}
+
+                {option.color && (
+                  <span
+                    className="h-[10px] w-[10px] flex-[0_0_10px] rounded-full shadow-[0_0_0_1px_rgb(255_255_255_/_20%)]"
+                    style={{ background: option.color }}
+                    aria-hidden="true"
+                  />
+                )}
+
+                <Select.ItemText>
+                  <span
+                    className="polished-select-copy"
+                    style={
+                      option.fontFamily
+                        ? { fontFamily: `"${option.fontFamily}", sans-serif` }
+                        : undefined
+                    }
+                  >
+                    <strong>{option.label}</strong>
+                    {option.detail && <small>{option.detail}</small>}
+                  </span>
+                </Select.ItemText>
+
+                <Select.ItemIndicator className="polished-select-indicator">
+                  <Check />
+                </Select.ItemIndicator>
+              </Select.Item>
+            ))}
+          </Select.Viewport>
+
+          <Select.ScrollDownButton className="polished-select-scroll-button">
+            ▼
+          </Select.ScrollDownButton>
+        </Select.Content>
+      </Select.Portal>
+    </Select.Root>
+  );
+}

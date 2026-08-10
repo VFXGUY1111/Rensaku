@@ -1,12 +1,10 @@
 import {
-  createElement,
   useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
 } from "react";
-import * as Select from "@radix-ui/react-select";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as Switch from "@radix-ui/react-switch";
@@ -15,7 +13,6 @@ import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import {
   Check,
-  ChevronDown,
   ExternalLink,
   FolderOpen,
   Minus,
@@ -32,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "./api";
-import { SelectOptionLogo } from "./components/SelectOptionLogo";
+import { PolishedSelect } from "./components/PolishedSelect";
 import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
 import { SelectedMetadataPreview } from "./components/SelectedMetadataPreview";
@@ -351,120 +348,6 @@ const credentialItems: Array<{
     placeholder: "Client identifier",
   },
 ];
-
-type SelectOption = {
-  value: string;
-  label: string;
-  detail?: string;
-  logo?: string;
-  color?: string;
-  fontFamily?: string;
-};
-
-function PolishedSelect({
-  value,
-  options,
-  onChange,
-  placeholder = "Select an option",
-  className = "",
-}: {
-  value: string;
-  options: SelectOption[];
-  onChange: (value: string) => void;
-  placeholder?: string;
-  className?: string;
-}) {
-  const selectedOption =
-    options.find((option) => option.value === value) ?? null;
-  return (
-    <Select.Root value={value || undefined} onValueChange={onChange}>
-      <div className={`polished-select ${className}`}>
-        <Select.Trigger
-          className="polished-select-trigger"
-          aria-label={placeholder}
-        >
-          <span className="polished-select-trigger-value">
-            {selectedOption?.logo
-              ? createElement(SelectOptionLogo, {
-                  src: selectedOption.logo,
-                  name: selectedOption.label,
-                  variant: "trigger",
-                })
-              : null}
-
-            {selectedOption?.color && (
-              <span
-                className="select-option-swatch"
-                style={{ background: selectedOption.color }}
-                aria-hidden="true"
-              />
-            )}
-
-            <Select.Value placeholder={placeholder} />
-          </span>
-          <Select.Icon asChild>
-            <ChevronDown />
-          </Select.Icon>
-        </Select.Trigger>
-      </div>
-      <Select.Portal>
-        <Select.Content
-          className="polished-select-content"
-          position="popper"
-          sideOffset={6}
-          collisionPadding={12}
-          avoidCollisions
-        >
-          <Select.ScrollUpButton className="polished-select-scroll-button">
-            ▲
-          </Select.ScrollUpButton>
-          <Select.Viewport className="polished-select-viewport">
-            {options.map((option) => (
-              <Select.Item
-                key={option.value}
-                value={option.value}
-                className={`polished-select-item ${option.logo ? "has-option-logo" : ""}`}
-              >
-                {option.logo
-                  ? createElement(SelectOptionLogo, {
-                      src: option.logo,
-                      name: option.label,
-                      variant: "option",
-                    })
-                  : null}
-                {option.color && (
-                  <span
-                    className="select-option-swatch"
-                    style={{ background: option.color }}
-                  />
-                )}
-                <Select.ItemText>
-                  <span
-                    className="polished-select-copy"
-                    style={
-                      option.fontFamily
-                        ? { fontFamily: `"${option.fontFamily}", sans-serif` }
-                        : undefined
-                    }
-                  >
-                    <strong>{option.label}</strong>
-                    {option.detail && <small>{option.detail}</small>}
-                  </span>
-                </Select.ItemText>
-                <Select.ItemIndicator className="polished-select-indicator">
-                  <Check />
-                </Select.ItemIndicator>
-              </Select.Item>
-            ))}
-          </Select.Viewport>
-          <Select.ScrollDownButton className="polished-select-scroll-button">
-            ▼
-          </Select.ScrollDownButton>
-        </Select.Content>
-      </Select.Portal>
-    </Select.Root>
-  );
-}
 
 function ProviderLogo({ provider }: { provider: Provider }) {
   const [failed, setFailed] = useState(false);

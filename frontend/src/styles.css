@@ -4959,13 +4959,6 @@ select {
 .radix-tooltip-arrow {
   fill: var(--surface);
 }
-.select-option-swatch {
-  width: 10px;
-  height: 10px;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px #fff3;
-}
 .polished-select-item {
   gap: 9px;
 }
@@ -6185,39 +6178,6 @@ select {
   transform: none !important;
 }
 
-/*
- * Larger provider logos in the portalled Radix dropdown.
- * Do not prefix these rules with .provider-radix-select because
- * Select.Content is rendered outside that wrapper.
- */
-
-/* Give every dropdown option containing a logo consistent spacing. */
-.polished-select-content .polished-select-item.has-option-logo {
-  min-height: 44px !important;
-  gap: 10px !important;
-  padding-left: 8px !important;
-  padding-right: 32px !important;
-}
-
-/* Make the ItemText wrapper use the remaining width. */
-.polished-select-content
-  .polished-select-item.has-option-logo
-  > span:not(.polished-select-indicator) {
-  min-width: 0 !important;
-  max-width: none !important;
-  flex: 1 1 auto !important;
-  overflow: hidden !important;
-}
-
-/* Keep all provider names aligned after the 32px logo column. */
-.polished-select-content
-  .polished-select-item.has-option-logo
-  .polished-select-copy {
-  min-width: 0 !important;
-  width: 100% !important;
-  margin: 0 !important;
-}
-
 /* Let the final Renamed cell use the full width of its grid column. */
 .table .thead > .column-heading:last-child,
 .table .tr > span:last-child {
@@ -6777,35 +6737,6 @@ select {
     --accent: oklch(0.852 0.199 91.936);
     --on-accent: oklch(0.421 0.095 57.708);
   }
-}
-
-/* Show the selected accent dot inside the closed Accent selector. */
-.polished-select-trigger-value {
-  display: flex !important;
-  align-items: center !important;
-  gap: 9px !important;
-
-  min-width: 0 !important;
-  overflow: hidden !important;
-}
-
-.polished-select-trigger-value > span:last-child {
-  min-width: 0 !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-
-.polished-select-trigger-value .select-option-swatch {
-  width: 11px !important;
-  min-width: 11px !important;
-  height: 11px !important;
-  flex: 0 0 11px !important;
-
-  border-radius: 50% !important;
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, currentColor 18%, transparent),
-    inset 0 0 0 1px rgb(255 255 255 / 12%) !important;
 }
 
 /* Settings tabs may scroll vertically, but must never scroll horizontally. */
@@ -7443,24 +7374,6 @@ select {
 /* Use the accent's contrasting foreground color for enabled switch thumbs. */
 .sound-switch .radix-switch[data-state="checked"] .radix-switch-thumb {
   background: var(--on-accent) !important;
-}
-
-/* Preserve the two-line provider title and status. */
-.provider-radix-select .polished-select-trigger-value {
-  display: flex !important;
-  align-items: center !important;
-  gap: 10px !important;
-
-  min-width: 0 !important;
-  overflow: hidden !important;
-}
-
-.provider-radix-select .polished-select-trigger-value > span:last-child {
-  min-width: 0 !important;
-
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
 }
 
 /* =========================================================
