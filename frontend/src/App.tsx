@@ -14,7 +14,6 @@ import {
   Check,
   ExternalLink,
   FolderOpen,
-  Minus,
   Plus,
   Save,
   SlidersHorizontal,
@@ -24,12 +23,12 @@ import {
   RotateCcw,
   Search,
   Settings,
-  Square,
   X,
 } from "lucide-react";
 import { api } from "./api";
 import { PolishedSelect } from "./components/PolishedSelect";
 import { AppCheckbox } from "./components/AppCheckbox";
+import { AppTitlebar } from "./components/AppTitlebar";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
@@ -1386,31 +1385,14 @@ export default function App() {
   return (
     <div className="window">
       <Tooltip.Provider delayDuration={350}>
-        <header className="titlebar">
-          <div className="brand">
-            <img src="/aniloom-mark.svg" alt="AniLoom" />
-            <span>AniLoom</span>
-          </div>
-          <div className="drag" />
-          <div className="caption">
-            <button aria-label="Minimize" onClick={api.minimize}>
-              <Minus />
-            </button>
-            <button aria-label="Maximize or restore" onClick={api.maximize}>
-              <Square />
-            </button>
-            <button
-              aria-label="Close"
-              className="close"
-              onClick={() => {
-                document.body.classList.add("closing");
-                window.setTimeout(() => api.close(), 120);
-              }}
-            >
-              <X />
-            </button>
-          </div>
-        </header>
+        <AppTitlebar
+          onMinimize={api.minimize}
+          onMaximize={api.maximize}
+          onClose={() => {
+            document.body.classList.add("closing");
+            window.setTimeout(() => api.close(), 120);
+          }}
+        />
 
         <main
           style={

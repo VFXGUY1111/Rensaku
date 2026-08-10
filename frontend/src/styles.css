@@ -93,55 +93,6 @@ body.closing {
   --accent: #f472b6;
   --accent2: #f9a8d4;
 }
-.titlebar {
-  display: flex;
-  align-items: center;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
-  user-select: none;
-}
-.brand {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-left: 12px;
-  font-family: "Inter 24pt", "Inter", "Segoe UI Variable", sans-serif;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.1px;
-}
-.brand img {
-  width: 25px;
-  height: 25px;
-  object-fit: contain;
-}
-.brand span {
-  font-family: "Inter 24pt", "Inter", "Segoe UI Variable", sans-serif;
-  font-weight: 650;
-}
-.drag {
-  height: 100%;
-  flex: 1;
-  --wails-draggable: drag;
-}
-.caption {
-  height: 100%;
-  display: flex;
-}
-.caption button {
-  width: 44px;
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-}
-.caption .close:hover {
-  background: #c42b1c;
-  color: #fff;
-}
 main {
   min-height: 0;
   display: grid;
@@ -587,12 +538,6 @@ body {
   font-size: 14px;
   font-weight: 400;
   letter-spacing: -0.05px;
-}
-.titlebar {
-  background: #1f1f1f;
-}
-.brand {
-  gap: 8px;
 }
 .sidebar {
   background: #202020;
@@ -1085,17 +1030,6 @@ body,
   color: var(--text) !important;
 }
 
-.titlebar {
-  background: var(--panel) !important;
-  color: var(--text) !important;
-  border-bottom-color: var(--border) !important;
-}
-
-.brand,
-.brand span {
-  color: var(--text) !important;
-}
-
 main {
   background: var(--bg) !important;
 }
@@ -1143,7 +1077,6 @@ textarea {
     "Inter 18pt", "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
 }
 
-.brand,
 .library h2,
 .dialog h2,
 .dialog h3 {
@@ -1265,21 +1198,6 @@ button:disabled {
   color: var(--disabled-text) !important;
   border-color: var(--disabled-border) !important;
   opacity: 1;
-}
-
-.caption button {
-  background: transparent !important;
-  color: var(--text) !important;
-  border-color: transparent !important;
-}
-
-.caption button:hover {
-  background: var(--surface-hover) !important;
-}
-
-.caption button.close:hover {
-  background: #c42b1c !important;
-  color: #ffffff !important;
 }
 
 /* ---------------------------------------------------------
@@ -1624,7 +1542,6 @@ button:disabled {
 [data-theme="black"] body,
 [data-theme="black"] #root,
 [data-theme="black"] .window,
-[data-theme="black"] .titlebar,
 [data-theme="black"] .sidebar,
 [data-theme="black"] .sidebar-scroll,
 [data-theme="black"] .sidebar-actions,
@@ -1640,7 +1557,6 @@ button:disabled {
   background: #f5f5f5 !important;
 }
 
-[data-theme="light"] .titlebar,
 [data-theme="light"] .sidebar,
 [data-theme="light"] .sidebar-scroll,
 [data-theme="light"] .sidebar-actions,
@@ -1674,10 +1590,6 @@ button:disabled {
 
 [data-theme="light"] footer {
   border-top-color: #cfcfcf !important;
-}
-
-[data-theme="light"] .caption button {
-  color: #1a1a1a !important;
 }
 
 [data-theme="light"] .overlay {
@@ -3878,14 +3790,12 @@ select {
 }
 .settings-footer .primary:hover svg,
 .sidebar-scroll > button:hover svg,
-.library button:hover svg,
-.caption button:hover svg {
+.library button:hover svg {
   transform: translateY(-1px) scale(1.08);
 }
 .settings-footer svg,
 .sidebar-scroll > button svg,
-.library button svg,
-.caption button svg {
+.library button svg {
   transition: transform 150ms ease;
 }
 .font-menu,
@@ -4605,14 +4515,12 @@ select {
 }
 .settings-footer .primary:hover svg,
 .sidebar-scroll > button:hover svg,
-.library button:hover svg,
-.caption button:hover svg {
+.library button:hover svg {
   transform: translateY(-1px) scale(1.08);
 }
 .settings-footer svg,
 .sidebar-scroll > button svg,
-.library button svg,
-.caption button svg {
+.library button svg {
   transition: transform 150ms ease;
 }
 .font-menu,
