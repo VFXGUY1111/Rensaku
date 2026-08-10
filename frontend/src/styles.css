@@ -243,72 +243,6 @@ hr {
   font-weight: 450;
 }
 
-.tr input {
-  accent-color: var(--accent);
-  width: 17px;
-  height: 17px;
-  min-height: 0;
-}
-
-.table {
-  min-height: 0;
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--surface);
-  display: grid;
-  grid-template-rows: 38px minmax(0, 1fr);
-}
-.thead,
-.tr {
-  display: grid;
-  grid-template-columns:
-    42px 50px minmax(260px, 1.7fr) minmax(150px, 1fr)
-    minmax(280px, 1.7fr);
-  min-width: 900px;
-  align-items: center;
-}
-.thead {
-  background: var(--surface2);
-  font-weight: 600;
-  border-bottom: 1px solid var(--border);
-}
-.tbody {
-  min-height: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
-}
-.tr {
-  height: 38px;
-  border-bottom: 1px solid var(--border);
-}
-.tr:hover {
-  background: var(--surface2);
-}
-.thead span,
-.tr span {
-  padding: 0 10px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tr input {
-  margin-left: 14px;
-}
-.empty {
-  height: 100%;
-  min-height: 220px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  color: var(--muted);
-}
-.empty svg {
-  width: 52px;
-  height: 52px;
-  stroke-width: 1.15;
-}
 footer {
   background: var(--panel);
   border-top: 1px solid var(--border);
@@ -438,24 +372,7 @@ body {
 .content {
   background: #191919;
 }
-.table {
-  border-radius: 7px;
-  background: #252525;
-}
-.thead {
-  background: #2d2d2d;
-  font-size: 12.5px;
-}
-.tr {
-  font-size: 12.5px;
-  background: #252525;
-}
-.tr:nth-child(even) {
-  background: #282828;
-}
-.tr:hover {
-  background: #303030;
-}
+
 input,
 select,
 button {
@@ -533,30 +450,6 @@ button svg {
   height: 15px;
 }
 
-.tr input {
-  width: 15px;
-  height: 15px;
-}
-
-.table {
-  grid-template-rows: 35px minmax(0, 1fr);
-}
-.thead,
-.tr {
-  grid-template-columns:
-    38px 42px minmax(220px, 1.7fr) minmax(135px, 1fr)
-    minmax(240px, 1.7fr);
-}
-.tr {
-  height: 35px;
-}
-.thead span,
-.tr span {
-  padding: 0 8px;
-}
-.tr input {
-  margin-left: 11px;
-}
 footer {
   font-size: 11.5px;
 }
@@ -877,10 +770,6 @@ textarea:disabled {
   border-color: var(--disabled-border) !important;
 }
 
-.tr input {
-  accent-color: var(--accent);
-}
-
 /* ---------------------------------------------------------
    Buttons
    --------------------------------------------------------- */
@@ -963,49 +852,6 @@ button:disabled {
 }
 
 .provider-menu small {
-  color: var(--muted) !important;
-}
-
-.table {
-  background: var(--surface) !important;
-  border-color: var(--border) !important;
-}
-
-.thead {
-  background: var(--surface-2) !important;
-  color: var(--text) !important;
-  border-bottom-color: var(--border) !important;
-}
-
-.tbody {
-  background: var(--surface) !important;
-}
-
-.tr,
-.tr:nth-child(even) {
-  background: var(--surface) !important;
-  color: var(--text) !important;
-  border-bottom-color: var(--border) !important;
-}
-
-.tr:nth-child(even) {
-  background: color-mix(
-    in srgb,
-    var(--surface-2) 25%,
-    var(--surface)
-  ) !important;
-}
-
-.tr:hover {
-  background: var(--surface-hover) !important;
-}
-
-.empty {
-  background: var(--surface) !important;
-  color: var(--muted) !important;
-}
-
-.empty svg {
   color: var(--muted) !important;
 }
 
@@ -1241,21 +1087,6 @@ button:disabled {
 
 [data-theme="light"] .content {
   background: #f5f5f5 !important;
-}
-
-[data-theme="light"] .table,
-[data-theme="light"] .tbody,
-[data-theme="light"] .tr,
-[data-theme="light"] .empty {
-  background: #ffffff !important;
-}
-
-[data-theme="light"] .tr:nth-child(even) {
-  background: #fafafa !important;
-}
-
-[data-theme="light"] .thead {
-  background: #eeeeee !important;
 }
 
 [data-theme="light"] footer {
@@ -4576,35 +4407,6 @@ select {
 }
 
 /* Round 4: table scrolling, confirmation dialog, switch geometry and sidebar spacing. */
-.table {
-  min-width: 0 !important;
-  overflow: auto !important;
-  scrollbar-gutter: stable both-edges !important;
-}
-.table .thead,
-.table .tbody {
-  min-width: 1180px !important;
-}
-.table .thead {
-  position: sticky !important;
-  top: 0 !important;
-  z-index: 4 !important;
-}
-.table .tbody {
-  overflow: visible !important;
-}
-.table::-webkit-scrollbar {
-  width: 11px !important;
-  height: 11px !important;
-}
-.table::-webkit-scrollbar-thumb {
-  background: #666 !important;
-  border: 2px solid var(--surface) !important;
-  border-radius: 999px !important;
-}
-.table::-webkit-scrollbar-track {
-  background: var(--surface) !important;
-}
 
 /* Sound toggle uses fixed track and absolute thumb positions. */
 .sound-switch {
@@ -4871,84 +4673,10 @@ select {
 
 /* Round 6: resizable columns, editable titles and compact selection/status layouts. */
 /* Empty tables never reserve horizontal scrollbar space. */
-.table.is-empty {
-  overflow: hidden !important;
-  scrollbar-gutter: auto !important;
-}
-
-.table.is-empty .thead,
-.table.is-empty .tbody {
-  width: 100% !important;
-  min-width: 0 !important;
-}
 
 /* Allow the table to fit when all columns are at compact widths. */
-.table.has-rows {
-  overflow-x: auto !important;
-  overflow-y: auto !important;
-  scrollbar-gutter: auto !important;
-}
-
-.table.has-rows .thead,
-.table.has-rows .tbody {
-  width: 100% !important;
-  min-width: calc(
-    var(--select-width) + var(--number-width) + var(--original-width) +
-      var(--episode-width) + var(--renamed-width)
-  ) !important;
-}
-
-.table .thead,
-.table .tr {
-  width: 100% !important;
-  min-width: calc(
-    var(--select-width) + var(--number-width) + var(--original-width) +
-      var(--episode-width) + var(--renamed-width)
-  ) !important;
-  grid-template-columns: var(--table-columns) !important;
-}
 
 /* Always-visible column boundaries and larger resize hit areas. */
-.column-heading {
-  position: relative !important;
-  overflow: visible !important;
-  border-right: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-}
-
-.column-heading:last-child {
-  border-right: 0;
-}
-
-.column-resizer {
-  position: absolute;
-  top: 0;
-  right: -5px;
-  z-index: 12;
-  width: 11px;
-  height: 100%;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.column-resizer::after {
-  content: "";
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: 5px;
-  width: 1px;
-  background: color-mix(in srgb, var(--muted) 50%, transparent);
-  transition:
-    width 120ms ease,
-    background 120ms ease;
-}
-
-.column-heading:hover .column-resizer::after,
-.column-resizer:hover::after,
-.resizing-columns .column-resizer::after {
-  width: 2px;
-  background: var(--accent);
-}
 
 .resizing-columns,
 .resizing-columns * {
@@ -4957,32 +4685,6 @@ select {
 }
 
 /* Keep editable episode titles compact. */
-.episode-title-cell {
-  padding: 3px 7px !important;
-}
-
-.episode-title-cell input {
-  width: 100%;
-  height: 29px;
-  min-height: 29px;
-  box-sizing: border-box;
-  padding: 4px 8px;
-  border-color: transparent;
-  background: transparent;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.episode-title-cell input:hover {
-  border-color: var(--border);
-  background: var(--surface2);
-}
-
-.episode-title-cell input:focus {
-  border-color: var(--accent);
-  background: var(--surface);
-}
 
 /* Padding belongs to closed two-line selectors only. */
 .provider-radix-select .polished-select-trigger {
@@ -5552,32 +5254,10 @@ select {
 }
 
 /* Let the final Renamed cell use the full width of its grid column. */
-.table .thead > .column-heading:last-child,
-.table .tr > span:last-child {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  justify-self: stretch !important;
-  box-sizing: border-box !important;
-
-  padding-left: 10px !important;
-  padding-right: 12px !important;
-}
 
 /* Keep filenames on one line and truncate only at the real table edge. */
-.table .tr > span:last-child {
-  display: block !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
 
 /* Select-all checkbox in the table header only. */
-.select-all-heading {
-  display: grid !important;
-  place-items: center !important;
-  padding: 0 !important;
-}
 
 /* Keep Search metadata and Provider key balanced on one row. */
 
