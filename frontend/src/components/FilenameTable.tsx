@@ -1,0 +1,144 @@
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import { FolderOpen } from "lucide-react";
+import { AppCheckbox } from "./AppCheckbox";
+import { FilenameTableRow } from "./FilenameTableRow";
+import type {
+  FilenameColumn,
+  FilenameColumnWidths,
+  FilenameRow,
+} from "../types/filename";
+
+type FilenameTableProps = {
+  rows: FilenameRow[];
+  columnWidths: FilenameColumnWidths;
+  allRowsIncluded: boolean;
+  someRowsIncluded: boolean;
+  onToggleAll: (included: boolean) => void;
+  onToggleRow: (index: number, included: boolean) => void;
+  onEpisodeTitleChange: (index: number, episodeTitle: string) => void;
+  onColumnResize: (
+    column: FilenameColumn,
+    event: ReactPointerEvent<HTMLSpanElement>,
+  ) => void;
+};
+
+const headingClass =
+  "relative! flex! h-full! min-w-0! items-center! overflow-visible! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]! px-[8px]! whitespace-nowrap! text-ellipsis! last:border-r-0!";
+
+const resizerClass =
+  "absolute! top-0! right-[-5px]! z-[12]! h-full! w-[11px]! cursor-col-resize! touch-none! after:absolute after:top-[6px] after:bottom-[6px] after:left-[5px] after:w-px after:bg-[color-mix(in_srgb,var(--muted)_50%,transparent)] after:transition-[width,background] after:duration-[120ms] hover:after:w-[2px] hover:after:bg-[var(--accent)] [body.resizing-columns_&]:after:w-[2px] [body.resizing-columns_&]:after:bg-[var(--accent)]";
+
+function ColumnResizer({
+  column,
+  onColumnResize,
+}: {
+  column: FilenameColumn;
+  onColumnResize: FilenameTableProps["onColumnResize"];
+}) {
+  return (
+    <i
+      className={resizerClass}
+      onPointerDown={(event) => onColumnResize(column, event)}
+    />
+  );
+}
+
+export function FilenameTable({
+  rows,
+  columnWidths,
+  allRowsIncluded,
+  someRowsIncluded,
+  onToggleAll,
+  onToggleRow,
+  onEpisodeTitleChange,
+  onColumnResize,
+}: FilenameTableProps) {
+  const hasRows = rows.length > 0;
+  const tableColumns = `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px ${columnWidths.renamed}px`;
+  const tableMinimumWidth = Object.values(columnWidths).reduce(
+    (total, width) => total + width,
+    0,
+  );
+  const tableStyle = {
+    "--table-columns": tableColumns,
+    "--table-min-width": `${tableMinimumWidth}px`,
+  } as CSSProperties;
+
+  return (
+    <div
+      className={`grid! min-h-0! min-w-0! grid-rows-[35px_minmax(0,1fr)]! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface)]! ${
+        hasRows
+          ? "overflow-auto! [scrollbar-gutter:auto]!"
+          : "overflow-hidden! [scrollbar-gutter:auto]!"
+      }`}
+      style={tableStyle}
+    >
+      <div
+        className={`sticky! top-0! z-[4]! grid! h-[35px]! w-full! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[var(--surface-2)]! text-[12.5px]! font-[600]! text-[var(--text)]! ${
+          hasRows ? "min-w-[var(--table-min-width)]!" : "min-w-0!"
+        }`}
+      >
+        <span className="grid! h-full! place-items-center! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]! p-0!">
+          <AppCheckbox
+            checked={
+              allRowsIncluded
+                ? true
+                : someRowsIncluded
+                  ? "indeterminate"
+                  : false
+            }
+            disabled={!hasRows}
+            label={allRowsIncluded ? "Deselect all files" : "Select all files"}
+            onCheckedChange={onToggleAll}
+          />
+        </span>
+
+        <span className={headingClass}>
+          #
+          <ColumnResizer column="number" onColumnResize={onColumnResize} />
+        </span>
+
+        <span className={headingClass}>
+          Original
+          <ColumnResizer column="original" onColumnResize={onColumnResize} />
+        </span>
+
+        <span className={headingClass}>
+          Episode title
+          <ColumnResizer column="episode" onColumnResize={onColumnResize} />
+        </span>
+
+        <span
+          className={`${headingClass} w-full! max-w-none! justify-self-stretch! pr-[12px]! pl-[10px]!`}
+        >
+          Renamed
+        </span>
+      </div>
+
+      <div
+        className={`min-h-0! bg-[var(--surface)]! ${
+          hasRows
+            ? "w-full! min-w-[var(--table-min-width)]!"
+            : "h-full! w-full! min-w-0!"
+        }`}
+      >
+        {!hasRows ? (
+          <div className="grid! h-full! min-h-[220px]! place-content-center! justify-items-center! text-[var(--muted)]!">
+            <FolderOpen className="h-[52px]! w-[52px]! stroke-[1.15]!" />
+            <p>Add a folder to preview filenames</p>
+          </div>
+        ) : (
+          rows.map((row, index) => (
+            <FilenameTableRow
+              key={row.fullPath}
+              row={row}
+              index={index}
+              onIncludedChange={onToggleRow}
+              onEpisodeTitleChange={onEpisodeTitleChange}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

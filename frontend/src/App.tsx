@@ -13,7 +13,6 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import {
   Check,
   ExternalLink,
-  FolderOpen,
   Plus,
   Save,
   SlidersHorizontal,
@@ -25,10 +24,10 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { PolishedSelect } from "./components/PolishedSelect";
-import { AppCheckbox } from "./components/AppCheckbox";
 import { AppFooter } from "./components/AppFooter";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
+import { FilenameTable } from "./components/FilenameTable";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
@@ -42,16 +41,11 @@ import {
   productionSummary,
   releaseSummary,
 } from "./types/metadata";
-
-type Row = {
-  original: string;
-  newName: string;
-  fullPath: string;
-  included: boolean;
-  episode: number;
-  detectedEpisode?: number;
-  episodeTitle?: string;
-};
+import type {
+  FilenameColumn,
+  FilenameColumnWidths,
+  FilenameRow,
+} from "./types/filename";
 
 type Config = {
   theme: string;
@@ -482,7 +476,7 @@ function replacePathFilename(fullPath: string, filename: string) {
 export default function App() {
   const { sidebarWidth, startSidebarResize, resetSidebarWidth } =
     useResizableSidebar();
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<FilenameRow[]>([]);
   const [title, setTitle] = useState("");
   const [provider, setProvider] = useState<Provider>(providers[0]);
   const [providerOpen, setProviderOpen] = useState(false);
@@ -512,7 +506,9 @@ export default function App() {
   const [valid, setValid] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
-  const [rowsBeforeRename, setRowsBeforeRename] = useState<Row[] | null>(null);
+  const [rowsBeforeRename, setRowsBeforeRename] = useState<
+    FilenameRow[] | null
+  >(null);
 
   const [season, setSeason] = useState(1);
   const [first, setFirst] = useState(1);
@@ -561,7 +557,7 @@ export default function App() {
       }),
     [sourceStatuses, draft],
   );
-  const [columnWidths, setColumnWidths] = useState({
+  const [columnWidths, setColumnWidths] = useState<FilenameColumnWidths>({
     select: 42,
     number: 54,
     original: 500,
@@ -924,7 +920,7 @@ export default function App() {
       );
 
       const updated = rows.map(
-        (row): Row => ({
+        (row): FilenameRow => ({
           ...row,
           episodeTitle: titleMap.get(row.episode) ?? `Episode ${row.episode}`,
         }),
@@ -941,7 +937,7 @@ export default function App() {
 
       const previewRows = Array.isArray(preview) ? preview : updated;
       setRows(
-        previewRows.map((row: Row, index: number) => ({
+        previewRows.map((row: FilenameRow, index: number) => ({
           ...row,
           episodeTitle:
             updated[index]?.episodeTitle ||
@@ -1171,7 +1167,7 @@ export default function App() {
   }
 
   function startColumnResize(
-    column: keyof typeof columnWidths,
+    column: FilenameColumn,
     event: React.PointerEvent<HTMLSpanElement>,
   ) {
     event.preventDefault();
@@ -1220,7 +1216,7 @@ export default function App() {
         format === "custom" ? customNaming : format,
         quotes,
       )
-      .then((preview: Row[]) => {
+      .then((preview: FilenameRow[]) => {
         if (Array.isArray(preview)) {
           setRows(preview);
         }
@@ -1449,7 +1445,7 @@ export default function App() {
                       format === "custom" ? customNaming : format,
                       quotes,
                     )
-                    .then((preview: Row[]) => {
+                    .then((preview: FilenameRow[]) => {
                       setRows(Array.isArray(preview) ? preview : resetTitles);
                     });
                 }}
@@ -1509,119 +1505,36 @@ export default function App() {
               onAddFolder={chooseFolder}
             />
 
-            <div
-              className={`table ${rows.length ? "has-rows" : "is-empty"}`}
-              style={
-                {
-                  "--table-columns": `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px ${columnWidths.renamed}px`,
-                } as CSSProperties
-              }
-            >
-              <div className="thead">
-                <span className="column-heading select-all-heading">
-                  <AppCheckbox
-                    checked={
-                      allRowsIncluded
-                        ? true
-                        : someRowsIncluded
-                          ? "indeterminate"
-                          : false
-                    }
-                    disabled={!rows.length}
-                    label={
-                      allRowsIncluded
-                        ? "Deselect all files"
-                        : "Select all files"
-                    }
-                    onCheckedChange={(includeAll) => {
-                      setRows((current) =>
-                        current.map((row) => ({
+            <FilenameTable
+              rows={rows}
+              columnWidths={columnWidths}
+              allRowsIncluded={allRowsIncluded}
+              someRowsIncluded={someRowsIncluded}
+              onToggleAll={(includeAll) => {
+                setRows((current) =>
+                  current.map((row) => ({
+                    ...row,
+                    included: includeAll,
+                  })),
+                );
+              }}
+              onToggleRow={(index, checked) => {
+                setRows((current) =>
+                  current.map((row, rowIndex) =>
+                    rowIndex === index
+                      ? {
                           ...row,
-                          included: includeAll,
-                        })),
-                      );
-                    }}
-                  />
-                </span>
-                <span className="column-heading">
-                  #
-                  <i
-                    className="column-resizer"
-                    onPointerDown={(event) =>
-                      startColumnResize("number", event)
-                    }
-                  />
-                </span>
-                <span className="column-heading">
-                  Original
-                  <i
-                    className="column-resizer"
-                    onPointerDown={(event) =>
-                      startColumnResize("original", event)
-                    }
-                  />
-                </span>
-                <span className="column-heading">
-                  Episode title
-                  <i
-                    className="column-resizer"
-                    onPointerDown={(event) =>
-                      startColumnResize("episode", event)
-                    }
-                  />
-                </span>
-                <span className="column-heading">Renamed</span>
-              </div>
-              <div className="tbody">
-                {!rows.length ? (
-                  <div className="empty">
-                    <FolderOpen />
-                    <p>Add a folder to preview filenames</p>
-                  </div>
-                ) : (
-                  rows.map((row, index) => (
-                    <div className="tr" key={row.fullPath}>
-                      <AppCheckbox
-                        checked={row.included}
-                        className="ml-[14px]!"
-                        label={`Include ${row.original}`}
-                        onCheckedChange={(checked) =>
-                          setRows(
-                            rows.map((item, itemIndex) =>
-                              itemIndex === index
-                                ? { ...item, included: checked }
-                                : item,
-                            ),
-                          )
+                          included: checked,
                         }
-                      />
-                      <span>{index + 1}</span>
-                      <span title={row.original}>{row.original}</span>
-                      <span className="episode-title-cell">
-                        <input
-                          aria-label={`Episode title ${index + 1}`}
-                          defaultValue={
-                            row.episodeTitle || `Episode ${row.episode}`
-                          }
-                          key={`${row.fullPath}-${row.episodeTitle}`}
-                          onBlur={(event) =>
-                            void updateEpisodeTitle(
-                              index,
-                              event.currentTarget.value,
-                            )
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter")
-                              event.currentTarget.blur();
-                          }}
-                        />
-                      </span>
-                      <span title={row.newName}>{row.newName}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+                      : row,
+                  ),
+                );
+              }}
+              onEpisodeTitleChange={(index, episodeTitle) =>
+                void updateEpisodeTitle(index, episodeTitle)
+              }
+              onColumnResize={startColumnResize}
+            />
           </section>
         </main>
 
