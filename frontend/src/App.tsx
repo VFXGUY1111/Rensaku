@@ -30,6 +30,7 @@ import {
 import { api } from "./api";
 import { PolishedSelect } from "./components/PolishedSelect";
 import { AppCheckbox } from "./components/AppCheckbox";
+import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
 import { SelectedMetadataPreview } from "./components/SelectedMetadataPreview";
@@ -1929,39 +1930,14 @@ export default function App() {
           </Dialog.Portal>
         </Dialog.Root>
 
-        <Dialog.Root
+        <RenameConfirmDialog
           open={renameConfirmOpen}
+          ready={ready}
+          title={title}
+          season={season}
           onOpenChange={setRenameConfirmOpen}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="overlay rename-confirm-overlay" />
-            <Dialog.Content
-              className="rename-confirm-dialog"
-              aria-describedby="rename-confirm-description"
-            >
-              <Dialog.Title>Confirm rename</Dialog.Title>
-              <Dialog.Description id="rename-confirm-description">
-                AniLoom will rename {ready} selected file
-                {ready === 1 ? "" : "s"}. Only the outer filenames will change.
-              </Dialog.Description>
-              <div className="rename-confirm-summary">
-                <strong>{title || "Selected show"}</strong>
-                <span>
-                  Season {String(season).padStart(2, "0")} · {ready} file
-                  {ready === 1 ? "" : "s"}
-                </span>
-              </div>
-              <div className="rename-confirm-actions">
-                <Dialog.Close asChild>
-                  <button>Cancel</button>
-                </Dialog.Close>
-                <button className="primary" onClick={() => void rename()}>
-                  Rename files
-                </button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+          onConfirm={() => void rename()}
+        />
 
         <Dialog.Root
           open={settingsOpen}

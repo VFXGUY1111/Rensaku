@@ -5103,54 +5103,6 @@ select {
   background: var(--surface) !important;
 }
 
-.rename-confirm-dialog {
-  position: fixed !important;
-  top: 50% !important;
-  left: 50% !important;
-  z-index: 20002 !important;
-  width: min(440px, calc(100vw - 40px)) !important;
-  transform: translate(-50%, -50%) !important;
-  box-sizing: border-box !important;
-  padding: 24px !important;
-  color: var(--text) !important;
-  background: var(--panel) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 10px !important;
-  box-shadow: 0 24px 80px rgb(0 0 0 / 58%) !important;
-}
-.rename-confirm-dialog h2 {
-  margin: 0 0 8px !important;
-  font-size: 21px !important;
-}
-.rename-confirm-dialog p {
-  margin: 0 !important;
-  color: var(--muted) !important;
-  line-height: 1.5 !important;
-}
-.rename-confirm-summary {
-  display: grid !important;
-  gap: 5px !important;
-  margin: 18px 0 22px !important;
-  padding: 14px 16px !important;
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 8px !important;
-}
-.rename-confirm-summary span {
-  color: var(--muted) !important;
-}
-.rename-confirm-actions {
-  display: flex !important;
-  justify-content: flex-end !important;
-  gap: 10px !important;
-}
-.rename-confirm-actions button {
-  min-width: 112px !important;
-}
-.rename-confirm-overlay {
-  z-index: 20000 !important;
-}
-
 /* Sound toggle uses fixed track and absolute thumb positions. */
 .sound-switch {
   display: grid !important;
