@@ -20,9 +20,7 @@ import {
   Tags,
   Database,
   Activity,
-  RotateCcw,
   Search,
-  Settings,
   X,
 } from "lucide-react";
 import { api } from "./api";
@@ -34,9 +32,10 @@ import { LibraryHeader } from "./components/LibraryHeader";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
-import { SelectedMetadataPreview } from "./components/SelectedMetadataPreview";
-import { SeasonSelect } from "./components/SeasonSelect";
-import { EpisodeNumberInput } from "./components/EpisodeNumberInput";
+import { SidebarMetadataControls } from "./components/SidebarMetadataControls";
+import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
+import { SidebarNamingControls } from "./components/SidebarNamingControls";
+import { SidebarActions } from "./components/SidebarActions";
 import {
   type Hit,
   type SeasonDetail,
@@ -1360,65 +1359,44 @@ export default function App() {
         />
 
         <main
+          className="grid! min-h-0 grid-cols-[var(--sidebar-width,408px)_5px_minmax(0,1fr)]! max-[980px]:grid-cols-[minmax(0,360px)_0_minmax(0,1fr)]!"
           style={
             {
               "--sidebar-width": `${sidebarWidth}px`,
             } as CSSProperties
           }
         >
-          <aside className="sidebar">
-            <div className="sidebar-scroll">
-              <label className="field">
-                <span>Title</span>
-                <input
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  onBlur={() => void rebuild()}
-                  placeholder="Enter show or movie title"
-                />
-              </label>
-
-              <div className="field">
-                <span>Metadata source</span>
-                <PolishedSelect
-                  value={provider.name}
-                  className="provider-radix-select"
-                  options={providers.map((item) => ({
-                    value: item.name,
-                    label: item.name,
-                    detail: item.note,
-                    logo: item.logo,
-                  }))}
-                  onChange={(name) => {
-                    const next = providers.find((item) => item.name === name);
-                    if (next) setProvider(next);
-                  }}
-                />
-              </div>
-
-              <div className="button-row search-row">
-                <button
-                  className="primary"
-                  disabled={!title.trim()}
-                  onClick={() => void search()}
-                >
-                  <Search />
-                  Search metadata
-                </button>
-
-                {provider.credential && (
-                  <button onClick={() => openSettings("providers")}>
-                    Provider key
-                  </button>
-                )}
-              </div>
-
-              <SelectedMetadataPreview
+          <aside className="sidebar grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-r border-[var(--border)] bg-[var(--panel)]">
+            <div className="flex min-h-0 min-w-0 flex-col gap-[12px] overflow-x-hidden overflow-y-auto bg-[var(--panel)] px-[18px] pt-[16px] pb-[20px] [scrollbar-gutter:auto] [&>*]:w-full [&>*]:min-w-0 [&>*]:max-w-full [&>*]:shrink-0">
+              <SidebarMetadataControls
+                title={title}
+                provider={{
+                  value: provider.name,
+                  label: provider.name,
+                  detail: provider.note,
+                  logo: provider.logo,
+                  credential: provider.credential,
+                }}
+                providers={providers.map((item) => ({
+                  value: item.name,
+                  label: item.name,
+                  detail: item.note,
+                  logo: item.logo,
+                  credential: item.credential,
+                }))}
                 hits={hits}
-                disabled={!hits.length}
-                value={searchResult}
+                searchResult={searchResult}
                 selectedHit={selectedHit}
-                onChange={(nextValue) => {
+                hasRows={rows.length > 0}
+                onTitleChange={setTitle}
+                onTitleBlur={() => void rebuild()}
+                onProviderChange={(name) => {
+                  const next = providers.find((item) => item.name === name);
+                  if (next) setProvider(next);
+                }}
+                onSearch={() => void search()}
+                onOpenProviderSettings={() => openSettings("providers")}
+                onSelectedMetadataChange={(nextValue) => {
                   setSearchResult(nextValue);
                   const hit =
                     hits.find((item) => item.id === nextValue) ?? null;
@@ -1439,175 +1417,89 @@ export default function App() {
                     window.setTimeout(() => void rebuild(), 0);
                   }
                 }}
+                onLoadTitles={() => void loadTitles()}
+                onNextEpisode={() => api.nextEpisode(title)}
               />
-
-              <div className="button-row">
-                <button
-                  className="primary load-titles-button"
-                  disabled={!selectedHit || !rows.length}
-                  onClick={() => void loadTitles()}
-                >
-                  Load episode titles
-                </button>
-                <button
-                  disabled={!title.trim()}
-                  onClick={() => api.nextEpisode(title)}
-                >
-                  <ExternalLink />
-                  Next Episode
-                </button>
-              </div>
-
-              <hr />
-
-              <div className="two season-first-row">
-                <div className="field season-field">
-                  <span>Season</span>
-                  <SeasonSelect
-                    value={season}
-                    disabled={!rows.length}
-                    seasons={
-                      seasonDetails.length
-                        ? seasonDetails
-                        : detectedSeasons.map((value) => ({
-                            season: value,
-                            episodes: 0,
-                          }))
-                    }
-                    show={selectedHit}
-                    onChange={(nextSeason) => {
-                      setSeason(nextSeason);
-                      const resetTitles = rows.map((row) => ({
-                        ...row,
-                        episodeTitle: `Episode ${row.episode}`,
-                      }));
-                      void api
-                        .preview(
-                          resetTitles,
-                          title,
-                          nextSeason,
-                          first,
-                          format === "custom" ? customNaming : format,
-                          quotes,
-                        )
-                        .then((preview: Row[]) => {
-                          setRows(
-                            Array.isArray(preview) ? preview : resetTitles,
-                          );
-                        });
-                    }}
-                  />
-                </div>
-
-                <label className="field first-episode-field">
-                  <span>First episode</span>
-
-                  <EpisodeNumberInput
-                    value={first}
-                    min={1}
-                    max={maxFirstEpisode}
-                    disabled={!rows.length}
-                    title={
-                      rows.length
-                        ? `Maximum ${maxFirstEpisode} for the current files`
-                        : "Add a folder to edit"
-                    }
-                    onChange={updateFirstEpisode}
-                  />
-                </label>
-              </div>
-
-              <label className="field">
-                <span>Filename format</span>
-                <PolishedSelect
-                  value={format}
-                  options={[
-                    ...formats.map((item) => ({
-                      value: item.value,
-                      label: item.label,
-                    })),
-                    { value: "custom", label: "Custom format..." },
-                  ]}
-                  onChange={(nextValue) => {
-                    setFormat(nextValue);
-                    window.setTimeout(() => void rebuild(), 0);
-                  }}
-                />
-                {format === "custom" && (
-                  <input
-                    className="custom-format-input"
-                    value={customNaming}
-                    onChange={(event) => setCustomNaming(event.target.value)}
-                    onBlur={() => void rebuild()}
-                    placeholder="{title} S{season} E{episode} - {episodeTitle}"
-                  />
-                )}
-              </label>
-
-              <div className="template-preview" title={templatePreview}>
-                {templatePreview}
-              </div>
-
-              <label className="check">
-                <AppCheckbox
-                  checked={quotes}
-                  label="Put episode title in quotes"
-                  onCheckedChange={(checked) => {
-                    setQuotes(checked);
-                    void rebuild(rows, checked);
-                  }}
-                />
-                <span>Put episode title in quotes</span>
-              </label>
-
-              <div className="safety">
-                Only the outer filename changes. MKV video, audio, embedded
-                subtitles, chapters, and metadata stay untouched.
-              </div>
-
-              <button onClick={() => openSettings("general")}>
-                <Settings />
-                Settings
-              </button>
-            </div>
-
-            <div className="sidebar-actions">
-              <p
-                className={`rename-action-hint ${
-                  hasPendingRenames ? "has-changes" : canUndo ? "can-undo" : ""
-                }`}
-                aria-live="polite"
-              >
-                {renameActionMessage}
-              </p>
-
-              <button
-                className="primary"
-                disabled={!hasPendingRenames}
-                onClick={() => {
-                  if (hasPendingRenames) {
-                    setRenameConfirmOpen(true);
-                  }
+              <SidebarEpisodeControls
+                season={season}
+                seasons={
+                  seasonDetails.length
+                    ? seasonDetails
+                    : detectedSeasons.map((value) => ({
+                        season: value,
+                        episodes: 0,
+                      }))
+                }
+                selectedShow={selectedHit}
+                firstEpisode={first}
+                maxFirstEpisode={maxFirstEpisode}
+                disabled={!rows.length}
+                onSeasonChange={(nextSeason) => {
+                  setSeason(nextSeason);
+                  const resetTitles = rows.map((row) => ({
+                    ...row,
+                    episodeTitle: `Episode ${row.episode}`,
+                  }));
+                  void api
+                    .preview(
+                      resetTitles,
+                      title,
+                      nextSeason,
+                      first,
+                      format === "custom" ? customNaming : format,
+                      quotes,
+                    )
+                    .then((preview: Row[]) => {
+                      setRows(Array.isArray(preview) ? preview : resetTitles);
+                    });
                 }}
-              >
-                Rename files
-              </button>
-              <button disabled={!canUndo} onClick={() => void undo()}>
-                <RotateCcw />
-                Undo last rename
-              </button>
+                onFirstEpisodeChange={updateFirstEpisode}
+              />
+              <SidebarNamingControls
+                format={format}
+                formatOptions={[
+                  ...formats.map((item) => ({
+                    value: item.value,
+                    label: item.label,
+                  })),
+                  { value: "custom", label: "Custom format..." },
+                ]}
+                customNaming={customNaming}
+                templatePreview={templatePreview}
+                quotes={quotes}
+                onFormatChange={(nextValue) => {
+                  setFormat(nextValue);
+                  window.setTimeout(() => void rebuild(), 0);
+                }}
+                onCustomNamingChange={setCustomNaming}
+                onCustomNamingBlur={() => void rebuild()}
+                onQuotesChange={(checked) => {
+                  setQuotes(checked);
+                  void rebuild(rows, checked);
+                }}
+                onOpenSettings={() => openSettings("general")}
+              />
             </div>
+            <SidebarActions
+              message={renameActionMessage}
+              hasPendingRenames={hasPendingRenames}
+              canUndo={canUndo}
+              onRename={() => {
+                if (hasPendingRenames) {
+                  setRenameConfirmOpen(true);
+                }
+              }}
+              onUndo={() => void undo()}
+            />
           </aside>
-
           <button
             type="button"
-            className="sidebar-resize-handle"
+            className="sidebar-resize-handle group relative! z-20! h-full! w-[5px]! min-w-[5px]! cursor-col-resize! rounded-none! border-0! bg-transparent! p-0! after:absolute after:inset-y-0 after:left-[2px] after:w-px after:bg-[var(--border)] after:transition-[width,left,background] after:duration-120 hover:after:left-px hover:after:w-[3px] hover:after:bg-[var(--accent)] [body.resizing-sidebar_&]:after:left-px [body.resizing-sidebar_&]:after:w-[3px] [body.resizing-sidebar_&]:after:bg-[var(--accent)] max-[980px]:hidden!"
             aria-label="Resize sidebar"
             title="Drag to resize. Double-click to reset."
             onPointerDown={startSidebarResize}
             onDoubleClick={resetSidebarWidth}
           />
-
           <section className="content">
             <LibraryHeader
               hasRows={rows.length > 0}
