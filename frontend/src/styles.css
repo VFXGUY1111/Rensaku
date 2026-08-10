@@ -7257,43 +7257,6 @@ select {
   line-height: 1.45 !important;
 }
 
-/* Footer status severity colors. */
-.app-status {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 6px !important;
-
-  min-width: 0 !important;
-}
-
-.app-status > i {
-  width: 8px !important;
-  height: 8px !important;
-  min-width: 8px !important;
-  flex: 0 0 8px !important;
-
-  display: block !important;
-
-  border-radius: 50% !important;
-  background: currentColor !important;
-}
-
-.app-status-info {
-  color: var(--secondary) !important;
-}
-
-.app-status-success {
-  color: #21ce9f !important;
-}
-
-.app-status-warning {
-  color: #e8b449 !important;
-}
-
-.app-status-error {
-  color: #ff7772 !important;
-}
-
 /* Compact the rename helper and action-button spacing. */
 .sidebar-actions {
   display: grid !important;
@@ -7350,9 +7313,6 @@ select {
 }
 
 /* Final empty-state, season-menu, and episode-input corrections. */
-.app-status-info {
-  color: var(--muted) !important;
-}
 .season-first-row {
   grid-template-columns: minmax(0, 1fr) 82px !important;
 }
@@ -7446,11 +7406,6 @@ body.resizing-sidebar * {
   max-width: 78px !important;
 }
 
-/* Ordinary application updates remain neutral. */
-.app-status-info {
-  color: var(--muted) !important;
-}
-
 /* Hide resizing on narrow application windows. */
 @media (max-width: 980px) {
   main {
@@ -7463,15 +7418,6 @@ body.resizing-sidebar * {
   .sidebar-resize-handle {
     display: none !important;
   }
-}
-
-/* Informational footer messages use a neutral color. */
-footer .app-status.app-status-info {
-  color: var(--muted) !important;
-}
-
-footer .app-status.app-status-info > i {
-  background: var(--muted) !important;
 }
 
 /* =========================================================

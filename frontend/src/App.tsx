@@ -28,6 +28,7 @@ import {
 import { api } from "./api";
 import { PolishedSelect } from "./components/PolishedSelect";
 import { AppCheckbox } from "./components/AppCheckbox";
+import { AppFooter } from "./components/AppFooter";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SourceStatusTab } from "./components/SourceStatusTab";
@@ -457,43 +458,6 @@ function credentialResultClass(value?: string) {
   }
 
   return "credential-result bad";
-}
-
-type FooterStatusTone = "info" | "success" | "warning" | "error";
-
-function footerStatusTone(message: string): FooterStatusTone {
-  const normalized = message.trim().toLowerCase();
-
-  if (
-    normalized.includes("failed") ||
-    normalized.includes("error") ||
-    normalized.includes("could not") ||
-    normalized.includes("rejected") ||
-    normalized.includes("timed out")
-  ) {
-    return "error";
-  }
-
-  if (
-    normalized.includes("no filenames needed changing") ||
-    normalized.includes("not configured") ||
-    normalized.includes("no matching") ||
-    normalized.includes("nothing to")
-  ) {
-    return "warning";
-  }
-
-  if (
-    normalized.includes("successfully") ||
-    normalized.includes("undone") ||
-    normalized.includes("settings saved") ||
-    normalized.includes("credential is valid") ||
-    (normalized.startsWith("loaded ") && normalized.includes("episode titles"))
-  ) {
-    return "success";
-  }
-
-  return "info";
 }
 
 function cleanStatusError(error: unknown) {
@@ -1783,18 +1747,7 @@ export default function App() {
           </section>
         </main>
 
-        <footer>
-          <span
-            className={`app-status app-status-${footerStatusTone(status)}`}
-            aria-live="polite"
-          >
-            <i aria-hidden="true" />
-            {status}
-          </span>
-
-          <span>Filenames only · Session undo</span>
-        </footer>
-
+        <AppFooter status={status} />
         <Dialog.Root
           open={metadataDialogOpen}
           onOpenChange={setMetadataDialogOpen}
