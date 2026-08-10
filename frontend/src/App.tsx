@@ -30,6 +30,7 @@ import { PolishedSelect } from "./components/PolishedSelect";
 import { AppCheckbox } from "./components/AppCheckbox";
 import { AppFooter } from "./components/AppFooter";
 import { AppTitlebar } from "./components/AppTitlebar";
+import { LibraryHeader } from "./components/LibraryHeader";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
@@ -1608,28 +1609,13 @@ export default function App() {
           />
 
           <section className="content">
-            <div className="library">
-              <div>
-                <h2>
-                  {rows.length ? "Selected folder" : "No folder selected"}{" "}
-                  <span>{ready} ready</span>
-                </h2>
-                <p>
-                  {rows.length
-                    ? "Review filenames before renaming"
-                    : "Select a folder to begin"}
-                </p>
-              </div>
-              <div>
-                <button disabled={!rows.length} onClick={clearList}>
-                  Clear list
-                </button>
-                <button className="primary" onClick={() => void chooseFolder()}>
-                  <FolderOpen />
-                  Add folder
-                </button>
-              </div>
-            </div>
+            <LibraryHeader
+              hasRows={rows.length > 0}
+              ready={ready}
+              clearDisabled={!rows.length}
+              onClear={clearList}
+              onAddFolder={chooseFolder}
+            />
 
             <div
               className={`table ${rows.length ? "has-rows" : "is-empty"}`}
