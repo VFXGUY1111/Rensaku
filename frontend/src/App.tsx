@@ -8,7 +8,6 @@ import {
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as Switch from "@radix-ui/react-switch";
-import * as Checkbox from "@radix-ui/react-checkbox";
 import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import {
@@ -30,6 +29,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { PolishedSelect } from "./components/PolishedSelect";
+import { AppCheckbox } from "./components/AppCheckbox";
 import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
 import { SelectedMetadataPreview } from "./components/SelectedMetadataPreview";
@@ -360,29 +360,6 @@ function ProviderLogo({ provider }: { provider: Provider }) {
         <img src={provider.logo} alt="" onError={() => setFailed(true)} />
       )}
     </span>
-  );
-}
-
-function RadixCheck({
-  checked,
-  onCheckedChange,
-  label,
-}: {
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-  label: string;
-}) {
-  return (
-    <Checkbox.Root
-      className="radix-checkbox"
-      checked={checked}
-      onCheckedChange={(value) => onCheckedChange(value === true)}
-      aria-label={label}
-    >
-      <Checkbox.Indicator>
-        <Check />
-      </Checkbox.Indicator>
-    </Checkbox.Root>
   );
 }
 
@@ -793,7 +770,7 @@ export default function App() {
         .replace("{episode}", String(first).padStart(2, "0"))
         .replace(
           "{episodeTitle}",
-          quotes ? '"Episode Title"' : "Episode Title",
+          quotes ? "“Episode Title”" : "Episode Title",
         ),
     [format, customNaming, title, season, first, quotes],
   );
@@ -838,7 +815,7 @@ export default function App() {
     }
   }
 
-  async function rebuild(source = rows) {
+  async function rebuild(source = rows, quotesOverride = quotes) {
     if (!source.length) {
       return;
     }
@@ -850,7 +827,7 @@ export default function App() {
         season,
         first,
         format === "custom" ? customNaming : format,
-        quotes,
+        quotesOverride,
       );
 
       if (preview) {
@@ -1624,12 +1601,12 @@ export default function App() {
               </div>
 
               <label className="check">
-                <RadixCheck
+                <AppCheckbox
                   checked={quotes}
                   label="Put episode title in quotes"
                   onCheckedChange={(checked) => {
                     setQuotes(checked);
-                    window.setTimeout(() => void rebuild(), 0);
+                    void rebuild(rows, checked);
                   }}
                 />
                 <span>Put episode title in quotes</span>
@@ -1717,8 +1694,7 @@ export default function App() {
             >
               <div className="thead">
                 <span className="column-heading select-all-heading">
-                  <Checkbox.Root
-                    className="radix-checkbox select-all-checkbox"
+                  <AppCheckbox
                     checked={
                       allRowsIncluded
                         ? true
@@ -1727,14 +1703,12 @@ export default function App() {
                           : false
                     }
                     disabled={!rows.length}
-                    aria-label={
+                    label={
                       allRowsIncluded
                         ? "Deselect all files"
                         : "Select all files"
                     }
-                    onCheckedChange={(checked) => {
-                      const includeAll = checked === true;
-
+                    onCheckedChange={(includeAll) => {
                       setRows((current) =>
                         current.map((row) => ({
                           ...row,
@@ -1742,15 +1716,7 @@ export default function App() {
                         })),
                       );
                     }}
-                  >
-                    <Checkbox.Indicator>
-                      {someRowsIncluded && !allRowsIncluded ? (
-                        <Minus />
-                      ) : (
-                        <Check />
-                      )}
-                    </Checkbox.Indicator>
-                  </Checkbox.Root>
+                  />
                 </span>
                 <span className="column-heading">
                   #
@@ -1790,8 +1756,9 @@ export default function App() {
                 ) : (
                   rows.map((row, index) => (
                     <div className="tr" key={row.fullPath}>
-                      <RadixCheck
+                      <AppCheckbox
                         checked={row.included}
+                        className="ml-[14px]!"
                         label={`Include ${row.original}`}
                         onCheckedChange={(checked) =>
                           setRows(

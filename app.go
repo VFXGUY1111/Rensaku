@@ -394,13 +394,18 @@ func (a *App) BuildPreview(
 					strconv.Itoa(episodeNumber)
 		}
 
+		// Remove separators accidentally left at the end of metadata titles.
+		episodeTitle = strings.TrimSpace(
+			strings.TrimRight(episodeTitle, "-–— "),
+		)
+
 		rows[index].EpisodeTitle = episodeTitle
 
 		formattedEpisodeTitle := episodeTitle
 
-		if quotes {
+		if quotes && formattedEpisodeTitle != "" {
 			formattedEpisodeTitle =
-				`"` + formattedEpisodeTitle + `"`
+				"“" + formattedEpisodeTitle + "”"
 		}
 
 		name := format

@@ -4922,30 +4922,6 @@ select {
 .radix-switch[data-state="checked"] .radix-switch-thumb {
   transform: translateX(15px);
 }
-.radix-checkbox {
-  display: inline-grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-}
-.radix-checkbox[data-state="checked"] {
-  color: white;
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.radix-checkbox svg {
-  width: 13px;
-  height: 13px;
-  stroke-width: 3;
-}
-.tr > .radix-checkbox {
-  margin-left: 14px;
-}
 .radix-tooltip {
   z-index: 12000;
   padding: 6px 8px;
@@ -6204,30 +6180,6 @@ select {
   display: grid !important;
   place-items: center !important;
   padding: 0 !important;
-}
-
-.select-all-checkbox {
-  width: 17px !important;
-  min-width: 17px !important;
-  height: 17px !important;
-  min-height: 17px !important;
-  padding: 0 !important;
-}
-
-.select-all-checkbox:disabled {
-  opacity: 0.45 !important;
-}
-
-.select-all-checkbox[data-state="indeterminate"] {
-  color: #ffffff !important;
-  border-color: var(--accent) !important;
-  background: var(--accent) !important;
-}
-
-.select-all-checkbox svg {
-  width: 12px !important;
-  height: 12px !important;
-  stroke-width: 3 !important;
 }
 
 /* Keep Search metadata and Provider key balanced on one row. */
