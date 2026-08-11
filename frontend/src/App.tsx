@@ -11,7 +11,6 @@ import * as Switch from "@radix-ui/react-switch";
 import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import {
-  Check,
   ExternalLink,
   Plus,
   Save,
@@ -19,7 +18,6 @@ import {
   Tags,
   Database,
   Activity,
-  Search,
   X,
 } from "lucide-react";
 import { api } from "./api";
@@ -27,6 +25,7 @@ import { PolishedSelect } from "./components/PolishedSelect";
 import { AppFooter } from "./components/AppFooter";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
+import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
 import { FilenameTable } from "./components/FilenameTable";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SourceStatusTab } from "./components/SourceStatusTab";
@@ -35,12 +34,7 @@ import { SidebarMetadataControls } from "./components/SidebarMetadataControls";
 import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
 import { SidebarNamingControls } from "./components/SidebarNamingControls";
 import { SidebarActions } from "./components/SidebarActions";
-import {
-  type Hit,
-  type SeasonDetail,
-  productionSummary,
-  releaseSummary,
-} from "./types/metadata";
+import { type Hit, type SeasonDetail } from "./types/metadata";
 import type {
   FilenameColumn,
   FilenameColumnWidths,
@@ -1539,123 +1533,18 @@ export default function App() {
         </main>
 
         <AppFooter status={status} />
-        <Dialog.Root
+        <MetadataSearchDialog
           open={metadataDialogOpen}
+          query={metadataQuery}
+          searching={metadataSearching}
+          hits={hits}
+          pendingHit={pendingHit}
           onOpenChange={setMetadataDialogOpen}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="overlay metadata-overlay" />
-            <Dialog.Content className="metadata-dialog">
-              <header className="metadata-dialog-header">
-                <div>
-                  <Dialog.Title>Select the correct show</Dialog.Title>
-                  <Dialog.Description>
-                    Review the poster and details before using metadata.
-                  </Dialog.Description>
-                </div>
-                <Dialog.Close asChild>
-                  <button className="icon close">
-                    <X />
-                  </button>
-                </Dialog.Close>
-              </header>
-              <div className="metadata-search-row">
-                <input
-                  value={metadataQuery}
-                  onChange={(e) => setMetadataQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void search(metadataQuery);
-                  }}
-                />
-                <button
-                  className="primary"
-                  disabled={metadataSearching}
-                  onClick={() => void search(metadataQuery)}
-                >
-                  <Search />
-                  {metadataSearching ? "Searching..." : "Search again"}
-                </button>
-              </div>
-              <div className="metadata-results">
-                {metadataSearching ? (
-                  <div className="metadata-empty">Searching metadata...</div>
-                ) : hits.length ? (
-                  hits.map((hit) => (
-                    <button
-                      type="button"
-                      key={hit.id}
-                      className={`metadata-result ${pendingHit?.id === hit.id ? "selected" : ""}`}
-                      onClick={() => setPendingHit(hit)}
-                    >
-                      <div className="metadata-poster">
-                        {hit.poster ? (
-                          <img src={hit.poster} alt="" />
-                        ) : (
-                          <span>No poster</span>
-                        )}
-                      </div>
-                      <div className="metadata-result-copy">
-                        <strong>{hit.title}</strong>
-                        <div className="metadata-chips">
-                          <span>{hit.contentType || "TV series"}</span>
-
-                          {hit.mediaType &&
-                            hit.mediaType !== hit.contentType && (
-                              <span>{hit.mediaType}</span>
-                            )}
-
-                          {hit.language && <span>{hit.language}</span>}
-                        </div>
-
-                        <div className="metadata-facts">
-                          {releaseSummary(hit) && (
-                            <span>{releaseSummary(hit)}</span>
-                          )}
-
-                          {productionSummary(hit) && (
-                            <span>{productionSummary(hit)}</span>
-                          )}
-                        </div>
-
-                        <p>
-                          {hit.summary ||
-                            "No description is available for this result."}
-                        </p>
-
-                        <small>
-                          {[
-                            ...(hit.genres || []),
-                            `Source: ${hit.provider}`,
-                          ].join(" · ")}
-                        </small>
-                      </div>
-                      <span className="metadata-check">
-                        {pendingHit?.id === hit.id ? <Check /> : null}
-                      </span>
-                    </button>
-                  ))
-                ) : (
-                  <div className="metadata-empty">
-                    No matching shows found. Change the title and search again.
-                  </div>
-                )}
-              </div>
-              <footer className="metadata-actions">
-                <Dialog.Close asChild>
-                  <button>Cancel</button>
-                </Dialog.Close>
-                <button
-                  className="primary"
-                  disabled={!pendingHit}
-                  onClick={() => void useMetadataHit()}
-                >
-                  Use this show
-                </button>
-              </footer>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
-
+          onQueryChange={setMetadataQuery}
+          onSearch={(query) => void search(query)}
+          onPendingHitChange={setPendingHit}
+          onUseSelected={() => void useMetadataHit()}
+        />
         <RenameConfirmDialog
           open={renameConfirmOpen}
           ready={ready}

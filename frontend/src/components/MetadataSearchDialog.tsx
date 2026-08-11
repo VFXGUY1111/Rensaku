@@ -1,0 +1,203 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { Check, Search, X } from "lucide-react";
+import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
+
+type MetadataSearchDialogProps = {
+  open: boolean;
+  query: string;
+  searching: boolean;
+  hits: Hit[];
+  pendingHit: Hit | null;
+  onOpenChange: (open: boolean) => void;
+  onQueryChange: (query: string) => void;
+  onSearch: (query: string) => void;
+  onPendingHitChange: (hit: Hit) => void;
+  onUseSelected: () => void;
+};
+
+const neutralButtonClass =
+  "inline-flex! h-[38px]! min-h-[38px]! items-center! justify-center! gap-[7px]! rounded-[5px]! border! border-[var(--border)]! bg-[var(--surface)]! px-[12px]! py-[4px]! text-[12.5px]! font-[550]! leading-[1.2]! text-[var(--text)]! hover:border-[var(--border-strong)]! hover:bg-[var(--surface-hover)]! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! disabled:cursor-not-allowed! disabled:border-[var(--disabled-border)]! disabled:bg-[var(--disabled-bg)]! disabled:text-[var(--disabled-text)]! disabled:opacity-100!";
+
+const primaryButtonClass = `${neutralButtonClass} [&&]:border-[var(--accent)]! [&&]:bg-[var(--accent)]! [&&]:font-[600]! [&&]:text-[var(--on-accent)]! [&&]:hover:border-[var(--accent-hover)]! [&&]:hover:bg-[var(--accent-hover)]! [&&]:disabled:border-[var(--disabled-border)]! [&&]:disabled:bg-[var(--disabled-bg)]! [&&]:disabled:text-[var(--disabled-text)]!`;
+
+const searchInputClass =
+  "box-border! h-[38px]! min-h-[38px]! w-full! min-w-0! rounded-[5px]! border! border-[var(--border)]! bg-[var(--surface)]! px-[10px]! py-[4px]! text-[12.5px]! leading-[1.2]! text-[var(--text)]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:outline-none! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]!";
+
+export function MetadataSearchDialog({
+  open,
+  query,
+  searching,
+  hits,
+  pendingHit,
+  onOpenChange,
+  onQueryChange,
+  onSearch,
+  onPendingHitChange,
+  onUseSelected,
+}: MetadataSearchDialogProps) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed! inset-0! z-[24000]! bg-[rgb(0_0_0/35%)]! backdrop-blur-[0.5px]!" />
+
+        <Dialog.Content className="fixed! top-1/2! left-1/2! z-[24001]! grid! max-h-[min(760px,calc(100vh-44px))]! w-[min(880px,calc(100vw-44px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! gap-4! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--panel)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none! max-[760px]:w-[calc(100vw-24px)]! max-[760px]:p-4!">
+          <header className="flex! items-start! justify-between! gap-5!">
+            <div className="min-w-0!">
+              <Dialog.Title className="m-0! text-[22px]! leading-tight! font-[650]! text-[var(--text)]!">
+                Select the correct show
+              </Dialog.Title>
+              <Dialog.Description className="mt-[5px]! mb-0! text-[12.5px]! leading-[1.4]! text-[var(--muted)]!">
+                Review the poster and details before using metadata.
+              </Dialog.Description>
+            </div>
+
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                className="inline-grid! h-[30px]! min-h-[30px]! w-[30px]! min-w-[30px]! shrink-0! place-items-center! rounded-[5px]! border-transparent! bg-transparent! p-0! text-[var(--muted)]! hover:border-[var(--border)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! [&_svg]:h-[15px]! [&_svg]:w-[15px]!"
+                aria-label="Close metadata search"
+              >
+                <X />
+              </button>
+            </Dialog.Close>
+          </header>
+
+          <div className="grid! grid-cols-[minmax(0,1fr)_auto]! gap-[10px]! max-[760px]:grid-cols-1!">
+            <input
+              className={searchInputClass}
+              value={query}
+              aria-label="Metadata search query"
+              onChange={(event) => onQueryChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  onSearch(query);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className={`${primaryButtonClass} whitespace-nowrap! px-[14px]! [&_svg]:h-[18px]! [&_svg]:w-[18px]! [&_svg]:shrink-0! [&_svg]:stroke-[2.4]!`}
+              disabled={searching}
+              onClick={() => onSearch(query)}
+            >
+              <Search />
+              {searching ? "Searching..." : "Search again"}
+            </button>
+          </div>
+
+          <div className="flex! h-full! min-h-0! flex-col! items-stretch! gap-[10px]! overflow-x-hidden! overflow-y-auto! py-[2px]! pr-2! pb-2! [scrollbar-gutter:stable]!">
+            {searching ? (
+              <div className="grid! min-h-[220px]! place-items-center! text-[var(--muted)]!">
+                Searching metadata...
+              </div>
+            ) : hits.length ? (
+              hits.map((hit) => {
+                const selected = pendingHit?.id === hit.id;
+                const release = releaseSummary(hit);
+                const production = productionSummary(hit);
+
+                return (
+                  <button
+                    type="button"
+                    key={hit.id}
+                    className={`relative! grid! h-[176px]! min-h-[176px]! max-h-[176px]! w-full! min-w-0! grid-cols-[96px_minmax(0,1fr)_24px]! items-start! gap-[14px]! overflow-hidden! rounded-lg! border! p-[11px]! text-left! max-[760px]:grid-cols-[88px_minmax(0,1fr)_22px]! ${
+                      selected
+                        ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]!"
+                        : "border-[var(--border)]! bg-[var(--surface)]! hover:border-[color-mix(in_srgb,var(--accent)_65%,var(--border))]! hover:bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))]!"
+                    }`}
+                    onClick={() => onPendingHitChange(hit)}
+                  >
+                    <div className="grid! h-[152px]! w-[96px]! min-w-[96px]! place-items-center! overflow-hidden! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface-2)]! text-[11px]! text-[var(--muted)]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!">
+                      {hit.poster ? (
+                        <img
+                          className="block! h-full! w-full! object-cover! object-center!"
+                          src={hit.poster}
+                          alt=""
+                        />
+                      ) : (
+                        <span>No poster</span>
+                      )}
+                    </div>
+
+                    <div className="flex! h-[152px]! min-w-0! flex-col! items-start! gap-[7px]! overflow-hidden! py-px! max-[760px]:h-[132px]!">
+                      <strong className="block! w-full! min-w-0! overflow-hidden! text-[17px]! leading-[21px]! font-[650]! text-ellipsis! whitespace-nowrap! text-[var(--text)]!">
+                        {hit.title}
+                      </strong>
+
+                      <div className="flex! min-h-[22px]! w-full! flex-nowrap! items-center! gap-[6px]! overflow-hidden!">
+                        <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! bg-[var(--surface-2)]! px-[7px]! py-[3px]! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
+                          {hit.contentType || "TV series"}
+                        </span>
+                        {hit.mediaType && hit.mediaType !== hit.contentType && (
+                          <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! bg-[var(--surface-2)]! px-[7px]! py-[3px]! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
+                            {hit.mediaType}
+                          </span>
+                        )}
+                        {hit.language && (
+                          <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! bg-[var(--surface-2)]! px-[7px]! py-[3px]! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
+                            {hit.language}
+                          </span>
+                        )}
+                      </div>
+
+                      {(release || production) && (
+                        <div className="flex! w-full! min-w-0! flex-wrap! items-center! gap-x-[14px]! gap-y-[5px]! text-[11px]! leading-[15px]! text-[var(--secondary)]!">
+                          {release && (
+                            <span className="min-w-0! overflow-hidden! text-ellipsis! whitespace-nowrap!">
+                              {release}
+                            </span>
+                          )}
+                          {production && (
+                            <span className="min-w-0! overflow-hidden! text-ellipsis! whitespace-nowrap!">
+                              {production}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <p className="m-0! line-clamp-2! w-full! min-w-0! overflow-hidden! text-[12px]! leading-[17px]! text-[var(--muted)]!">
+                        {hit.summary ||
+                          "No description is available for this result."}
+                      </p>
+
+                      <small className="mt-auto! block! w-full! min-w-0! overflow-hidden! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
+                        {[
+                          ...(hit.genres || []),
+                          `Source: ${hit.provider}`,
+                        ].join(" · ")}
+                      </small>
+                    </div>
+
+                    <span className="grid! h-6! w-6! place-items-center! self-start! text-[var(--accent)]! [&_svg]:h-[18px]! [&_svg]:w-[18px]! [&_svg]:stroke-[2.5]!">
+                      {selected ? <Check /> : null}
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="grid! min-h-[220px]! place-items-center! text-center! text-[var(--muted)]!">
+                No matching shows found. Change the title and search again.
+              </div>
+            )}
+          </div>
+
+          <footer className="flex! items-center! justify-end! gap-[10px]! border-t! border-[var(--border)]! pt-4!">
+            <Dialog.Close asChild>
+              <button type="button" className={neutralButtonClass}>
+                Cancel
+              </button>
+            </Dialog.Close>
+            <button
+              type="button"
+              className={primaryButtonClass}
+              disabled={!pendingHit}
+              onClick={onUseSelected}
+            >
+              Use this show
+            </button>
+          </footer>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
