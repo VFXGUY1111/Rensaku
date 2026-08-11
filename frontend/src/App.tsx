@@ -6,29 +6,16 @@ import {
   type CSSProperties,
 } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import * as Tabs from "@radix-ui/react-tabs";
-import * as Switch from "@radix-ui/react-switch";
-import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import {
-  ExternalLink,
-  Plus,
-  Save,
-  SlidersHorizontal,
-  Tags,
-  Database,
-  Activity,
-  X,
-} from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { api } from "./api";
-import { PolishedSelect } from "./components/PolishedSelect";
 import { AppFooter } from "./components/AppFooter";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { FilenameTable } from "./components/FilenameTable";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
-import { SourceStatusTab } from "./components/SourceStatusTab";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
 import { SidebarMetadataControls } from "./components/SidebarMetadataControls";
 import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
@@ -694,13 +681,6 @@ export default function App() {
 
     return "No filename changes pending";
   }, [rows.length, ready, pendingRenameCount, canUndo]);
-
-  const settingsSubtitle: Record<SettingsTab, string> = {
-    general: "Choose the appearance, typography and sound feedback.",
-    naming: "Configure filename presets and custom templates.",
-    providers: "Manage credentials for metadata providers.",
-    status: "Check metadata services, credentials and response latency.",
-  };
 
   const settingsDirty = useMemo(() => {
     const savedFonts = localStorage.getItem("aniloom-added-fonts") || "[]";
@@ -1554,345 +1534,46 @@ export default function App() {
           onConfirm={() => void rename()}
         />
 
-        <Dialog.Root
+        <SettingsDialog
           open={settingsOpen}
+          tab={settingsTab}
+          draft={draft}
+          addedFonts={addedFonts}
+          customNaming={customNaming}
+          format={format}
+          templatePreview={templatePreview}
+          valid={valid}
+          credentialItems={credentialItems}
+          accentChoices={accentChoices}
+          bundledFontChoices={bundledFontChoices}
+          formats={formats}
+          sources={displaySourceStatuses}
+          checkingSources={checkingSources}
+          dirty={settingsDirty}
+          busy={busy}
           onOpenChange={(open) => {
             if (!open) cancelSettings();
           }}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="overlay" />
-            <Dialog.Content
-              className="settings-dialog"
-              aria-labelledby="settings-heading"
-            >
-              <header className="settings-header">
-                <div>
-                  <Dialog.Title id="settings-heading">Settings</Dialog.Title>
-                  <p>{settingsSubtitle[settingsTab]}</p>
-                </div>
-                <button
-                  className="settings-close"
-                  aria-label="Close settings"
-                  onClick={cancelSettings}
-                >
-                  <X />
-                </button>
-              </header>
-
-              <Tabs.Root
-                className="settings-tabs-root"
-                value={settingsTab}
-                onValueChange={(value) => setSettingsTab(value as SettingsTab)}
-              >
-                <Tabs.List
-                  className="settings-tabs"
-                  aria-label="Settings sections"
-                >
-                  {(
-                    [
-                      "general",
-                      "naming",
-                      "providers",
-                      "status",
-                    ] as SettingsTab[]
-                  ).map((tab) => (
-                    <Tabs.Trigger
-                      key={tab}
-                      value={tab}
-                      className="settings-tab"
-                    >
-                      {tab === "general" && <SlidersHorizontal />}
-                      {tab === "naming" && <Tags />}
-                      {tab === "providers" && <Database />}
-                      {tab === "status" && <Activity />}
-                      {tab[0].toUpperCase() + tab.slice(1)}
-                    </Tabs.Trigger>
-                  ))}
-                </Tabs.List>
-                <ScrollArea.Root className="settings-scroll-area">
-                  <ScrollArea.Viewport className="settings-content">
-                    {settingsTab === "general" && (
-                      <div className="settings-section">
-                        <div className="settings-heading">
-                          <h3>Appearance</h3>
-                          <p>
-                            Choose the mode, accent, installed font and sound
-                            feedback.
-                          </p>
-                        </div>
-
-                        <div className="settings-general-layout">
-                          <div className="settings-general-column">
-                            <label className="settings-field compact-field">
-                              <span>Mode</span>
-                              <PolishedSelect
-                                value={draft.theme}
-                                options={[
-                                  { value: "system", label: "Auto" },
-                                  { value: "dark", label: "Dark" },
-                                  { value: "black", label: "Pure black" },
-                                  { value: "light", label: "Light" },
-                                ]}
-                                onChange={(nextValue) =>
-                                  setDraft({ ...draft, theme: nextValue })
-                                }
-                              />
-                            </label>
-
-                            <label className="settings-field compact-field accent-field">
-                              <span>Accent</span>
-                              <PolishedSelect
-                                value={draft.accent}
-                                options={accentChoices.map((choice) => ({
-                                  value: choice.value,
-                                  label: choice.label,
-                                  color: choice.color,
-                                }))}
-                                onChange={(accent) =>
-                                  setDraft({ ...draft, accent })
-                                }
-                              />
-                            </label>
-
-                            <div className="settings-field font-setting-block">
-                              <span>Font</span>
-                              <div className="font-control-row">
-                                <PolishedSelect
-                                  className="font-radix-select"
-                                  value={draft.font}
-                                  options={[
-                                    ...bundledFontChoices,
-                                    ...addedFonts,
-                                  ].map((fontName) => ({
-                                    value: fontName,
-                                    label: fontName,
-                                    fontFamily: fontName,
-                                  }))}
-                                  onChange={(font) =>
-                                    setDraft({ ...draft, font })
-                                  }
-                                />
-                                <button
-                                  type="button"
-                                  className="add-font-button"
-                                  onClick={() => setFontModalOpen(true)}
-                                >
-                                  <Plus /> Add Font
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="switch-label sound-switch">
-                              <Switch.Root
-                                className="radix-switch"
-                                checked={draft.soundEffects}
-                                onCheckedChange={(soundEffects) =>
-                                  setDraft({ ...draft, soundEffects })
-                                }
-                              >
-                                <Switch.Thumb className="radix-switch-thumb" />
-                              </Switch.Root>
-                              <span>Sound Effects</span>
-                              <button
-                                type="button"
-                                disabled={!draft.soundEffects}
-                                onClick={() => {
-                                  playTone(720, 0.07, true);
-                                  window.setTimeout(
-                                    () => playTone(940, 0.08, true),
-                                    70,
-                                  );
-                                }}
-                              >
-                                Test
-                              </button>
-                            </div>
-                          </div>
-
-                          <div
-                            className="font-preview settings-preview-panel"
-                            style={{
-                              fontFamily:
-                                draft.font === "custom"
-                                  ? `"${draft.customFont}", "Inter", "Segoe UI", sans-serif`
-                                  : `"${draft.font}", "Inter", "Segoe UI", sans-serif`,
-                            }}
-                          >
-                            <strong>AniLoom typography preview</strong>
-                            <span>Jujutsu Kaisen S01 E01 - Ryomen Sukuna</span>
-                            <small>
-                              Fonts are loaded from Windows. A font that is not
-                              installed will use the fallback font.
-                            </small>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "naming" && (
-                      <div className="settings-section">
-                        <div className="settings-heading">
-                          <h3>Naming</h3>
-                          <p>
-                            Choose a preset or build a custom filename template.
-                          </p>
-                        </div>
-                        <div className="naming-panel">
-                          <label className="settings-field">
-                            <span>Filename format</span>
-                            <PolishedSelect
-                              value={
-                                formats.some((item) => item.value === format)
-                                  ? format
-                                  : "custom"
-                              }
-                              options={[
-                                ...formats.map((item) => ({
-                                  value: item.value,
-                                  label: item.label,
-                                })),
-                                { value: "custom", label: "Custom" },
-                              ]}
-                              onChange={(nextValue) => {
-                                setFormat(nextValue);
-                                if (nextValue !== "custom") void rebuild();
-                              }}
-                            />
-                          </label>
-                          <label className="settings-field">
-                            <span>Custom template</span>
-                            <input
-                              value={customNaming}
-                              onChange={(event) => {
-                                setCustomNaming(event.target.value);
-                                setFormat("custom");
-                              }}
-                            />
-                          </label>
-                          <div className="naming-preview">
-                            <small>PREVIEW</small>
-                            <strong>{templatePreview}.mkv</strong>
-                          </div>
-                          <div className="token-list">
-                            {[
-                              "{title}",
-                              "{season}",
-                              "{episode}",
-                              "{episodeTitle}",
-                            ].map((token) => (
-                              <button
-                                type="button"
-                                key={token}
-                                onClick={() => {
-                                  setCustomNaming((current) => current + token);
-                                  setFormat("custom");
-                                }}
-                              >
-                                {token}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "providers" && (
-                      <div className="settings-section">
-                        <div className="settings-heading">
-                          <h3>Provider credentials</h3>
-                          <p>
-                            Public providers do not need credentials. Saved
-                            values remain on this computer.
-                          </p>
-                        </div>
-
-                        <div className="credential-list">
-                          {credentialItems.map((item) => (
-                            <div className="credential-card" key={item.key}>
-                              <label className="settings-field">
-                                <span>{item.name}</span>
-                                <input
-                                  type="text"
-                                  autoComplete="off"
-                                  value={draft[item.key]}
-                                  placeholder={item.placeholder}
-                                  onChange={(event) => {
-                                    setDraft({
-                                      ...draft,
-                                      [item.key]: event.target.value,
-                                    });
-                                    setValid((current) => ({
-                                      ...current,
-                                      [item.key]: "",
-                                    }));
-                                  }}
-                                />
-                              </label>
-                              <button
-                                disabled={valid[item.key] === "Checking…"}
-                                onClick={() => void validate(item.key)}
-                              >
-                                {valid[item.key] === "Checking…"
-                                  ? "Checking..."
-                                  : "Validate"}
-                              </button>
-                              <small
-                                className={credentialResultClass(
-                                  valid[item.key],
-                                )}
-                                aria-live="polite"
-                              >
-                                {valid[item.key] || " "}
-                              </small>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "status" && (
-                      <div className="settings-section source-status-section">
-                        <SourceStatusTab
-                          sources={displaySourceStatuses}
-                          checking={checkingSources}
-                          onCheckAll={() => void checkAllSources()}
-                        />
-                      </div>
-                    )}
-                  </ScrollArea.Viewport>
-                  <ScrollArea.Scrollbar
-                    className="radix-scrollbar"
-                    orientation="vertical"
-                  >
-                    <ScrollArea.Thumb className="radix-scroll-thumb" />
-                  </ScrollArea.Scrollbar>
-                </ScrollArea.Root>
-              </Tabs.Root>
-
-              <footer className="settings-footer">
-                {settingsTab === "status" && !settingsDirty ? (
-                  <button className="primary" onClick={cancelSettings}>
-                    Close
-                  </button>
-                ) : (
-                  <>
-                    <button onClick={cancelSettings}>Cancel</button>
-
-                    <button
-                      className="primary"
-                      disabled={busy}
-                      onClick={() => void saveSettings()}
-                    >
-                      <Save />
-                      {busy ? "Saving..." : "Save Changes"}
-                    </button>
-                  </>
-                )}
-              </footer>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+          onTabChange={setSettingsTab}
+          onDraftChange={setDraft}
+          onOpenAddFont={() => setFontModalOpen(true)}
+          onTestSound={() => {
+            playTone(720, 0.07, true);
+            window.setTimeout(() => playTone(940, 0.08, true), 70);
+          }}
+          onFormatChange={(nextFormat) => {
+            setFormat(nextFormat);
+            if (nextFormat !== "custom") void rebuild();
+          }}
+          onCustomNamingChange={(value) => {
+            setCustomNaming(value);
+            setFormat("custom");
+          }}
+          onValidate={(key) => void validate(key)}
+          onCheckAllSources={() => void checkAllSources()}
+          onCancel={cancelSettings}
+          onSave={() => void saveSettings()}
+        />
 
         <Dialog.Root
           open={fontModalOpen}

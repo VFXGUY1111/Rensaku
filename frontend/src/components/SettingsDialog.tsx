@@ -1,0 +1,180 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import * as Tabs from "@radix-ui/react-tabs";
+import {
+  Activity,
+  Database,
+  Save,
+  SlidersHorizontal,
+  Tags,
+  X,
+} from "lucide-react";
+import { SourceStatusTab, type SourceStatusItem } from "./SourceStatusTab";
+import { GeneralSettingsTab } from "./settings/GeneralSettingsTab";
+import { NamingSettingsTab } from "./settings/NamingSettingsTab";
+import { ProviderSettingsTab } from "./settings/ProviderSettingsTab";
+import type {
+  AccentChoice,
+  AppConfig,
+  CredentialItem,
+  CredentialKey,
+  FormatChoice,
+  SettingsTab,
+} from "../types/settings";
+
+type Props = {
+  open: boolean;
+  tab: SettingsTab;
+  draft: AppConfig;
+  addedFonts: string[];
+  customNaming: string;
+  format: string;
+  templatePreview: string;
+  valid: Record<string, string>;
+  credentialItems: CredentialItem[];
+  accentChoices: AccentChoice[];
+  bundledFontChoices: string[];
+  formats: FormatChoice[];
+  sources: SourceStatusItem[];
+  checkingSources: boolean;
+  dirty: boolean;
+  busy: boolean;
+  onOpenChange: (open: boolean) => void;
+  onTabChange: (tab: SettingsTab) => void;
+  onDraftChange: (draft: AppConfig) => void;
+  onOpenAddFont: () => void;
+  onTestSound: () => void;
+  onFormatChange: (format: string) => void;
+  onCustomNamingChange: (value: string) => void;
+  onValidate: (key: CredentialKey) => void;
+  onCheckAllSources: () => void;
+  onCancel: () => void;
+  onSave: () => void;
+};
+const subtitles: Record<SettingsTab, string> = {
+  general: "Choose the appearance, typography and sound feedback.",
+  naming: "Configure filename presets and custom templates.",
+  providers: "Manage credentials for metadata providers.",
+  status: "Check metadata services, credentials and response latency.",
+};
+const tabs: [SettingsTab, typeof SlidersHorizontal][] = [
+  ["general", SlidersHorizontal],
+  ["naming", Tags],
+  ["providers", Database],
+  ["status", Activity],
+];
+const button =
+  "inline-flex h-8 min-h-8 min-w-[90px] items-center justify-center gap-[7px] rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-[550] text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60";
+export function SettingsDialog(p: Props) {
+  return (
+    <Dialog.Root open={p.open} onOpenChange={p.onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[10000] bg-[rgb(0_0_0/35%)] backdrop-blur-[.5px]" />
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-[10002] grid h-[min(620px,calc(100vh-36px))] w-[min(760px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none max-[720px]:h-[calc(100vh-20px)] max-[720px]:w-[calc(100vw-20px)]">
+          <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 px-5 pt-4 pb-4">
+            <div>
+              <Dialog.Title className="m-0 text-[19px] font-[650]">
+                Settings
+              </Dialog.Title>
+              <Dialog.Description className="mt-[3px] mb-0 text-[11.5px] leading-[1.45] text-[var(--muted)]">
+                {subtitles[p.tab]}
+              </Dialog.Description>
+            </div>
+            <button
+              type="button"
+              className="grid h-[30px]! min-h-[30px]! w-[30px]! min-w-[30px]! place-items-center! border-transparent! bg-transparent! p-0!"
+              aria-label="Close settings"
+              onClick={p.onCancel}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </header>
+          <Tabs.Root
+            value={p.tab}
+            onValueChange={(v) => p.onTabChange(v as SettingsTab)}
+            className="contents"
+          >
+            <Tabs.List
+              className="flex items-end gap-0.5 border-b border-[var(--border)] px-5"
+              aria-label="Settings sections"
+            >
+              {tabs.map(([tab, Icon]) => (
+                <Tabs.Trigger
+                  key={tab}
+                  value={tab}
+                  className="relative mb-[-1px] inline-flex h-[34px] min-h-[34px] min-w-[82px] items-center justify-center gap-[7px] rounded-t-md border-0 bg-transparent px-3 text-[11.5px] font-[550] capitalize text-[var(--muted)] hover:bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] hover:text-[var(--text)] data-[state=active]:bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[inset_0_-2px_var(--accent)]"
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {tab}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+            <div className="min-h-0 overflow-y-auto overflow-x-hidden bg-[var(--panel)] px-5 py-[18px] [scrollbar-gutter:stable]">
+              {p.tab === "general" && (
+                <GeneralSettingsTab
+                  draft={p.draft}
+                  fonts={[...p.bundledFontChoices, ...p.addedFonts]}
+                  accents={p.accentChoices}
+                  onChange={p.onDraftChange}
+                  onAddFont={p.onOpenAddFont}
+                  onTestSound={p.onTestSound}
+                />
+              )}
+              {p.tab === "naming" && (
+                <NamingSettingsTab
+                  format={p.format}
+                  formats={p.formats}
+                  customNaming={p.customNaming}
+                  preview={p.templatePreview}
+                  onFormatChange={p.onFormatChange}
+                  onCustomNamingChange={p.onCustomNamingChange}
+                />
+              )}
+              {p.tab === "providers" && (
+                <ProviderSettingsTab
+                  draft={p.draft}
+                  items={p.credentialItems}
+                  valid={p.valid}
+                  onChange={p.onDraftChange}
+                  onValidate={p.onValidate}
+                />
+              )}
+              {p.tab === "status" && (
+                <SourceStatusTab
+                  sources={p.sources}
+                  checking={p.checkingSources}
+                  onCheckAll={p.onCheckAllSources}
+                />
+              )}
+            </div>
+          </Tabs.Root>
+          <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--panel)] px-5 py-2.5">
+            {p.tab === "status" && !p.dirty ? (
+              <button
+                type="button"
+                className={`${button} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}
+                onClick={p.onCancel}
+              >
+                Close
+              </button>
+            ) : (
+              <>
+                <button type="button" className={button} onClick={p.onCancel}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={`${button} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}
+                  disabled={p.busy}
+                  onClick={p.onSave}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {p.busy ? "Saving..." : "Save Changes"}
+                </button>
+              </>
+            )}
+          </footer>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
