@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
+import { useRef } from "react";
 import {
   Activity,
   Database,
@@ -65,11 +66,16 @@ const tabs: [SettingsTab, typeof SlidersHorizontal][] = [
 const button =
   "inline-flex h-8 min-h-8 min-w-[90px] items-center justify-center gap-[7px] rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-[550] text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60";
 export function SettingsDialog(p: Props) {
+  const dialogBoundaryRef = useRef<HTMLDivElement>(null);
+
   return (
     <Dialog.Root open={p.open} onOpenChange={p.onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[10000] bg-[rgb(0_0_0/35%)] backdrop-blur-[.5px]" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-[10002] grid h-[min(620px,calc(100vh-36px))] w-[min(760px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none max-[720px]:h-[calc(100vh-20px)] max-[720px]:w-[calc(100vw-20px)]">
+        <Dialog.Content
+          ref={dialogBoundaryRef}
+          className="fixed top-1/2 left-1/2 z-[10002] grid h-[min(620px,calc(100vh-36px))] w-[min(760px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none max-[720px]:h-[calc(100vh-20px)] max-[720px]:w-[calc(100vw-20px)]"
+        >
           <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 px-5 pt-4 pb-4">
             <div>
               <Dialog.Title className="m-0 text-[19px] font-[650]">
@@ -94,16 +100,16 @@ export function SettingsDialog(p: Props) {
             className="contents"
           >
             <Tabs.List
-              className="flex items-end gap-0.5 border-b border-[var(--border)] px-5"
+              className="flex items-end gap-0 border-b border-[var(--border)] px-5"
               aria-label="Settings sections"
             >
               {tabs.map(([tab, Icon]) => (
                 <Tabs.Trigger
                   key={tab}
                   value={tab}
-                  className="relative mb-[-1px] inline-flex h-[34px] min-h-[34px] min-w-[82px] items-center justify-center gap-[7px] rounded-t-md border-0 bg-transparent px-3 text-[11.5px] font-[550] capitalize text-[var(--muted)] hover:bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] hover:text-[var(--text)] data-[state=active]:bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] data-[state=active]:text-[var(--text)] data-[state=active]:shadow-[inset_0_-2px_var(--accent)]"
+                  className="relative! mb-[-1px]! inline-flex! h-[34px]! min-h-[34px]! min-w-[82px]! items-center! justify-center! gap-[7px]! rounded-none! border-0! border-b-2! border-b-transparent! bg-transparent! px-3! py-0! text-[11.5px]! font-[550]! capitalize! text-[var(--muted)]! shadow-none! hover:border-b-transparent! hover:text-[var(--text)]! active:transform-none! data-[state=inactive]:hover:rounded-t-md! data-[state=inactive]:hover:bg-[var(--surface-hover)]! [&_svg]:transition-transform! [&_svg]:duration-150! hover:[&_svg]:-translate-y-px! hover:[&_svg]:-rotate-[5deg]! hover:[&_svg]:scale-[1.08]! data-[state=active]:border-b-[var(--accent)]! data-[state=active]:bg-transparent! data-[state=active]:text-[var(--text)]! data-[state=active]:shadow-none! data-[state=active]:hover:rounded-t-md! data-[state=active]:hover:bg-[var(--surface-hover)]!"
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon className="h-3.5! w-3.5!" />
                   {tab}
                 </Tabs.Trigger>
               ))}
@@ -117,6 +123,7 @@ export function SettingsDialog(p: Props) {
                   onChange={p.onDraftChange}
                   onAddFont={p.onOpenAddFont}
                   onTestSound={p.onTestSound}
+                  selectCollisionBoundary={dialogBoundaryRef.current}
                 />
               )}
               {p.tab === "naming" && (
@@ -147,7 +154,11 @@ export function SettingsDialog(p: Props) {
               )}
             </div>
           </Tabs.Root>
-          <footer className="flex items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--panel)] px-5 py-2.5">
+          <div
+            role="group"
+            aria-label="Settings actions"
+            className="flex items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--panel)] px-5 py-2.5"
+          >
             {p.tab === "status" && !p.dirty ? (
               <button
                 type="button"
@@ -172,7 +183,7 @@ export function SettingsDialog(p: Props) {
                 </button>
               </>
             )}
-          </footer>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

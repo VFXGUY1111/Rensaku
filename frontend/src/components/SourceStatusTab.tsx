@@ -185,16 +185,20 @@ export function SourceStatusTab({
   onCheckAll,
 }: SourceStatusTabProps) {
   return (
-    <div className="source-status-tab grid w-full min-w-0 gap-4">
-      <div className="flex items-start justify-between gap-[18px] max-[720px]:grid">
-        <div className="settings-heading min-w-0! m-0!">
-          <h3>Source Status</h3>
-          <p>Check metadata services, credentials and response latency.</p>
+    <div className="source-status-tab grid w-full min-w-0 gap-[14px]">
+      <div className="flex min-h-[34px] items-start justify-between gap-[18px] max-[720px]:grid">
+        <div className="min-w-0">
+          <h3 className="m-0 text-[15px] leading-[19px] font-[650] text-[var(--text)]">
+            Source Status
+          </h3>
+          <p className="mt-[3px] mb-0 text-[11.5px] leading-[17px] text-[var(--muted)]">
+            Check metadata services, credentials and response latency.
+          </p>
         </div>
 
         <button
           type="button"
-          className="primary h-[34px]! min-h-[34px]! w-auto! min-w-[148px]! flex-none! gap-[7px]! px-3! py-[5px]! whitespace-nowrap disabled:cursor-default! disabled:opacity-[0.72]! max-[720px]:justify-self-start"
+          className="mt-0! inline-flex h-[34px]! min-h-[34px]! w-auto! min-w-[148px]! flex-none! items-center! justify-center! gap-[7px]! rounded-md! border! border-[var(--accent)]! bg-[var(--accent)]! px-3! py-[5px]! text-xs! font-[600]! whitespace-nowrap! text-[var(--on-accent)]! hover:border-[var(--accent-hover)]! hover:bg-[var(--accent-hover)]! disabled:cursor-default! disabled:opacity-[0.72]! max-[720px]:justify-self-start"
           disabled={checking}
           onClick={onCheckAll}
         >
@@ -210,7 +214,7 @@ export function SourceStatusTab({
         </button>
       </div>
 
-      <div className="grid w-full min-w-0 grid-cols-2 gap-3 pb-7 max-[720px]:grid-cols-1">
+      <div className="grid w-full min-w-0 grid-cols-2 gap-[10px] pb-0 max-[720px]:grid-cols-1">
         {sources.map((source) => {
           const activelyChecking = checking && !source.skipDuringCheck;
           const message = checking

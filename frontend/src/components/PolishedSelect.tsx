@@ -17,6 +17,7 @@ type PolishedSelectProps = {
   onChange: (value: string) => void;
   placeholder?: string;
   className?: string;
+  collisionBoundary?: HTMLElement | null;
 };
 
 export function PolishedSelect({
@@ -25,6 +26,7 @@ export function PolishedSelect({
   onChange,
   placeholder = "Select an option",
   className = "",
+  collisionBoundary,
 }: PolishedSelectProps) {
   const selectedOption =
     options.find((option) => option.value === value) ?? null;
@@ -69,6 +71,7 @@ export function PolishedSelect({
           className="polished-select-content"
           position="popper"
           sideOffset={6}
+          collisionBoundary={collisionBoundary ?? undefined}
           collisionPadding={12}
           avoidCollisions
         >

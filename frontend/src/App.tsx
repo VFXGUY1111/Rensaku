@@ -576,6 +576,9 @@ export default function App() {
       localStorage.getItem("aniloom-custom-naming") ||
         "{title} S{season} E{episode} - {episodeTitle}",
     );
+    setFormat(
+      localStorage.getItem("aniloom-filename-format") || formats[0].value,
+    );
     void load();
   }, []);
 
@@ -1027,6 +1030,7 @@ export default function App() {
       await api.saveSettings(nextSettings);
       localStorage.setItem("aniloom-added-fonts", JSON.stringify(addedFonts));
       localStorage.setItem("aniloom-custom-naming", customNaming);
+      localStorage.setItem("aniloom-filename-format", format);
 
       if (nextSettings.soundEffects) {
         playTone(720, 0.07, true);
@@ -1081,6 +1085,9 @@ export default function App() {
     setCustomNaming(
       localStorage.getItem("aniloom-custom-naming") ||
         "{title} S{season} E{episode} - {episodeTitle}",
+    );
+    setFormat(
+      localStorage.getItem("aniloom-filename-format") || formats[0].value,
     );
     setFontOpen(false);
     setAccentOpen(false);

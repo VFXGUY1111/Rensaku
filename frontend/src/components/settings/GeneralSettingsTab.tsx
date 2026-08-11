@@ -9,6 +9,7 @@ export function GeneralSettingsTab({
   onChange,
   onAddFont,
   onTestSound,
+  selectCollisionBoundary,
 }: {
   draft: AppConfig;
   fonts: string[];
@@ -16,6 +17,7 @@ export function GeneralSettingsTab({
   onChange: (v: AppConfig) => void;
   onAddFont: () => void;
   onTestSound: () => void;
+  selectCollisionBoundary?: HTMLElement | null;
 }) {
   const field =
     "grid min-w-0 gap-[5px] text-[11.5px] font-[550] text-[var(--secondary)]";
@@ -29,7 +31,7 @@ export function GeneralSettingsTab({
       </header>
       <div className="grid grid-cols-[minmax(250px,330px)_minmax(220px,1fr)] items-start gap-[26px] max-[720px]:grid-cols-1">
         <div className="grid min-w-0 gap-[13px]">
-          <label className={field}>
+          <label className={`${field} max-w-[220px]`}>
             <span>Mode</span>
             <PolishedSelect
               value={draft.theme}
@@ -40,14 +42,16 @@ export function GeneralSettingsTab({
                 { value: "light", label: "Light" },
               ]}
               onChange={(theme) => onChange({ ...draft, theme })}
+              collisionBoundary={selectCollisionBoundary}
             />
           </label>
-          <label className={field}>
+          <label className={`${field} max-w-[220px]`}>
             <span>Accent</span>
             <PolishedSelect
               value={draft.accent}
               options={accents}
               onChange={(accent) => onChange({ ...draft, accent })}
+              collisionBoundary={selectCollisionBoundary}
             />
           </label>
           <div className={field}>
@@ -61,6 +65,7 @@ export function GeneralSettingsTab({
                   fontFamily: font,
                 }))}
                 onChange={(font) => onChange({ ...draft, font })}
+                collisionBoundary={selectCollisionBoundary}
               />
               <button
                 type="button"
@@ -74,13 +79,13 @@ export function GeneralSettingsTab({
           </div>
           <div className="flex items-center gap-2.5">
             <Switch.Root
-              className="relative h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
+              className="relative! block! h-[22px]! min-h-[22px]! max-h-[22px]! w-[38px]! min-w-[38px]! max-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! shadow-none! [box-sizing:border-box]! hover:transform-none! active:transform-none! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
               checked={draft.soundEffects}
               onCheckedChange={(soundEffects) =>
                 onChange({ ...draft, soundEffects })
               }
             >
-              <Switch.Thumb className="absolute! top-0.5! left-0.5! block! h-4! w-4! rounded-full! bg-white! transition-transform! data-[state=checked]:translate-x-4!" />
+              <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! min-h-[18px]! w-[18px]! min-w-[18px]! rounded-full! bg-[var(--muted)]! shadow-[0_1px_2px_rgb(0_0_0/45%)]! transition-transform! duration-150! data-[state=unchecked]:translate-x-0! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[color-mix(in_srgb,var(--on-accent)_72%,black)]!" />
             </Switch.Root>
             <span className="text-xs">Sound Effects</span>
             <button
