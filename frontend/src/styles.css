@@ -94,59 +94,17 @@ hr {
   width: 100%;
   margin: 4px 0;
 }
-
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes pop {
-  from {
-    opacity: 0;
-    transform: translateY(-3px);
-  }
-}
-::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #676767;
-  border: 3px solid transparent;
-  background-clip: padding-box;
-  border-radius: 10px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #8a8a8a;
-  border: 3px solid transparent;
-  background-clip: padding-box;
-}
-/* PowerRename-inspired density and hierarchy */
 body {
   font-size: 14px;
   font-weight: 400;
   letter-spacing: -0.05px;
 }
-
-/* v1.5.1 neutral compact corrections */
 html,
 body,
 #root {
   background: #1d1d1d;
   color: var(--text);
 }
-::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
-}
-::-webkit-scrollbar-thumb {
-  border-width: 2px;
-  background: #5c5c5c;
-}
-
 /* =========================================================
    AniLoom final theme and Settings layout corrections
    Paste this block at the END of frontend/src/styles.css
@@ -521,8 +479,6 @@ button:disabled {
   cursor: not-allowed;
   opacity: 1;
 }
-
-/* Final SpotiFLAC-style controls, tabs, status, naming and Add Font modal */
 :root,
 [data-accent="blue"] {
   --accent: #46bff2;
@@ -788,65 +744,11 @@ button:disabled {
 .radix-tooltip-arrow {
   fill: var(--surface);
 }
-
-/* Round 6: resizable columns, editable titles and compact selection/status layouts. */
-/* Empty tables never reserve horizontal scrollbar space. */
-
-/* Allow the table to fit when all columns are at compact widths. */
-
-/* Always-visible column boundaries and larger resize hit areas. */
-
 .resizing-columns,
 .resizing-columns * {
   cursor: col-resize !important;
   user-select: none !important;
 }
-
-/* Enlarge the TMDB artwork without changing the shared text alignment. */
-/* TMDB uses a wide logo {
-  width: 38px !important;
-  height: 22px !important;
-  min-width: 38px !important;
-  flex: 0 0 38px !important;
-  object-fit: contain !important;
-  object-position: left center !important;
-  transform: none !important;
-}
-
-/* Let the final Renamed cell use the full width of its grid column. */
-
-/* Keep filenames on one line and truncate only at the real table edge. */
-
-/* Select-all checkbox in the table header only. */
-
-/* Keep Search metadata and Provider key balanced on one row. */
-
-/* Search metadata uses the remaining available width. */
-
-/* Provider key stays compact and does not wrap. */
-
-/* Keep button icons and labels centered together. */
-
-/* When Provider key is absent, Search metadata fills the full row. */
-
-/* Credential-provider search row: 60% Search, 40% Provider key. */
-
-/* When Provider key is absent, Search metadata uses the full row. */
-
-/* Make only the Search metadata icon slightly larger and stronger. */
-
-/* Rich metadata facts and stronger Search again icon. */
-
-/* Provide a little more room for the additional information. */
-
-/* Windowed mode: let the safety message grow without overlapping Settings. */
-
-/* Keep the Settings button below the complete safety message. */
-
-/* Let the sidebar scroll instead of shrinking or overlapping its controls. */
-
-/* Preserve the normal Season and First episode row. */
-
 /* =========================================================
    SpotiFLAC accent collection
    Dark and Pure black use the dark colors by default.
@@ -1176,9 +1078,3 @@ body.resizing-sidebar * {
    Final Season and First episode width enforcement
    Keep this block at the absolute bottom of styles.css
    ========================================================= */
-
-/* Force the First episode column to remain compact. */
-
-/* Keep the Season field flexible. */
-
-/* Keep the Season menu within narrow application windows. */
