@@ -560,9 +560,7 @@ button:disabled {
   --accent-pressed: #dc5aa0;
   --on-accent: #2d071c;
 }
-
-/* Unified portal dropdown used everywhere */
-
+/* Consolidated Polished Select */
 .polished-select-trigger {
   width: 100% !important;
   height: 34px !important;
@@ -573,182 +571,16 @@ button:disabled {
   gap: 8px;
   padding: 5px 10px !important;
   text-align: left;
+  color: var(--text) !important;
   background: var(--surface) !important;
   border: 1px solid var(--border) !important;
   border-radius: 7px !important;
-  color: var(--text) !important;
 }
+
 .polished-select-trigger > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.polished-select-trigger svg {
-  width: 14px !important;
-  height: 14px !important;
-  color: var(--muted);
-  transition: transform 140ms ease;
-}
-.polished-select-trigger[aria-expanded="true"] {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.polished-select-trigger[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-
-/* SpotiFLAC-style Radix Select: portalled, collision-aware, keyboard accessible. */
-.polished-select-content {
-  z-index: 10000;
-  min-width: var(--radix-select-trigger-width);
-  max-width: min(460px, calc(100vw - 24px));
-  max-height: var(--radix-select-content-available-height);
-  overflow: hidden;
-  padding: 5px;
-  color: var(--text);
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  box-shadow:
-    0 18px 48px #0009,
-    0 2px 8px #0005;
-  backdrop-filter: blur(18px);
-  transform-origin: var(--radix-select-content-transform-origin);
-  animation: radixSelectIn 120ms ease-out;
-}
-.polished-select-viewport {
-  padding: 0;
-}
-.polished-select-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 7px 34px 7px 10px;
-  border-radius: 6px;
-  outline: none;
-  cursor: default;
-  user-select: none;
-}
-.polished-select-item[data-highlighted] {
-  background: color-mix(in srgb, var(--accent) 15%, var(--surface2));
-}
-.polished-select-item[data-state="checked"] {
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-.polished-select-copy {
-  display: grid;
-  min-width: 0;
-  line-height: 1.25;
-}
-.polished-select-copy strong {
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.polished-select-copy small {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 10.5px;
-}
-.polished-select-indicator {
-  position: absolute;
-  right: 10px;
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-}
-.polished-select-indicator svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 2.4;
-}
-.polished-select-scroll-button {
-  height: 24px;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  background: var(--surface);
-  font-size: 9px;
-}
-.polished-select-trigger[data-state="open"] {
-  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.polished-select-trigger[data-state="open"] svg {
-  transform: rotate(180deg);
-}
-@keyframes radixSelectIn {
-  from {
-    opacity: 0;
-    transform: scale(0.98) translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-.radix-tooltip {
-  z-index: 12000;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 8px 24px #0008;
-  font-size: 11px;
-}
-.radix-tooltip-arrow {
-  fill: var(--surface);
-}
-.polished-select-item {
-  gap: 9px;
-}
-.provider-radix-select .polished-select-trigger {
-  min-height: 44px;
-}
-
-/* Overlay interaction fixes: Radix menus must always render above nested dialogs. */
-.polished-select-content {
-  z-index: 30000 !important;
-  min-width: var(--radix-select-trigger-width) !important;
-  max-height: min(
-    360px,
-    var(--radix-select-content-available-height)
-  ) !important;
-  overflow: hidden !important;
-  pointer-events: auto !important;
-}
-.polished-select-viewport {
-  max-height: min(
-    340px,
-    var(--radix-select-content-available-height)
-  ) !important;
-  overflow-y: auto !important;
-}
-
-/* Round 6: resizable columns, editable titles and compact selection/status layouts. */
-/* Empty tables never reserve horizontal scrollbar space. */
-
-/* Allow the table to fit when all columns are at compact widths. */
-
-/* Always-visible column boundaries and larger resize hit areas. */
-
-.resizing-columns,
-.resizing-columns * {
-  cursor: col-resize !important;
-  user-select: none !important;
-}
-
-/* Keep editable episode titles compact. */
-
-/* Padding belongs to closed two-line selectors only. */
-.provider-radix-select .polished-select-trigger {
-  min-height: 48px !important;
-  height: auto !important;
-  padding: 7px 12px !important;
-  align-items: center !important;
 }
 
 .polished-select-trigger > span:first-child {
@@ -761,39 +593,70 @@ button:disabled {
 }
 
 .polished-select-trigger svg {
+  width: 14px !important;
+  height: 14px !important;
   flex: 0 0 auto;
   margin-left: 7px;
+  color: var(--muted);
+  transition: transform 140ms ease;
 }
 
-/*
- * Matches SpotiFLAC Select:
- * viewport p-1
- * item py-1.5 pl-2 pr-8
- * gap-2
- * rounded-sm
- * focus:bg-accent
- */
+.polished-select-trigger[aria-expanded="true"] {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.polished-select-trigger[aria-expanded="true"] svg,
+.polished-select-trigger[data-state="open"] svg {
+  transform: rotate(180deg);
+}
+
+.polished-select-trigger[data-state="open"] {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.provider-radix-select .polished-select-trigger {
+  min-height: 48px !important;
+  height: auto !important;
+  padding: 7px 12px !important;
+  align-items: center !important;
+}
+
 .polished-select-content {
+  z-index: 30000 !important;
+  width: var(--radix-select-trigger-width) !important;
+  min-width: var(--radix-select-trigger-width) !important;
+  max-width: var(--radix-select-trigger-width) !important;
   max-height: min(
     300px,
     var(--radix-select-content-available-height)
   ) !important;
+  box-sizing: border-box !important;
   padding: 0 !important;
   overflow-x: hidden !important;
   overflow-y: auto !important;
+  color: var(--text) !important;
+  background: var(--panel) !important;
   border: 1px solid var(--border) !important;
   border-radius: 6px !important;
-  background: var(--panel) !important;
-  color: var(--text) !important;
   box-shadow: 0 4px 12px rgb(0 0 0 / 32%) !important;
+  pointer-events: auto !important;
+  transform-origin: var(--radix-select-content-transform-origin);
+  animation: radixSelectIn 120ms ease-out;
 }
 
 .polished-select-viewport {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
   max-height: min(
     298px,
     var(--radix-select-content-available-height)
   ) !important;
+  box-sizing: border-box !important;
   padding: 4px !important;
+  overflow-x: hidden !important;
   overflow-y: auto !important;
 }
 
@@ -805,121 +668,33 @@ button:disabled {
   position: relative !important;
   display: flex !important;
   width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
   min-height: 0 !important;
   height: auto !important;
   box-sizing: border-box !important;
   align-items: center !important;
-
-  /* SpotiFLAC: gap-2 py-1.5 pl-2 pr-8 */
   gap: 8px !important;
-  padding: 6px 32px 6px 8px !important;
-
+  padding: 7px 32px 7px 8px !important;
+  overflow: hidden !important;
+  color: var(--text) !important;
+  background: transparent !important;
   border: 0 !important;
   border-radius: 4px !important;
   outline: none !important;
-  background: transparent !important;
-  color: var(--text) !important;
   cursor: default !important;
+  user-select: none;
 }
 
-/*
- * SpotiFLAC uses focus:bg-accent.
- * Use AniLoom's existing neutral hover surface instead of a fixed gray.
- */
 .polished-select-item[data-highlighted] {
-  outline: none !important;
+  color: var(--text) !important;
   background: var(--surface2) !important;
-  color: var(--text) !important;
+  outline: none !important;
 }
 
-/*
- * The selected item has no permanent background.
- * Selection is communicated only by the checkmark.
- */
 .polished-select-item[data-state="checked"]:not([data-highlighted]) {
-  background: transparent !important;
   color: var(--text) !important;
-}
-
-.polished-select-copy {
-  display: grid !important;
-  min-width: 0 !important;
-  gap: 2px !important;
-  line-height: 1.25 !important;
-}
-
-.polished-select-copy strong {
-  min-width: 0 !important;
-  margin: 0 !important;
-  overflow: hidden !important;
-  font-size: 12.5px !important;
-  font-weight: 600 !important;
-  line-height: 16px !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-
-.polished-select-copy small {
-  min-width: 0 !important;
-  margin: 0 !important;
-  overflow: hidden !important;
-  color: var(--muted) !important;
-  font-size: 10.5px !important;
-  line-height: 14px !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-
-.polished-select-item[data-highlighted] .polished-select-copy small {
-  color: var(--secondary) !important;
-}
-
-.polished-select-indicator {
-  position: absolute !important;
-
-  /* SpotiFLAC: right-2 */
-  right: 8px !important;
-  top: 50% !important;
-
-  /* SpotiFLAC: size-3.5 indicator container */
-  display: flex !important;
-  width: 14px !important;
-  height: 14px !important;
-  align-items: center !important;
-  justify-content: center !important;
-  transform: translateY(-50%) !important;
-  color: var(--accent) !important;
-}
-
-.polished-select-indicator svg {
-  /* SpotiFLAC: size-4 */
-  width: 16px !important;
-  height: 16px !important;
-}
-
-/* Keep every opened Select menu within the width of its closed trigger. */
-.polished-select-content {
-  width: var(--radix-select-trigger-width) !important;
-  min-width: var(--radix-select-trigger-width) !important;
-  max-width: var(--radix-select-trigger-width) !important;
-  box-sizing: border-box !important;
-  overflow-x: hidden !important;
-}
-
-.polished-select-viewport {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-  box-sizing: border-box !important;
-  overflow-x: hidden !important;
-}
-
-.polished-select-item {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 100% !important;
-  box-sizing: border-box !important;
-  overflow: hidden !important;
+  background: transparent !important;
 }
 
 .polished-select-item > span:not(.polished-select-indicator) {
@@ -934,9 +709,12 @@ button:disabled {
 }
 
 .polished-select-copy {
+  display: grid !important;
   min-width: 0 !important;
   max-width: 100% !important;
+  gap: 2px !important;
   overflow: hidden !important;
+  line-height: 1.25 !important;
 }
 
 .polished-select-copy strong,
@@ -944,41 +722,84 @@ button:disabled {
   display: block !important;
   min-width: 0 !important;
   max-width: 100% !important;
+  margin: 0 !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
 }
 
-.polished-select-indicator {
-  position: absolute !important;
-  right: 8px !important;
-  flex: 0 0 auto !important;
-}
-
-/* Final sidebar control-height alignment */
-
-/* Align only the Season and First episode controls. */
-
-/* Preserve enough room for the Season's two text lines. */
-
-/* Keep the Season title and details compact. */
-
-/* Slightly improve spacing between two-line dropdown options. */
-.polished-select-item {
-  padding-top: 7px !important;
-  padding-bottom: 7px !important;
-}
-
-.polished-select-copy {
-  gap: 2px !important;
-}
-
 .polished-select-copy strong {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
   line-height: 16px !important;
 }
 
 .polished-select-copy small {
+  color: var(--muted) !important;
+  font-size: 10.5px !important;
   line-height: 14px !important;
+}
+
+.polished-select-item[data-highlighted] .polished-select-copy small {
+  color: var(--secondary) !important;
+}
+
+.polished-select-indicator {
+  position: absolute !important;
+  top: 50% !important;
+  right: 8px !important;
+  display: flex !important;
+  width: 14px !important;
+  height: 14px !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transform: translateY(-50%) !important;
+  color: var(--accent) !important;
+}
+
+.polished-select-indicator svg {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 2.4;
+}
+
+@keyframes radixSelectIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.radix-tooltip {
+  z-index: 12000;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 8px 24px #0008;
+  font-size: 11px;
+}
+.radix-tooltip-arrow {
+  fill: var(--surface);
+}
+
+/* Round 6: resizable columns, editable titles and compact selection/status layouts. */
+/* Empty tables never reserve horizontal scrollbar space. */
+
+/* Allow the table to fit when all columns are at compact widths. */
+
+/* Always-visible column boundaries and larger resize hit areas. */
+
+.resizing-columns,
+.resizing-columns * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 /* Enlarge the TMDB artwork without changing the shared text alignment. */
