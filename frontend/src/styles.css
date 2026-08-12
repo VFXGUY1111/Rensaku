@@ -191,9 +191,6 @@ footer span:first-child {
 .ok {
   color: var(--success);
 }
-.bad {
-  color: #ff7770;
-}
 @keyframes fade {
   from {
     opacity: 0;
@@ -700,10 +697,6 @@ button:disabled {
   border-top-color: #cfcfcf !important;
 }
 
-[data-theme="light"] .overlay {
-  background: rgb(0 0 0 / 34%) !important;
-}
-
 /* =========================================================
    Structured Settings interface
    ========================================================= */
@@ -722,33 +715,6 @@ textarea {
     var(--app-font), "Inter", "Segoe UI Variable", "Segoe UI", sans-serif !important;
 }
 
-/* Compact modal and balanced spacing */
-
-/* Font control as one horizontal row */
-
-.add-font-button {
-  width: auto !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 4px 10px !important;
-  white-space: nowrap;
-}
-.add-font-button svg {
-  width: 14px !important;
-  height: 14px !important;
-}
-
-/* Accent picker with visible color dot */
-
-.accent-dot {
-  width: 11px;
-  height: 11px;
-  display: block;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
-}
-
 button,
 input,
 select {
@@ -756,33 +722,6 @@ select {
     background-color 120ms ease,
     border-color 120ms ease,
     color 120ms ease;
-}
-
-/* Compact modal and balanced spacing */
-
-/* Font control as one horizontal row */
-
-.add-font-button {
-  width: auto !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 4px 10px !important;
-  white-space: nowrap;
-}
-.add-font-button svg {
-  width: 14px !important;
-  height: 14px !important;
-}
-
-/* Accent picker with visible color dot */
-
-.accent-dot {
-  width: 11px;
-  height: 11px;
-  display: block;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
 }
 
 button,
@@ -833,39 +772,6 @@ select {
   --on-accent: #2d071c;
 }
 
-@media (max-width: 720px) {
-  .add-font-button {
-    justify-self: start;
-  }
-}
-
-/* Compact modal and balanced spacing */
-
-/* Font control as one horizontal row */
-
-.add-font-button {
-  width: auto !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 4px 10px !important;
-  white-space: nowrap;
-}
-.add-font-button svg {
-  width: 14px !important;
-  height: 14px !important;
-}
-
-/* Accent picker with visible color dot */
-
-.accent-dot {
-  width: 11px;
-  height: 11px;
-  display: block;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
-}
-
 button,
 input,
 select {
@@ -914,39 +820,6 @@ select {
   --on-accent: #2d071c;
 }
 
-@media (max-width: 720px) {
-  .add-font-button {
-    justify-self: start;
-  }
-}
-
-/* Compact modal and balanced spacing */
-
-/* Font control as one horizontal row */
-
-.add-font-button {
-  width: auto !important;
-  height: 32px !important;
-  min-height: 32px !important;
-  padding: 4px 10px !important;
-  white-space: nowrap;
-}
-.add-font-button svg {
-  width: 14px !important;
-  height: 14px !important;
-}
-
-/* Accent picker with visible color dot */
-
-.accent-dot {
-  width: 11px;
-  height: 11px;
-  display: block;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
-}
-
 button,
 input,
 select {
@@ -993,12 +866,6 @@ select {
   --accent-hover: #f68fc5;
   --accent-pressed: #dc5aa0;
   --on-accent: #2d071c;
-}
-
-@media (max-width: 720px) {
-  .add-font-button {
-    justify-self: start;
-  }
 }
 
 /* Unified portal dropdown used everywhere */
@@ -1041,62 +908,6 @@ select {
 }
 .polished-select-trigger[aria-expanded="true"] svg {
   transform: rotate(180deg);
-}
-.polished-select-menu {
-  z-index: 4000;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 5px;
-  background: var(--panel);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  box-shadow: 0 18px 46px rgb(0 0 0 / 55%);
-}
-.polished-select-menu button {
-  width: 100% !important;
-  min-height: 34px !important;
-  height: auto !important;
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 9px !important;
-  text-align: left;
-  background: transparent !important;
-  border-color: transparent !important;
-  border-radius: 5px !important;
-  color: var(--text) !important;
-}
-.polished-select-menu button:hover {
-  background: color-mix(
-    in srgb,
-    var(--accent) 10%,
-    var(--surface-hover)
-  ) !important;
-}
-.polished-select-menu button.selected {
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface)) !important;
-}
-.polished-select-menu button > span {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-.polished-select-menu strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11.5px;
-  font-weight: 550;
-}
-.polished-select-menu small {
-  color: var(--muted);
-  font-size: 10px;
-}
-.polished-select-menu svg {
-  width: 13px !important;
-  height: 13px !important;
-  color: var(--accent);
 }
 
 /* SpotiFLAC-style Radix Select: portalled, collision-aware, keyboard accessible. */
@@ -1190,42 +1001,6 @@ select {
     transform: scale(1) translateY(0);
   }
 }
-
-/* Full SpotiFLAC-style Radix primitive layer */
-
-.radix-scrollbar {
-  width: 10px;
-  padding: 2px;
-  background: transparent;
-}
-.radix-scroll-thumb {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
-}
-.radix-switch {
-  width: 34px;
-  height: 19px;
-  padding: 2px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--surface2);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-.radix-switch[data-state="checked"] {
-  background: var(--accent);
-}
-.radix-switch-thumb {
-  display: block;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: white;
-  transition: transform 140ms ease;
-  box-shadow: 0 1px 3px #0006;
-}
-.radix-switch[data-state="checked"] .radix-switch-thumb {
-  transform: translateX(15px);
-}
 .radix-tooltip {
   z-index: 12000;
   padding: 6px 8px;
@@ -1244,10 +1019,6 @@ select {
 }
 .provider-radix-select .polished-select-trigger {
   min-height: 44px;
-}
-.font-radix-select {
-  min-width: 0;
-  flex: 1;
 }
 
 /* Overlay interaction fixes: Radix menus must always render above nested dialogs. */
