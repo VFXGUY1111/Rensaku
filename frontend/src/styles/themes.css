@@ -1,0 +1,238 @@
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #181818;
+  --panel: #202020;
+  --surface: #292929;
+  --surface-2: #303030;
+  --surface2: var(--surface-2);
+  --surface-hover: #353535;
+  --surface-selected: #383838;
+
+  --border: #3f3f3f;
+  --border-strong: #525252;
+
+  --text: #f2f2f2;
+  --secondary: #cecece;
+  --muted: #999999;
+  --disabled-text: #747474;
+
+  --accent: #46bff2;
+  --accent-hover: #67caf4;
+  --accent-pressed: #32afe4;
+  --on-accent: #062432;
+
+  --success: #5fd6a4;
+  --danger: #ff7770;
+
+  --overlay: rgb(0 0 0 / 68%);
+  --shadow: rgb(0 0 0 / 45%);
+
+  --scrollbar: #626262;
+  --scrollbar-hover: #858585;
+
+  --disabled-bg: #242424;
+  --disabled-border: #363636;
+}
+
+[data-theme="black"] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --panel: #000000;
+  --surface: #080808;
+  --surface-2: #101010;
+  --surface2: var(--surface-2);
+  --surface-hover: #171717;
+  --surface-selected: #1c1c1c;
+
+  --border: #272727;
+  --border-strong: #3b3b3b;
+
+  --text: #f4f4f4;
+  --secondary: #cacaca;
+  --muted: #8c8c8c;
+  --disabled-text: #626262;
+
+  --accent: #46bff2;
+  --accent-hover: #69cdf5;
+  --accent-pressed: #2daadf;
+  --on-accent: #031c27;
+
+  --success: #5fd6a4;
+  --danger: #ff7770;
+
+  --overlay: rgb(0 0 0 / 82%);
+  --shadow: rgb(0 0 0 / 70%);
+
+  --scrollbar: #4d4d4d;
+  --scrollbar-hover: #747474;
+
+  --disabled-bg: #080808;
+  --disabled-border: #222222;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f5f5f5;
+  --panel: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #eeeeee;
+  --surface2: var(--surface-2);
+  --surface-hover: #e8e8e8;
+  --surface-selected: #dceef7;
+
+  --border: #cfcfcf;
+  --border-strong: #aaaaaa;
+
+  --text: #1a1a1a;
+  --secondary: #444444;
+  --muted: #6d6d6d;
+  --disabled-text: #9a9a9a;
+
+  --accent: #32afe5;
+  --accent-hover: #20a3db;
+  --accent-pressed: #168dc0;
+  --on-accent: #06222d;
+
+  --success: #168b62;
+  --danger: #b42318;
+
+  --overlay: rgb(0 0 0 / 34%);
+  --shadow: rgb(0 0 0 / 18%);
+
+  --scrollbar: #aaaaaa;
+  --scrollbar-hover: #828282;
+
+  --disabled-bg: #eeeeee;
+  --disabled-border: #d7d7d7;
+}
+
+/* Follow Windows preference when "Use system setting" is selected. */
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+    color-scheme: dark;
+
+    --bg: #181818;
+    --panel: #202020;
+    --surface: #292929;
+    --surface-2: #303030;
+    --surface2: var(--surface-2);
+    --surface-hover: #353535;
+    --surface-selected: #383838;
+
+    --border: #3f3f3f;
+    --border-strong: #525252;
+
+    --text: #f2f2f2;
+    --secondary: #cecece;
+    --muted: #999999;
+    --disabled-text: #747474;
+
+    --accent: #46bff2;
+    --accent-hover: #67caf4;
+    --accent-pressed: #32afe4;
+    --on-accent: #062432;
+
+    --success: #5fd6a4;
+    --danger: #ff7770;
+
+    --overlay: rgb(0 0 0 / 68%);
+    --shadow: rgb(0 0 0 / 45%);
+
+    --scrollbar: #626262;
+    --scrollbar-hover: #858585;
+
+    --disabled-bg: #242424;
+    --disabled-border: #363636;
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme="system"] {
+    color-scheme: light;
+
+    --bg: #f5f5f5;
+    --panel: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #eeeeee;
+    --surface2: var(--surface-2);
+    --surface-hover: #e8e8e8;
+    --surface-selected: #dceef7;
+
+    --border: #cfcfcf;
+    --border-strong: #aaaaaa;
+
+    --text: #1a1a1a;
+    --secondary: #444444;
+    --muted: #6d6d6d;
+    --disabled-text: #9a9a9a;
+
+    --accent: #32afe5;
+    --accent-hover: #20a3db;
+    --accent-pressed: #168dc0;
+    --on-accent: #06222d;
+
+    --success: #168b62;
+    --danger: #b42318;
+
+    --overlay: rgb(0 0 0 / 34%);
+    --shadow: rgb(0 0 0 / 18%);
+
+    --scrollbar: #aaaaaa;
+    --scrollbar-hover: #828282;
+
+    --disabled-bg: #eeeeee;
+    --disabled-border: #d7d7d7;
+  }
+}
+html,
+body,
+#root {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+}
+
+body {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* ---------------------------------------------------------
+   Scrollbars in every theme
+   --------------------------------------------------------- */
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar) !important;
+  border: 2px solid transparent !important;
+  background-clip: padding-box !important;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-hover) !important;
+  border: 2px solid transparent !important;
+  background-clip: padding-box !important;
+}
+html,
+body,
+button,
+input,
+select,
+textarea {
+  font-family:
+    var(--app-font), "Inter", "Segoe UI Variable", "Segoe UI", sans-serif !important;
+}

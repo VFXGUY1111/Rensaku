@@ -1,0 +1,228 @@
+/* Consolidated Polished Select */
+.polished-select-trigger {
+  width: 100% !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px !important;
+  text-align: left;
+  color: var(--text) !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 7px !important;
+}
+
+.polished-select-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.polished-select-trigger > span:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.polished-select-trigger .polished-select-copy {
+  gap: 1px !important;
+}
+
+.polished-select-trigger svg {
+  width: 14px !important;
+  height: 14px !important;
+  flex: 0 0 auto;
+  margin-left: 7px;
+  color: var(--muted);
+  transition: transform 140ms ease;
+}
+
+.polished-select-trigger[aria-expanded="true"] {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.polished-select-trigger[aria-expanded="true"] svg,
+.polished-select-trigger[data-state="open"] svg {
+  transform: rotate(180deg);
+}
+
+.polished-select-trigger[data-state="open"] {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.provider-radix-select .polished-select-trigger {
+  min-height: 48px !important;
+  height: auto !important;
+  padding: 7px 12px !important;
+  align-items: center !important;
+}
+
+.polished-select-content {
+  z-index: 30000 !important;
+  width: var(--radix-select-trigger-width) !important;
+  min-width: var(--radix-select-trigger-width) !important;
+  max-width: var(--radix-select-trigger-width) !important;
+  max-height: min(
+    300px,
+    var(--radix-select-content-available-height)
+  ) !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  color: var(--text) !important;
+  background: var(--panel) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 6px !important;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 32%) !important;
+  pointer-events: auto !important;
+  transform-origin: var(--radix-select-content-transform-origin);
+  animation: radixSelectIn 120ms ease-out;
+}
+
+.polished-select-viewport {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  max-height: min(
+    298px,
+    var(--radix-select-content-available-height)
+  ) !important;
+  box-sizing: border-box !important;
+  padding: 4px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+.polished-select-scroll-button {
+  display: none !important;
+}
+
+.polished-select-item {
+  position: relative !important;
+  display: flex !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  min-height: 0 !important;
+  height: auto !important;
+  box-sizing: border-box !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 7px 32px 7px 8px !important;
+  overflow: hidden !important;
+  color: var(--text) !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  outline: none !important;
+  cursor: default !important;
+  user-select: none;
+}
+
+.polished-select-item[data-highlighted] {
+  color: var(--text) !important;
+  background: var(--surface2) !important;
+  outline: none !important;
+}
+
+.polished-select-item[data-state="checked"]:not([data-highlighted]) {
+  color: var(--text) !important;
+  background: transparent !important;
+}
+
+.polished-select-item > span:not(.polished-select-indicator) {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+}
+
+.polished-select-item [role="option"] {
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+
+.polished-select-copy {
+  display: grid !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  gap: 2px !important;
+  overflow: hidden !important;
+  line-height: 1.25 !important;
+}
+
+.polished-select-copy strong,
+.polished-select-copy small {
+  display: block !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.polished-select-copy strong {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 16px !important;
+}
+
+.polished-select-copy small {
+  color: var(--muted) !important;
+  font-size: 10.5px !important;
+  line-height: 14px !important;
+}
+
+.polished-select-item[data-highlighted] .polished-select-copy small {
+  color: var(--secondary) !important;
+}
+
+.polished-select-indicator {
+  position: absolute !important;
+  top: 50% !important;
+  right: 8px !important;
+  display: flex !important;
+  width: 14px !important;
+  height: 14px !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transform: translateY(-50%) !important;
+  color: var(--accent) !important;
+}
+
+.polished-select-indicator svg {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 2.4;
+}
+
+@keyframes radixSelectIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.radix-tooltip {
+  z-index: 12000;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 8px 24px #0008;
+  font-size: 11px;
+}
+.radix-tooltip-arrow {
+  fill: var(--surface);
+}
