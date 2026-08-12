@@ -131,14 +131,6 @@ button svg {
   width: 17px;
   height: 17px;
 }
-.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--onaccent);
-}
-.primary:hover {
-  background: var(--accent2);
-}
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -195,9 +187,6 @@ button {
 button {
   letter-spacing: 0;
 }
-.primary {
-  font-weight: 600;
-}
 
 /* v1.5.1 neutral compact corrections */
 html,
@@ -226,9 +215,6 @@ button svg {
   width: 14px;
   height: 14px;
   stroke-width: 1.8;
-}
-.primary {
-  font-weight: 600;
 }
 ::-webkit-scrollbar {
   width: 9px;
@@ -534,22 +520,6 @@ button:hover:not(:disabled) {
 
 button:active:not(:disabled) {
   background: var(--surface-selected) !important;
-}
-
-button.primary {
-  background: var(--accent) !important;
-  color: var(--on-accent) !important;
-  border-color: var(--accent) !important;
-}
-
-button.primary:hover:not(:disabled) {
-  background: var(--accent-hover) !important;
-  border-color: var(--accent-hover) !important;
-}
-
-button.primary:active:not(:disabled) {
-  background: var(--accent-pressed) !important;
-  border-color: var(--accent-pressed) !important;
 }
 
 button:disabled {

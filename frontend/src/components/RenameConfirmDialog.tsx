@@ -1,5 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 
+const actionButton =
+  "inline-flex! h-[31px]! min-h-[31px]! min-w-28! items-center! justify-center! gap-1.5! rounded-[5px]! border! px-[9px]! py-1! text-[12.5px]! leading-[1.2]! font-[550]! transition-[background-color,border-color,color,transform]! duration-120! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! active:scale-[0.985]!";
+
 type RenameConfirmDialogProps = {
   open: boolean;
   ready: number;
@@ -48,13 +51,16 @@ export function RenameConfirmDialog({
 
           <div className="flex! justify-end! gap-2.5!">
             <Dialog.Close asChild>
-              <button type="button" className="min-w-28!">
+              <button
+                type="button"
+                className={`${actionButton} border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]! hover:border-[var(--border-strong)]! hover:bg-[var(--surface-hover)]!`}
+              >
                 Cancel
               </button>
             </Dialog.Close>
             <button
               type="button"
-              className="primary min-w-28!"
+              className={`${actionButton} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]! hover:border-[var(--accent-hover)]! hover:bg-[var(--accent-hover)]! active:border-[var(--accent-pressed)]! active:bg-[var(--accent-pressed)]!`}
               onClick={onConfirm}
             >
               Rename files
