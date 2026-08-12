@@ -398,22 +398,6 @@ function isInstalledFontFamily(value: string) {
   });
 }
 
-function credentialResultClass(value?: string) {
-  if (!value) {
-    return "credential-result";
-  }
-
-  if (value === "Checking…") {
-    return "credential-result checking";
-  }
-
-  if (value.startsWith("✓")) {
-    return "credential-result ok";
-  }
-
-  return "credential-result bad";
-}
-
 function cleanStatusError(error: unknown) {
   const message = String(error);
 

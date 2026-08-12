@@ -722,214 +722,6 @@ textarea {
     var(--app-font), "Inter", "Segoe UI Variable", "Segoe UI", sans-serif !important;
 }
 
-/* Credentials */
-
-/* Status */
-
-.status-header {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 16px;
-
-  margin-bottom: 16px;
-}
-
-.status-header > button {
-  width: auto !important;
-  flex: 0 0 auto;
-}
-
-.status-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-
-  gap: 9px;
-}
-
-.status-empty {
-  grid-column: 1 / -1;
-
-  padding: 26px 16px;
-
-  color: var(--muted);
-  text-align: center;
-
-  background: var(--surface);
-
-  border: 1px dashed var(--border-strong);
-  border-radius: 7px;
-}
-
-.status-card {
-  min-width: 0;
-  min-height: 88px;
-
-  display: grid;
-  grid-template-columns:
-    8px
-    minmax(0, 1fr)
-    auto;
-  align-items: start;
-
-  gap: 10px;
-
-  padding: 13px;
-
-  background: var(--surface);
-
-  border: 1px solid var(--border);
-  border-radius: 7px;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-
-  margin-top: 5px;
-
-  background: var(--muted);
-  border-radius: 50%;
-}
-
-.status-dot.online,
-.status-dot.configured {
-  background: var(--success);
-}
-
-.status-dot.warning,
-.status-dot.credentials,
-.status-dot.not-configured {
-  background: #e8a52d;
-}
-
-.status-dot.offline,
-.status-dot.error {
-  background: var(--danger);
-}
-
-.status-dot.checking {
-  background: var(--accent);
-  animation: status-pulse 900ms ease infinite;
-}
-
-.status-copy {
-  min-width: 0;
-
-  display: grid;
-  gap: 3px;
-}
-
-.status-copy strong,
-.status-copy span,
-.status-copy small {
-  overflow: hidden;
-
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.status-copy strong {
-  color: var(--text);
-
-  font-size: 12.5px;
-  font-weight: 650;
-}
-
-.status-copy span {
-  color: var(--secondary);
-  font-size: 11px;
-}
-
-.status-copy small {
-  color: var(--muted);
-  font-size: 10.5px;
-}
-
-.status-meta {
-  min-width: 80px;
-
-  display: grid;
-  justify-items: end;
-  gap: 5px;
-}
-
-.status-meta small {
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.status-badge {
-  min-height: 21px;
-
-  display: inline-flex;
-  align-items: center;
-
-  padding: 3px 7px;
-
-  color: var(--muted);
-  background: var(--surface-2);
-
-  border: 1px solid var(--border);
-  border-radius: 999px;
-
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.status-badge.online,
-.status-badge.configured {
-  color: var(--success);
-}
-
-.status-badge.warning,
-.status-badge.credentials,
-.status-badge.not-configured {
-  color: #d79513;
-}
-
-.status-badge.offline,
-.status-badge.error {
-  color: var(--danger);
-}
-
-.status-badge.checking {
-  color: var(--accent);
-}
-
-/* Footer */
-
-/* Pure Black Settings */
-
-/* Light Settings */
-
-/* Responsive Settings */
-
-@media (max-width: 720px) {
-  .status-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .status-header {
-    display: grid;
-  }
-
-  .status-header > button {
-    justify-self: start;
-  }
-}
-
-@keyframes status-pulse {
-  0%,
-  100% {
-    opacity: 0.4;
-  }
-
-  50% {
-    opacity: 1;
-  }
-}
-
 /* Compact modal and balanced spacing */
 
 /* Font control as one horizontal row */
@@ -955,13 +747,6 @@ textarea {
   flex: 0 0 auto;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
-}
-
-/* Compact switches and preview */
-
-/* More polished surfaces */
-.status-card {
-  box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset;
 }
 
 button,
@@ -998,13 +783,6 @@ select {
   flex: 0 0 auto;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
-}
-
-/* Compact switches and preview */
-
-/* More polished surfaces */
-.status-card {
-  box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset;
 }
 
 button,
@@ -1055,70 +833,7 @@ select {
   --on-accent: #2d071c;
 }
 
-/* Status is visible before checking and resembles compact source cards */
-.status-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  gap: 10px !important;
-}
-.status-card {
-  grid-template-columns: 34px minmax(0, 1fr) auto !important;
-  min-height: 78px !important;
-  align-items: center !important;
-  padding: 12px !important;
-  background: var(--surface) !important;
-}
-.status-source-logo {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 10px;
-  font-weight: 700;
-}
-.status-source-logo img {
-  width: 21px;
-  height: 21px;
-  object-fit: contain;
-}
-.status-copy {
-  align-content: center;
-}
-.status-copy strong {
-  font-size: 13px !important;
-}
-.status-copy span,
-.status-copy small {
-  font-size: 10.5px !important;
-}
-.status-badge {
-  gap: 4px;
-  min-height: 23px !important;
-}
-.status-badge svg {
-  width: 12px;
-  height: 12px;
-}
-.status-badge.online,
-.status-badge.configured {
-  color: #18d69a !important;
-  border-color: color-mix(in srgb, #18d69a 35%, var(--border)) !important;
-}
-.status-badge.not-checked {
-  color: var(--muted) !important;
-}
-.status-dot {
-  display: none !important;
-}
-
 @media (max-width: 720px) {
-  .status-grid {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
-
   .add-font-button {
     justify-self: start;
   }
@@ -1149,13 +864,6 @@ select {
   flex: 0 0 auto;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
-}
-
-/* Compact switches and preview */
-
-/* More polished surfaces */
-.status-card {
-  box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset;
 }
 
 button,
@@ -1206,90 +914,10 @@ select {
   --on-accent: #2d071c;
 }
 
-/* Status is visible before checking and resembles compact source cards */
-.status-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  gap: 10px !important;
-}
-.status-card {
-  grid-template-columns: 34px minmax(0, 1fr) auto !important;
-  min-height: 78px !important;
-  align-items: center !important;
-  padding: 12px !important;
-  background: var(--surface) !important;
-}
-.status-source-logo {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 10px;
-  font-weight: 700;
-}
-.status-source-logo img {
-  width: 21px;
-  height: 21px;
-  object-fit: contain;
-}
-.status-copy {
-  align-content: center;
-}
-.status-copy strong {
-  font-size: 13px !important;
-}
-.status-copy span,
-.status-copy small {
-  font-size: 10.5px !important;
-}
-.status-badge {
-  gap: 4px;
-  min-height: 23px !important;
-}
-.status-badge svg {
-  width: 12px;
-  height: 12px;
-}
-.status-badge.online,
-.status-badge.configured {
-  color: #18d69a !important;
-  border-color: color-mix(in srgb, #18d69a 35%, var(--border)) !important;
-}
-.status-badge.not-checked {
-  color: var(--muted) !important;
-}
-.status-dot {
-  display: none !important;
-}
-
 @media (max-width: 720px) {
-  .status-grid {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
-
   .add-font-button {
     justify-self: start;
   }
-}
-
-.status-header {
-  align-items: flex-start !important;
-  margin-bottom: 14px !important;
-}
-.status-header > .primary {
-  margin-top: 1px !important;
-  height: 32px !important;
-  white-space: nowrap;
-}
-
-.status-source-logo img {
-  image-rendering: auto;
-}
-.status-source-logo {
-  position: relative;
 }
 
 /* Compact modal and balanced spacing */
@@ -1317,13 +945,6 @@ select {
   flex: 0 0 auto;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
-}
-
-/* Compact switches and preview */
-
-/* More polished surfaces */
-.status-card {
-  box-shadow: 0 1px 0 rgb(255 255 255 / 3%) inset;
 }
 
 button,
@@ -1374,90 +995,10 @@ select {
   --on-accent: #2d071c;
 }
 
-/* Status is visible before checking and resembles compact source cards */
-.status-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  gap: 10px !important;
-}
-.status-card {
-  grid-template-columns: 34px minmax(0, 1fr) auto !important;
-  min-height: 78px !important;
-  align-items: center !important;
-  padding: 12px !important;
-  background: var(--surface) !important;
-}
-.status-source-logo {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 10px;
-  font-weight: 700;
-}
-.status-source-logo img {
-  width: 21px;
-  height: 21px;
-  object-fit: contain;
-}
-.status-copy {
-  align-content: center;
-}
-.status-copy strong {
-  font-size: 13px !important;
-}
-.status-copy span,
-.status-copy small {
-  font-size: 10.5px !important;
-}
-.status-badge {
-  gap: 4px;
-  min-height: 23px !important;
-}
-.status-badge svg {
-  width: 12px;
-  height: 12px;
-}
-.status-badge.online,
-.status-badge.configured {
-  color: #18d69a !important;
-  border-color: color-mix(in srgb, #18d69a 35%, var(--border)) !important;
-}
-.status-badge.not-checked {
-  color: var(--muted) !important;
-}
-.status-dot {
-  display: none !important;
-}
-
 @media (max-width: 720px) {
-  .status-grid {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
-
   .add-font-button {
     justify-self: start;
   }
-}
-
-.status-header {
-  align-items: flex-start !important;
-  margin-bottom: 14px !important;
-}
-.status-header > .primary {
-  margin-top: 1px !important;
-  height: 32px !important;
-  white-space: nowrap;
-}
-
-.status-source-logo img {
-  image-rendering: auto;
-}
-.status-source-logo {
-  position: relative;
 }
 
 /* Unified portal dropdown used everywhere */
@@ -1728,78 +1269,6 @@ select {
   overflow-y: auto !important;
 }
 
-/* Round 4: table scrolling, confirmation dialog, switch geometry and sidebar spacing. */
-
-/* Sound toggle uses fixed track and absolute thumb positions. */
-
-/* Consistent internal spacing for every left-panel control. */
-
-/* Metadata selection, balanced season row, and persistent SpotiFLAC-style status cards */
-
-.status-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  gap: 14px !important;
-}
-.status-card {
-  min-height: 112px !important;
-  display: grid !important;
-  grid-template-columns: 42px minmax(0, 1fr) auto !important;
-  grid-template-rows: auto auto !important;
-  align-items: center !important;
-  padding: 16px !important;
-  border-radius: 10px !important;
-}
-.status-source-logo {
-  width: 36px !important;
-  height: 36px !important;
-}
-.status-copy {
-  align-self: center;
-}
-.status-copy strong {
-  font-size: 14px;
-}
-.status-copy span {
-  margin-top: 3px;
-}
-.status-copy small {
-  grid-column: 1/-1;
-}
-.status-meta {
-  align-items: flex-end !important;
-}
-.status-badge {
-  width: 30px !important;
-  height: 30px !important;
-  min-width: 30px !important;
-  padding: 0 !important;
-  border-radius: 50% !important;
-  overflow: hidden;
-  text-indent: -999px;
-}
-.status-badge svg {
-  width: 16px !important;
-  height: 16px !important;
-  text-indent: 0;
-}
-.status-card:has(.status-badge.checking) {
-  opacity: 0.82;
-}
-.status-card:has(.status-badge.checking) .status-source-logo {
-  animation: statusPulse 1s ease-in-out infinite;
-}
-@keyframes statusPulse {
-  50% {
-    opacity: 0.4;
-    transform: scale(0.94);
-  }
-}
-@media (max-width: 760px) {
-  .status-grid {
-    grid-template-columns: 1fr !important;
-  }
-}
-
 /* Round 6: resizable columns, editable titles and compact selection/status layouts. */
 /* Empty tables never reserve horizontal scrollbar space. */
 
@@ -2025,114 +1494,6 @@ select {
   position: absolute !important;
   right: 8px !important;
   flex: 0 0 auto !important;
-}
-
-/* Stable metadata result cards with contained posters and text. */
-
-/* Compact SpotiFLAC-like status cards that always retain the same mounted grid. */
-.status-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  gap: 10px !important;
-  align-content: start !important;
-}
-.status-card {
-  min-height: 74px !important;
-  height: 74px !important;
-  box-sizing: border-box !important;
-  grid-template-columns: 34px minmax(0, 1fr) 28px !important;
-  grid-template-rows: 30px 1fr !important;
-  column-gap: 10px !important;
-  padding: 10px 12px !important;
-}
-.status-source-logo {
-  width: 30px !important;
-  height: 30px !important;
-  grid-row: 1 !important;
-}
-.status-copy {
-  display: contents !important;
-}
-.status-copy strong {
-  grid-column: 2;
-  grid-row: 1;
-  align-self: center;
-  font-size: 13px !important;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.status-copy span {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  align-self: end;
-  padding-top: 7px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 10.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.status-copy small {
-  display: none !important;
-}
-.status-meta {
-  grid-column: 3;
-  grid-row: 1;
-  align-self: center !important;
-}
-.status-meta small {
-  position: absolute;
-  left: -9999px;
-}
-.status-badge {
-  width: 24px !important;
-  height: 24px !important;
-  min-width: 24px !important;
-}
-.status-badge::before {
-  content: "•";
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  text-indent: 0;
-  font-size: 18px;
-}
-.status-badge.online::before,
-.status-badge.configured::before {
-  content: "✓";
-  color: #21cea0;
-  font-size: 14px;
-}
-.status-badge.warning::before,
-.status-badge.credentials::before,
-.status-badge.not-configured::before {
-  content: "!";
-  color: #f5b942;
-  font-size: 13px;
-}
-.status-badge.offline::before,
-.status-badge.error::before {
-  content: "×";
-  color: #ff6b6b;
-  font-size: 17px;
-}
-.status-badge.checking::before {
-  content: "↻";
-  animation: statusSpin 0.8s linear infinite;
-  color: var(--accent);
-  font-size: 14px;
-}
-@keyframes statusSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (max-width: 760px) {
-  .status-grid {
-    grid-template-columns: 1fr !important;
-  }
 }
 
 /* Final sidebar control-height alignment */
@@ -2521,21 +1882,6 @@ select {
     --accent: oklch(0.852 0.199 91.936);
     --on-accent: oklch(0.421 0.095 57.708);
   }
-}
-
-/* Use the accent's contrasting foreground color for enabled switch thumbs. */
-
-/* =========================================================
-   Source Status Settings integration
-   Component presentation is implemented with Tailwind utilities.
-   ========================================================= */
-
-.source-status-section {
-  max-height: none !important;
-  padding-right: 0 !important;
-  padding-bottom: 0 !important;
-  overflow-x: hidden !important;
-  overflow-y: visible !important;
 }
 
 /* Improve vertical spacing inside the General typography preview. */
