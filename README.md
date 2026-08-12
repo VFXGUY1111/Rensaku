@@ -1,89 +1,296 @@
-# AniLoom Wails v1
+<div align="center">
+  <img src="build/appicon.png" alt="AniLoom logo" width="112" height="112" />
 
-A fresh migration of AniLoom to the same general desktop architecture used by SpotiFLAC: a frameless Wails host, Go backend, and React/TypeScript frontend.
+  # AniLoom
 
-## Build prerequisites
+  **A modern Windows desktop application for preparing, previewing, and safely renaming anime episode files.**
 
-1. Go 1.23 or newer
-2. Node.js 20 or newer
-3. Microsoft Edge WebView2 Runtime (normally included with Windows 11)
-4. Run `build.cmd`
+  [![Version](https://img.shields.io/badge/version-1.5.1-46bff2?style=flat-square)](#)
+  [![Wails](https://img.shields.io/badge/Wails-v2-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
+  [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111827)](https://react.dev/)
+  [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+  [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+  [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white)](#)
 
-Output: `build/bin/AniLoom.exe`
+  Built with **Go**, **Wails**, **React**, **TypeScript**, **Tailwind CSS**, and **Radix UI**.
+</div>
 
-## Included in v1
+---
 
-- Frameless AniLoom title bar and native window commands
-- CSS-composited open, close, dialog, hover, and press motion
-- Dark, Pure Black, Light, and System-ready theme values
-- Six accent colors with instant preview
-- Roaming settings storage under `%APPDATA%/AniLoom/settings.json`
-- Folder picker and MKV scanning
-- Rename preview generation
-- Collision checks, two-phase safe rename, and session undo
-- Provider settings and independent TMDB, TVDB, OMDb, and AniDB validation
-- Responsive file table and persistent visual settings
+## Overview
 
-## Migration status
+AniLoom provides a focused desktop workflow for scanning anime video folders, matching episode metadata, previewing filename changes, and applying safe rename operations.
 
-This is a new Wails codebase, not a wrapper around the old WPF executable. Metadata search/result loading for every provider is the next migration phase. The folder, preview, safe rename, undo, settings, window shell, themes, motion, and credential validation are implemented in this source package.
+The application uses a frameless Wails window with a Go backend and a React/TypeScript frontend. The current interface includes modular components, Tailwind CSS utilities, a theme-aware global design system, accessible Radix UI primitives, configurable metadata providers, and persistent user settings.
 
+## Highlights
 
-## v1.1 build fix
+- Scan folders for supported anime video files
+- Build a rename preview before changing files
+- Detect filename collisions before execution
+- Apply two-phase safe rename operations
+- Undo the latest rename session
+- Load episode titles and season information from metadata providers
+- Search and select metadata results
+- Configure provider credentials independently
+- Customize filename formatting and episode numbering
+- Use Dark, Pure Black, Light, or System appearance modes
+- Choose from 18 accent colors with immediate preview
+- Select an installed application font or add a local font
+- Resize the sidebar and filename-table columns
+- Use keyboard-accessible dialogs, checkboxes, switches, tabs, tooltips, and Select menus
+- Persist application and provider settings under `%APPDATA%\AniLoom\settings.json`
 
-- Corrected the Go string expression used to put episode titles in quotation marks.
-- Updated the project dependency to Wails v2.13.0 to match the current CLI.
-- Removed unused strict-TypeScript icon imports.
-- Made temporary rename filenames unique within the same rename operation.
+## Metadata providers
 
+AniLoom includes a provider-oriented metadata architecture with support for provider selection, status reporting, credential validation, search, and episode-title loading.
 
-## v1.2 frontend build fix
+Current integrations include providers such as:
 
-- Replaced the invalid `void || timeout` close-button expression with a normal block handler.
-- Added `vite-env.d.ts` with Vite and CSS module declarations.
-- Pinned React type packages to compatible React 19 versions.
+- TMDB
+- TVDB
+- TVmaze
+- OMDb
+- AniDB
+- Jikan / MyAnimeList
 
+Some providers work without credentials, while others require an API key or provider-specific configuration in **Settings**.
 
-## v1.3 UI restoration
+## User interface
 
-- Restored the original AniLoom logo in the title bar and Windows build icon.
-- Replaced the native metadata select with a branded provider picker and official-site icon endpoints.
-- Restored filename preview, quote option, provider-key action, bottom rename/undo actions, and established typography.
-- Rebuilt the layout with `minmax(0, 1fr)` and an independent episode-list scroll container so every episode remains reachable.
-- Added visible themed scrollbars and a height-safe, independently scrollable sidebar.
-- Wired Clear List and Next Episode actions, and improved preview, rename, undo, validation, and settings feedback.
+### Appearance
 
+AniLoom includes four appearance modes:
 
-## v1.4.1 frontend syntax fix
+- **System**: follows the current Windows color preference
+- **Dark**: neutral charcoal interface
+- **Pure Black**: true-black application surfaces
+- **Light**: light neutral interface
 
-- Removed a stale `void rebuild()` fragment left after replacing the old placeholder Load Episode Titles handler.
-- Corrected the extra closing brace that caused TypeScript TS1128 at the end of App.tsx.
-- Keeps the v1.4 title detection, real TVmaze results, episode loading, detected seasons, standalone logo mark, bundled font, and expanded formats.
+The selected accent color is applied consistently to primary actions, focus rings, switches, checkmarks, and selection states. Light and System-light modes use dedicated accent values to maintain readable contrast.
 
+### Settings
 
-## v1.4.2 TypeScript episode-title fix
+The Settings interface is divided into focused tabs for:
 
-- Gives the episode lookup map explicit `Map<number, string>` types.
-- Types each episode tuple as `[number, string]`.
-- Types the updated row callback as `Row`.
-- Uses nullish fallback for missing episode titles.
+- General appearance and behavior
+- Filename naming rules
+- Metadata provider configuration
 
+Settings are saved outside the repository and restored when AniLoom starts.
 
-## v1.5 PowerRename-style system-font UI
+### Fonts
 
-- Removed the bundled 38 MB Noto CJK font collection.
-- Uses installed Inter 18pt for controls/body text and Inter 24pt for headings/branding.
-- Falls back to installed Segoe UI Variable and Segoe UI.
-- Uses a denser PowerRename-inspired burgundy-neutral surface palette.
-- Reduces title bar, sidebar, buttons, fields, table rows, labels, and footer sizing.
-- Keeps bright blue for primary actions and selection states.
+AniLoom uses installed system fonts and supports a configurable application font stack. The **Add Font** dialog can add a local font for use in the interface without bundling a large font collection with the application.
 
+## Technology stack
 
-## v1.5.1 neutral compact UI fix
+### Desktop and backend
 
-- Removes the reddish burgundy cast and uses a neutral charcoal PowerRename-style palette.
-- Constrains the Season and First episode columns with `minmax(0, 1fr)`.
-- Prevents horizontal sidebar overflow and hides the unnecessary horizontal scrollbar.
-- Reduces controls to 31 pixels and table rows to 35 pixels.
-- Reduces button padding, icon size, font size, and sidebar width.
-- Keeps primary buttons blue while restoring dark secondary buttons.
+- Go 1.23 or newer
+- Wails v2
+- Native Windows WebView2 host
+- Go-based folder scanning, file operations, settings storage, provider access, and window commands
+
+### Frontend
+
+- React 19
+- TypeScript
+- Vite
+- Tailwind CSS v4
+- Radix UI primitives
+- Lucide icons
+
+Tailwind Preflight is intentionally omitted. This allows AniLoom to use Tailwind utilities in migrated components without applying a global browser reset to the desktop interface.
+
+## Project structure
+
+```text
+AniLoom/
+├── app.go
+├── main.go
+├── build.cmd
+├── wails.json
+├── build/
+│   └── appicon.png
+└── frontend/
+    ├── package.json
+    └── src/
+        ├── App.tsx
+        ├── main.tsx
+        ├── tailwind.css
+        ├── styles.css
+        ├── components/
+        │   ├── settings/
+        │   └── ...
+        ├── styles/
+        │   ├── foundation.css
+        │   ├── themes.css
+        │   ├── controls.css
+        │   ├── polished-select.css
+        │   ├── accents.css
+        │   └── behaviors.css
+        ├── types/
+        └── wailsjs/
+```
+
+### CSS organization
+
+`frontend/src/styles.css` is an import-only coordinator. Permanent global CSS is separated by responsibility:
+
+- `foundation.css`: document sizing, root defaults, application motion, and shared foundations
+- `themes.css`: theme tokens, System mode, application font stack, and scrollbars
+- `controls.css`: native button, input, select, and textarea defaults and states
+- `polished-select.css`: Radix Select presentation, menu behavior, tooltips, and Select animation
+- `accents.css`: default, Light, and System-light accent matrices
+- `behaviors.css`: global sidebar and table-column resize states
+
+Component layout and local presentation are implemented primarily with Tailwind utility classes in TSX files.
+
+## Prerequisites
+
+Install the following before building AniLoom:
+
+1. [Go](https://go.dev/dl/) 1.23 or newer
+2. [Node.js](https://nodejs.org/) 20 or newer
+3. [Wails CLI](https://wails.io/docs/gettingstarted/installation)
+4. Microsoft Edge WebView2 Runtime, normally included with Windows 11
+
+Install the Wails CLI if needed:
+
+```powershell
+go install github.com/wailsapp/wails/v2/cmd/wails@latest
+```
+
+Check the development environment:
+
+```powershell
+wails doctor
+```
+
+## Development
+
+Clone the repository and enter the project directory:
+
+```powershell
+git clone https://github.com/VFXGUY1111/AniLoom.git
+cd AniLoom
+```
+
+Install frontend dependencies:
+
+```powershell
+npm install --prefix frontend
+```
+
+Start the Wails development environment:
+
+```powershell
+wails dev
+```
+
+The Wails development command starts the Vite frontend watcher and the Go desktop host.
+
+## Build
+
+### Recommended Windows build
+
+Run the repository build script:
+
+```powershell
+.\build.cmd
+```
+
+The Windows executable is written to:
+
+```text
+build/bin/AniLoom.exe
+```
+
+### Frontend-only validation
+
+Run TypeScript checks and create a production frontend bundle:
+
+```powershell
+npm run build --prefix frontend
+```
+
+### Direct Wails build
+
+```powershell
+wails build
+```
+
+## Frontend scripts
+
+Run these commands from the `frontend` directory, or use `--prefix frontend` from the repository root.
+
+```powershell
+npm run dev
+npm run build
+npm run preview
+```
+
+- `dev`: starts the Vite development server
+- `build`: runs TypeScript and creates the production Vite bundle
+- `preview`: serves the production frontend bundle locally
+
+## Safe rename workflow
+
+AniLoom is designed to make potentially destructive file operations reviewable:
+
+1. Select a folder containing episode files.
+2. Scan the folder and review detected files.
+3. Select a metadata provider and load matching information.
+4. Adjust season, episode numbering, and naming options.
+5. Review the generated filename preview.
+6. Resolve any reported collisions or invalid names.
+7. Confirm the rename operation.
+8. Use session undo if the latest rename needs to be reverted.
+
+Always keep a backup of important media libraries before performing large rename operations.
+
+## Configuration
+
+AniLoom stores roaming settings at:
+
+```text
+%APPDATA%\AniLoom\settings.json
+```
+
+The settings file can include visual preferences, naming options, provider selection, and provider credentials. Do not commit personal API keys or local settings files to the repository.
+
+## Architecture notes
+
+- The Go backend owns filesystem access, safe rename operations, settings persistence, provider requests, and desktop window commands.
+- The React frontend owns presentation, editing workflows, previews, dialogs, and user interaction.
+- Wails-generated bindings under `frontend/src/wailsjs` connect TypeScript to exported Go methods.
+- Radix UI provides accessible interaction primitives for Select menus, dialogs, tabs, switches, checkboxes, scroll areas, and tooltips.
+- Tailwind utilities are used for component-level styling, while theme tokens and desktop-wide behavior remain in modular global CSS.
+
+## Contributing
+
+1. Create a branch from `main`.
+2. Keep changes focused and maintain the existing component structure.
+3. Run the frontend production build before committing.
+4. Test relevant workflows with `wails dev`.
+5. Avoid committing generated build output, local settings, credentials, or temporary scripts.
+6. Open a pull request with a clear summary and validation notes.
+
+Recommended validation:
+
+```powershell
+git diff --check
+npm run build --prefix frontend
+wails dev
+```
+
+## Version
+
+Current application version: **1.5.1**
+
+The version is configured in `wails.json` under `info.productVersion`.
+
+## License
+
+No license file is currently documented in this repository. Add a `LICENSE` file before distributing or accepting third-party contributions under a specific open-source license.
