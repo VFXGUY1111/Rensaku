@@ -38,12 +38,6 @@ body.closing {
     opacity 110ms ease,
     transform 110ms ease;
 }
-.window {
-  height: 100vh;
-  display: grid;
-  grid-template-rows: 38px minmax(0, 1fr) 34px;
-  animation: enter 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
 @keyframes enter {
   from {
     opacity: 0;
@@ -92,20 +86,6 @@ body.closing {
 [data-accent="pink"] {
   --accent: #f472b6;
   --accent2: #f9a8d4;
-}
-main {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 315px minmax(0, 1fr);
-}
-
-.content {
-  min-height: 0;
-  min-width: 0;
-  padding: 8px 10px 10px;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  background: var(--bg);
 }
 
 input,
@@ -171,24 +151,6 @@ hr {
   margin: 4px 0;
 }
 
-footer {
-  background: var(--panel);
-  border-top: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 14px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-footer span:first-child {
-  color: var(--success);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 @keyframes fade {
   from {
     opacity: 0;
@@ -218,20 +180,11 @@ footer span:first-child {
   border: 3px solid transparent;
   background-clip: padding-box;
 }
-@media (max-width: 1100px) {
-  main {
-    grid-template-columns: 320px minmax(0, 1fr);
-  }
-}
 /* PowerRename-inspired density and hierarchy */
 body {
   font-size: 14px;
   font-weight: 400;
   letter-spacing: -0.05px;
-}
-
-.content {
-  background: #191919;
 }
 
 input,
@@ -249,13 +202,9 @@ button {
 /* v1.5.1 neutral compact corrections */
 html,
 body,
-#root,
-.window {
+#root {
   background: #1d1d1d;
   color: var(--text);
-}
-main {
-  grid-template-columns: 292px minmax(0, 1fr);
 }
 
 input,
@@ -281,10 +230,6 @@ button svg {
 .primary {
   font-weight: 600;
 }
-
-footer {
-  font-size: 11.5px;
-}
 ::-webkit-scrollbar {
   width: 9px;
   height: 9px;
@@ -292,12 +237,6 @@ footer {
 ::-webkit-scrollbar-thumb {
   border-width: 2px;
   background: #5c5c5c;
-}
-
-@media (max-width: 1100px) {
-  main {
-    grid-template-columns: 280px minmax(0, 1fr);
-  }
 }
 
 /* =========================================================
@@ -508,28 +447,9 @@ footer {
 
 html,
 body,
-#root,
-.window {
+#root {
   background: var(--bg) !important;
   color: var(--text) !important;
-}
-
-main {
-  background: var(--bg) !important;
-}
-
-.content {
-  background: var(--bg) !important;
-}
-
-footer {
-  background: var(--panel) !important;
-  color: var(--muted) !important;
-  border-top-color: var(--border) !important;
-}
-
-footer span:first-child {
-  color: var(--success) !important;
 }
 
 /* ---------------------------------------------------------
@@ -668,31 +588,15 @@ button:disabled {
 /* Pure Black must remain genuinely black */
 
 [data-theme="black"] body,
-[data-theme="black"] #root,
-[data-theme="black"] .window,
-[data-theme="black"] footer {
+[data-theme="black"] #root {
   background: #000000 !important;
 }
 
 /* Light mode must never inherit black fixed sections */
 
 [data-theme="light"] body,
-[data-theme="light"] #root,
-[data-theme="light"] .window {
+[data-theme="light"] #root {
   background: #f5f5f5 !important;
-}
-
-[data-theme="light"] footer {
-  background: #ffffff !important;
-  color: #1a1a1a !important;
-}
-
-[data-theme="light"] .content {
-  background: #f5f5f5 !important;
-}
-
-[data-theme="light"] footer {
-  border-top-color: #cfcfcf !important;
 }
 
 /* =========================================================
@@ -1648,46 +1552,12 @@ select {
   }
 }
 
-/* Improve vertical spacing inside the General typography preview. */
-
-/* Compact the rename helper and action-button spacing. */
-
-/* Keep passive rename guidance subtle. */
-
-/* Highlight only actionable states. */
-
-/* Final empty-state, season-menu, and episode-input corrections. */
-
-/* =========================================================
-   Resizable sidebar and compact metadata controls
-   ========================================================= */
-
-/* Main layout uses the saved sidebar width. */
-main {
-  grid-template-columns:
-    var(--sidebar-width, 408px)
-    5px
-    minmax(0, 1fr) !important;
-}
-
 /* Sidebar drag handle. */
 
 body.resizing-sidebar,
 body.resizing-sidebar * {
   cursor: col-resize !important;
   user-select: none !important;
-}
-
-/* Season and First episode row. */
-
-/* Hide resizing on narrow application windows. */
-@media (max-width: 980px) {
-  main {
-    grid-template-columns:
-      minmax(0, 360px)
-      0
-      minmax(0, 1fr) !important;
-  }
 }
 
 /* =========================================================

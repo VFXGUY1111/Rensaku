@@ -1270,7 +1270,7 @@ export default function App() {
   }
 
   return (
-    <div className="window">
+    <div className="grid h-screen grid-rows-[38px_minmax(0,1fr)_34px] bg-[var(--bg)] text-[var(--text)] [animation:enter_170ms_cubic-bezier(0.2,0.8,0.2,1)]">
       <Tooltip.Provider delayDuration={350}>
         <AppTitlebar
           onMinimize={api.minimize}
@@ -1423,7 +1423,7 @@ export default function App() {
             onPointerDown={startSidebarResize}
             onDoubleClick={resetSidebarWidth}
           />
-          <section className="content">
+          <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] bg-[var(--bg)] px-[10px] pt-2 pb-[10px]">
             <LibraryHeader
               hasRows={rows.length > 0}
               ready={ready}
