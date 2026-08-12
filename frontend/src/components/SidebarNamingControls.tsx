@@ -1,0 +1,80 @@
+import { Settings } from "lucide-react";
+import { AppCheckbox } from "./AppCheckbox";
+import { PolishedSelect, type SelectOption } from "./PolishedSelect";
+
+type SidebarNamingControlsProps = {
+  format: string;
+  formatOptions: SelectOption[];
+  customNaming: string;
+  templatePreview: string;
+  quotes: boolean;
+  onFormatChange: (format: string) => void;
+  onCustomNamingChange: (format: string) => void;
+  onCustomNamingBlur: () => void;
+  onQuotesChange: (checked: boolean) => void;
+  onOpenSettings: () => void;
+};
+
+const fieldClass =
+  "grid min-w-0 w-full gap-[6px] text-[12px] font-[540] text-[var(--secondary)]";
+const controlClass =
+  "box-border! h-[31px]! min-h-[31px]! w-full! min-w-0! rounded-[5px]! border! border-[var(--border)]! bg-[var(--surface)]! px-[13px]! py-[4px]! text-[12.5px]! leading-[1.2]! text-[var(--text)]! hover:border-[var(--border-strong)]! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! disabled:cursor-not-allowed! disabled:border-[var(--disabled-border)]! disabled:bg-[var(--disabled-bg)]! disabled:text-[var(--disabled-text)]!";
+const buttonClass =
+  "inline-flex! h-[31px]! min-h-[31px]! w-auto! items-center! justify-center! gap-[6px]! self-start! rounded-[5px]! border! border-[var(--border)]! bg-[var(--surface)]! px-[11px]! py-[4px]! text-[12.5px]! font-[550]! leading-[1.2]! text-[var(--text)]! hover:border-[var(--border-strong)]! hover:bg-[var(--surface-hover)]! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!";
+
+export function SidebarNamingControls({
+  format,
+  formatOptions,
+  customNaming,
+  templatePreview,
+  quotes,
+  onFormatChange,
+  onCustomNamingChange,
+  onCustomNamingBlur,
+  onQuotesChange,
+  onOpenSettings,
+}: SidebarNamingControlsProps) {
+  return (
+    <>
+      <label className={fieldClass}>
+        <span className="text-[var(--secondary)]">Filename format</span>
+        <PolishedSelect
+          value={format}
+          options={formatOptions}
+          onChange={onFormatChange}
+        />
+        {format === "custom" && (
+          <input
+            className={`${controlClass} mt-[6px]!`}
+            value={customNaming}
+            onChange={(event) => onCustomNamingChange(event.target.value)}
+            onBlur={onCustomNamingBlur}
+            placeholder="{title} S{season} E{episode} - {episodeTitle}"
+          />
+        )}
+      </label>
+      <div
+        className="flex min-h-[36px] w-full min-w-0 items-center overflow-hidden text-ellipsis whitespace-nowrap rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-[13px] py-[6px] text-[12px] text-[var(--muted)]"
+        title={templatePreview}
+      >
+        {templatePreview}
+      </div>
+      <label className="flex h-[28px] w-full min-w-0 items-center gap-[7px] text-[12px] font-[500] text-[var(--text)]">
+        <AppCheckbox
+          checked={quotes}
+          label="Put episode title in quotes"
+          onCheckedChange={onQuotesChange}
+        />
+        <span>Put episode title in quotes</span>
+      </label>
+      <div className="box-border w-full min-w-0 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[11.5px] leading-[1.45] whitespace-normal text-[var(--muted)] [overflow-wrap:break-word]">
+        Only the outer filename changes. MKV video, audio, embedded subtitles,
+        chapters, and metadata stay untouched.
+      </div>
+      <button className={buttonClass} onClick={onOpenSettings}>
+        <Settings />
+        Settings
+      </button>
+    </>
+  );
+}

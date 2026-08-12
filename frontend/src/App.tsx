@@ -1,59 +1,25 @@
-import {
-  createElement,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import * as Select from "@radix-ui/react-select";
-import * as Dialog from "@radix-ui/react-dialog";
-import * as Tabs from "@radix-ui/react-tabs";
-import * as Switch from "@radix-ui/react-switch";
-import * as Checkbox from "@radix-ui/react-checkbox";
-import * as ScrollArea from "@radix-ui/react-scroll-area";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import {
-  Check,
-  ChevronDown,
-  ExternalLink,
-  FolderOpen,
-  Minus,
-  Plus,
-  Save,
-  SlidersHorizontal,
-  Tags,
-  Database,
-  Activity,
-  RotateCcw,
-  Search,
-  Settings,
-  Square,
-  X,
-} from "lucide-react";
 import { api } from "./api";
-import { SelectOptionLogo } from "./components/SelectOptionLogo";
-import { SourceStatusTab } from "./components/SourceStatusTab";
+import { AppFooter } from "./components/AppFooter";
+import { AppTitlebar } from "./components/AppTitlebar";
+import { LibraryHeader } from "./components/LibraryHeader";
+import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { AddFontDialog } from "./components/settings/AddFontDialog";
+import { FilenameTable } from "./components/FilenameTable";
+import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
-import { SelectedMetadataPreview } from "./components/SelectedMetadataPreview";
-import { SeasonSelect } from "./components/SeasonSelect";
-import { EpisodeNumberInput } from "./components/EpisodeNumberInput";
-import {
-  type Hit,
-  type SeasonDetail,
-  productionSummary,
-  releaseSummary,
-} from "./types/metadata";
-
-type Row = {
-  original: string;
-  newName: string;
-  fullPath: string;
-  included: boolean;
-  episode: number;
-  detectedEpisode?: number;
-  episodeTitle?: string;
-};
+import { SidebarMetadataControls } from "./components/SidebarMetadataControls";
+import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
+import { SidebarNamingControls } from "./components/SidebarNamingControls";
+import { SidebarActions } from "./components/SidebarActions";
+import { type Hit, type SeasonDetail } from "./types/metadata";
+import type {
+  FilenameColumn,
+  FilenameColumnWidths,
+  FilenameRow,
+} from "./types/filename";
 
 type Config = {
   theme: string;
@@ -352,155 +318,6 @@ const credentialItems: Array<{
   },
 ];
 
-type SelectOption = {
-  value: string;
-  label: string;
-  detail?: string;
-  logo?: string;
-  color?: string;
-  fontFamily?: string;
-};
-
-function PolishedSelect({
-  value,
-  options,
-  onChange,
-  placeholder = "Select an option",
-  className = "",
-}: {
-  value: string;
-  options: SelectOption[];
-  onChange: (value: string) => void;
-  placeholder?: string;
-  className?: string;
-}) {
-  const selectedOption =
-    options.find((option) => option.value === value) ?? null;
-  return (
-    <Select.Root value={value || undefined} onValueChange={onChange}>
-      <div className={`polished-select ${className}`}>
-        <Select.Trigger
-          className="polished-select-trigger"
-          aria-label={placeholder}
-        >
-          <span className="polished-select-trigger-value">
-            {selectedOption?.logo
-              ? createElement(SelectOptionLogo, {
-                  src: selectedOption.logo,
-                  name: selectedOption.label,
-                })
-              : null}
-
-            {selectedOption?.color && (
-              <span
-                className="select-option-swatch"
-                style={{ background: selectedOption.color }}
-                aria-hidden="true"
-              />
-            )}
-
-            <Select.Value placeholder={placeholder} />
-          </span>
-          <Select.Icon asChild>
-            <ChevronDown />
-          </Select.Icon>
-        </Select.Trigger>
-      </div>
-      <Select.Portal>
-        <Select.Content
-          className="polished-select-content"
-          position="popper"
-          sideOffset={6}
-          collisionPadding={12}
-          avoidCollisions
-        >
-          <Select.ScrollUpButton className="polished-select-scroll-button">
-            ▲
-          </Select.ScrollUpButton>
-          <Select.Viewport className="polished-select-viewport">
-            {options.map((option) => (
-              <Select.Item
-                key={option.value}
-                value={option.value}
-                className="polished-select-item"
-              >
-                {option.logo
-                  ? createElement(SelectOptionLogo, {
-                      src: option.logo,
-                      name: option.label,
-                    })
-                  : null}
-                {option.color && (
-                  <span
-                    className="select-option-swatch"
-                    style={{ background: option.color }}
-                  />
-                )}
-                <Select.ItemText>
-                  <span
-                    className="polished-select-copy"
-                    style={
-                      option.fontFamily
-                        ? { fontFamily: `"${option.fontFamily}", sans-serif` }
-                        : undefined
-                    }
-                  >
-                    <strong>{option.label}</strong>
-                    {option.detail && <small>{option.detail}</small>}
-                  </span>
-                </Select.ItemText>
-                <Select.ItemIndicator className="polished-select-indicator">
-                  <Check />
-                </Select.ItemIndicator>
-              </Select.Item>
-            ))}
-          </Select.Viewport>
-          <Select.ScrollDownButton className="polished-select-scroll-button">
-            ▼
-          </Select.ScrollDownButton>
-        </Select.Content>
-      </Select.Portal>
-    </Select.Root>
-  );
-}
-
-function ProviderLogo({ provider }: { provider: Provider }) {
-  const [failed, setFailed] = useState(false);
-
-  return (
-    <span className="provider-logo">
-      {failed ? (
-        <span>{provider.name.slice(0, 2).toUpperCase()}</span>
-      ) : (
-        <img src={provider.logo} alt="" onError={() => setFailed(true)} />
-      )}
-    </span>
-  );
-}
-
-function RadixCheck({
-  checked,
-  onCheckedChange,
-  label,
-}: {
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-  label: string;
-}) {
-  return (
-    <Checkbox.Root
-      className="radix-checkbox"
-      checked={checked}
-      onCheckedChange={(value) => onCheckedChange(value === true)}
-      aria-label={label}
-    >
-      <Checkbox.Indicator>
-        <Check />
-      </Checkbox.Indicator>
-    </Checkbox.Root>
-  );
-}
-
 function IconTip({
   label,
   children,
@@ -581,59 +398,6 @@ function isInstalledFontFamily(value: string) {
   });
 }
 
-function credentialResultClass(value?: string) {
-  if (!value) {
-    return "credential-result";
-  }
-
-  if (value === "Checking…") {
-    return "credential-result checking";
-  }
-
-  if (value.startsWith("✓")) {
-    return "credential-result ok";
-  }
-
-  return "credential-result bad";
-}
-
-type FooterStatusTone = "info" | "success" | "warning" | "error";
-
-function footerStatusTone(message: string): FooterStatusTone {
-  const normalized = message.trim().toLowerCase();
-
-  if (
-    normalized.includes("failed") ||
-    normalized.includes("error") ||
-    normalized.includes("could not") ||
-    normalized.includes("rejected") ||
-    normalized.includes("timed out")
-  ) {
-    return "error";
-  }
-
-  if (
-    normalized.includes("no filenames needed changing") ||
-    normalized.includes("not configured") ||
-    normalized.includes("no matching") ||
-    normalized.includes("nothing to")
-  ) {
-    return "warning";
-  }
-
-  if (
-    normalized.includes("successfully") ||
-    normalized.includes("undone") ||
-    normalized.includes("settings saved") ||
-    normalized.includes("credential is valid") ||
-    (normalized.startsWith("loaded ") && normalized.includes("episode titles"))
-  ) {
-    return "success";
-  }
-
-  return "info";
-}
-
 function cleanStatusError(error: unknown) {
   const message = String(error);
 
@@ -656,10 +420,9 @@ function replacePathFilename(fullPath: string, filename: string) {
 export default function App() {
   const { sidebarWidth, startSidebarResize, resetSidebarWidth } =
     useResizableSidebar();
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<FilenameRow[]>([]);
   const [title, setTitle] = useState("");
   const [provider, setProvider] = useState<Provider>(providers[0]);
-  const [providerOpen, setProviderOpen] = useState(false);
 
   const [settings, setSettings] = useState<Config>(defaults);
   const [draft, setDraft] = useState<Config>(defaults);
@@ -686,7 +449,9 @@ export default function App() {
   const [valid, setValid] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
-  const [rowsBeforeRename, setRowsBeforeRename] = useState<Row[] | null>(null);
+  const [rowsBeforeRename, setRowsBeforeRename] = useState<
+    FilenameRow[] | null
+  >(null);
 
   const [season, setSeason] = useState(1);
   const [first, setFirst] = useState(1);
@@ -735,15 +500,13 @@ export default function App() {
       }),
     [sourceStatuses, draft],
   );
-  const [columnWidths, setColumnWidths] = useState({
+  const [columnWidths, setColumnWidths] = useState<FilenameColumnWidths>({
     select: 42,
     number: 54,
     original: 500,
     episode: 300,
     renamed: 520,
   });
-
-  const providerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const load = async () => {
@@ -772,6 +535,9 @@ export default function App() {
     setCustomNaming(
       localStorage.getItem("aniloom-custom-naming") ||
         "{title} S{season} E{episode} - {episodeTitle}",
+    );
+    setFormat(
+      localStorage.getItem("aniloom-filename-format") || formats[0].value,
     );
     void load();
   }, []);
@@ -811,20 +577,6 @@ export default function App() {
 
     document.documentElement.style.setProperty("--app-font", fontStack);
   }, [settings, draft, settingsOpen]);
-
-  useEffect(() => {
-    const closeProvider = (event: MouseEvent) => {
-      if (
-        providerRef.current &&
-        !providerRef.current.contains(event.target as Node)
-      ) {
-        setProviderOpen(false);
-      }
-    };
-
-    window.addEventListener("mousedown", closeProvider);
-    return () => window.removeEventListener("mousedown", closeProvider);
-  }, []);
 
   const ready = useMemo(
     () => rows.filter((row) => row.included).length,
@@ -879,13 +631,6 @@ export default function App() {
     return "No filename changes pending";
   }, [rows.length, ready, pendingRenameCount, canUndo]);
 
-  const settingsSubtitle: Record<SettingsTab, string> = {
-    general: "Choose the appearance, typography and sound feedback.",
-    naming: "Configure filename presets and custom templates.",
-    providers: "Manage credentials for metadata providers.",
-    status: "Check metadata services, credentials and response latency.",
-  };
-
   const settingsDirty = useMemo(() => {
     const savedFonts = localStorage.getItem("aniloom-added-fonts") || "[]";
 
@@ -908,7 +653,7 @@ export default function App() {
         .replace("{episode}", String(first).padStart(2, "0"))
         .replace(
           "{episodeTitle}",
-          quotes ? '"Episode Title"' : "Episode Title",
+          quotes ? "“Episode Title”" : "Episode Title",
         ),
     [format, customNaming, title, season, first, quotes],
   );
@@ -953,7 +698,7 @@ export default function App() {
     }
   }
 
-  async function rebuild(source = rows) {
+  async function rebuild(source = rows, quotesOverride = quotes) {
     if (!source.length) {
       return;
     }
@@ -965,7 +710,7 @@ export default function App() {
         season,
         first,
         format === "custom" ? customNaming : format,
-        quotes,
+        quotesOverride,
       );
 
       if (preview) {
@@ -1098,7 +843,7 @@ export default function App() {
       );
 
       const updated = rows.map(
-        (row): Row => ({
+        (row): FilenameRow => ({
           ...row,
           episodeTitle: titleMap.get(row.episode) ?? `Episode ${row.episode}`,
         }),
@@ -1115,7 +860,7 @@ export default function App() {
 
       const previewRows = Array.isArray(preview) ? preview : updated;
       setRows(
-        previewRows.map((row: Row, index: number) => ({
+        previewRows.map((row: FilenameRow, index: number) => ({
           ...row,
           episodeTitle:
             updated[index]?.episodeTitle ||
@@ -1231,6 +976,7 @@ export default function App() {
       await api.saveSettings(nextSettings);
       localStorage.setItem("aniloom-added-fonts", JSON.stringify(addedFonts));
       localStorage.setItem("aniloom-custom-naming", customNaming);
+      localStorage.setItem("aniloom-filename-format", format);
 
       if (nextSettings.soundEffects) {
         playTone(720, 0.07, true);
@@ -1285,6 +1031,9 @@ export default function App() {
     setCustomNaming(
       localStorage.getItem("aniloom-custom-naming") ||
         "{title} S{season} E{episode} - {episodeTitle}",
+    );
+    setFormat(
+      localStorage.getItem("aniloom-filename-format") || formats[0].value,
     );
     setFontOpen(false);
     setAccentOpen(false);
@@ -1345,7 +1094,7 @@ export default function App() {
   }
 
   function startColumnResize(
-    column: keyof typeof columnWidths,
+    column: FilenameColumn,
     event: React.PointerEvent<HTMLSpanElement>,
   ) {
     event.preventDefault();
@@ -1394,7 +1143,7 @@ export default function App() {
         format === "custom" ? customNaming : format,
         quotes,
       )
-      .then((preview: Row[]) => {
+      .then((preview: FilenameRow[]) => {
         if (Array.isArray(preview)) {
           setRows(preview);
         }
@@ -1521,94 +1270,56 @@ export default function App() {
   }
 
   return (
-    <div className="window">
+    <div className="grid h-screen grid-rows-[38px_minmax(0,1fr)_34px] bg-[var(--bg)] text-[var(--text)] [animation:enter_170ms_cubic-bezier(0.2,0.8,0.2,1)]">
       <Tooltip.Provider delayDuration={350}>
-        <header className="titlebar">
-          <div className="brand">
-            <img src="/aniloom-mark.svg" alt="AniLoom" />
-            <span>AniLoom</span>
-          </div>
-          <div className="drag" />
-          <div className="caption">
-            <button aria-label="Minimize" onClick={api.minimize}>
-              <Minus />
-            </button>
-            <button aria-label="Maximize or restore" onClick={api.maximize}>
-              <Square />
-            </button>
-            <button
-              aria-label="Close"
-              className="close"
-              onClick={() => {
-                document.body.classList.add("closing");
-                window.setTimeout(() => api.close(), 120);
-              }}
-            >
-              <X />
-            </button>
-          </div>
-        </header>
+        <AppTitlebar
+          onMinimize={api.minimize}
+          onMaximize={api.maximize}
+          onClose={() => {
+            document.body.classList.add("closing");
+            window.setTimeout(() => api.close(), 120);
+          }}
+        />
 
         <main
+          className="grid! min-h-0 grid-cols-[var(--sidebar-width,408px)_5px_minmax(0,1fr)]! max-[980px]:grid-cols-[minmax(0,360px)_0_minmax(0,1fr)]!"
           style={
             {
               "--sidebar-width": `${sidebarWidth}px`,
             } as CSSProperties
           }
         >
-          <aside className="sidebar">
-            <div className="sidebar-scroll">
-              <label className="field">
-                <span>Title</span>
-                <input
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  onBlur={() => void rebuild()}
-                  placeholder="Enter show or movie title"
-                />
-              </label>
-
-              <div className="field">
-                <span>Metadata source</span>
-                <PolishedSelect
-                  value={provider.name}
-                  className="provider-radix-select"
-                  options={providers.map((item) => ({
-                    value: item.name,
-                    label: item.name,
-                    detail: item.note,
-                    logo: item.logo,
-                  }))}
-                  onChange={(name) => {
-                    const next = providers.find((item) => item.name === name);
-                    if (next) setProvider(next);
-                  }}
-                />
-              </div>
-
-              <div className="button-row search-row">
-                <button
-                  className="primary"
-                  disabled={!title.trim()}
-                  onClick={() => void search()}
-                >
-                  <Search />
-                  Search metadata
-                </button>
-
-                {provider.credential && (
-                  <button onClick={() => openSettings("providers")}>
-                    Provider key
-                  </button>
-                )}
-              </div>
-
-              <SelectedMetadataPreview
+          <aside className="sidebar grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-r border-[var(--border)] bg-[var(--panel)]">
+            <div className="flex min-h-0 min-w-0 flex-col gap-[12px] overflow-x-hidden overflow-y-auto bg-[var(--panel)] px-[18px] pt-[16px] pb-[20px] [scrollbar-gutter:auto] [&>*]:w-full [&>*]:min-w-0 [&>*]:max-w-full [&>*]:shrink-0">
+              <SidebarMetadataControls
+                title={title}
+                provider={{
+                  value: provider.name,
+                  label: provider.name,
+                  detail: provider.note,
+                  logo: provider.logo,
+                  credential: provider.credential,
+                }}
+                providers={providers.map((item) => ({
+                  value: item.name,
+                  label: item.name,
+                  detail: item.note,
+                  logo: item.logo,
+                  credential: item.credential,
+                }))}
                 hits={hits}
-                disabled={!hits.length}
-                value={searchResult}
+                searchResult={searchResult}
                 selectedHit={selectedHit}
-                onChange={(nextValue) => {
+                hasRows={rows.length > 0}
+                onTitleChange={setTitle}
+                onTitleBlur={() => void rebuild()}
+                onProviderChange={(name) => {
+                  const next = providers.find((item) => item.name === name);
+                  if (next) setProvider(next);
+                }}
+                onSearch={() => void search()}
+                onOpenProviderSettings={() => openSettings("providers")}
+                onSelectedMetadataChange={(nextValue) => {
                   setSearchResult(nextValue);
                   const hit =
                     hits.find((item) => item.id === nextValue) ?? null;
@@ -1629,926 +1340,212 @@ export default function App() {
                     window.setTimeout(() => void rebuild(), 0);
                   }
                 }}
+                onLoadTitles={() => void loadTitles()}
+                onNextEpisode={() => api.nextEpisode(title)}
               />
-
-              <div className="button-row">
-                <button
-                  className="primary load-titles-button"
-                  disabled={!selectedHit || !rows.length}
-                  onClick={() => void loadTitles()}
-                >
-                  Load episode titles
-                </button>
-                <button
-                  disabled={!title.trim()}
-                  onClick={() => api.nextEpisode(title)}
-                >
-                  <ExternalLink />
-                  Next Episode
-                </button>
-              </div>
-
-              <hr />
-
-              <div className="two season-first-row">
-                <div className="field season-field">
-                  <span>Season</span>
-                  <SeasonSelect
-                    value={season}
-                    disabled={!rows.length}
-                    seasons={
-                      seasonDetails.length
-                        ? seasonDetails
-                        : detectedSeasons.map((value) => ({
-                            season: value,
-                            episodes: 0,
-                          }))
-                    }
-                    show={selectedHit}
-                    onChange={(nextSeason) => {
-                      setSeason(nextSeason);
-                      const resetTitles = rows.map((row) => ({
-                        ...row,
-                        episodeTitle: `Episode ${row.episode}`,
-                      }));
-                      void api
-                        .preview(
-                          resetTitles,
-                          title,
-                          nextSeason,
-                          first,
-                          format === "custom" ? customNaming : format,
-                          quotes,
-                        )
-                        .then((preview: Row[]) => {
-                          setRows(
-                            Array.isArray(preview) ? preview : resetTitles,
-                          );
-                        });
-                    }}
-                  />
-                </div>
-
-                <label className="field first-episode-field">
-                  <span>First episode</span>
-
-                  <EpisodeNumberInput
-                    value={first}
-                    min={1}
-                    max={maxFirstEpisode}
-                    disabled={!rows.length}
-                    title={
-                      rows.length
-                        ? `Maximum ${maxFirstEpisode} for the current files`
-                        : "Add a folder to edit"
-                    }
-                    onChange={updateFirstEpisode}
-                  />
-                </label>
-              </div>
-
-              <label className="field">
-                <span>Filename format</span>
-                <PolishedSelect
-                  value={format}
-                  options={[
-                    ...formats.map((item) => ({
-                      value: item.value,
-                      label: item.label,
-                    })),
-                    { value: "custom", label: "Custom format..." },
-                  ]}
-                  onChange={(nextValue) => {
-                    setFormat(nextValue);
-                    window.setTimeout(() => void rebuild(), 0);
-                  }}
-                />
-                {format === "custom" && (
-                  <input
-                    className="custom-format-input"
-                    value={customNaming}
-                    onChange={(event) => setCustomNaming(event.target.value)}
-                    onBlur={() => void rebuild()}
-                    placeholder="{title} S{season} E{episode} - {episodeTitle}"
-                  />
-                )}
-              </label>
-
-              <div className="template-preview" title={templatePreview}>
-                {templatePreview}
-              </div>
-
-              <label className="check">
-                <RadixCheck
-                  checked={quotes}
-                  label="Put episode title in quotes"
-                  onCheckedChange={(checked) => {
-                    setQuotes(checked);
-                    window.setTimeout(() => void rebuild(), 0);
-                  }}
-                />
-                <span>Put episode title in quotes</span>
-              </label>
-
-              <div className="safety">
-                Only the outer filename changes. MKV video, audio, embedded
-                subtitles, chapters, and metadata stay untouched.
-              </div>
-
-              <button onClick={() => openSettings("general")}>
-                <Settings />
-                Settings
-              </button>
-            </div>
-
-            <div className="sidebar-actions">
-              <p
-                className={`rename-action-hint ${
-                  hasPendingRenames ? "has-changes" : canUndo ? "can-undo" : ""
-                }`}
-                aria-live="polite"
-              >
-                {renameActionMessage}
-              </p>
-
-              <button
-                className="primary"
-                disabled={!hasPendingRenames}
-                onClick={() => {
-                  if (hasPendingRenames) {
-                    setRenameConfirmOpen(true);
-                  }
+              <SidebarEpisodeControls
+                season={season}
+                seasons={
+                  seasonDetails.length
+                    ? seasonDetails
+                    : detectedSeasons.map((value) => ({
+                        season: value,
+                        episodes: 0,
+                      }))
+                }
+                selectedShow={selectedHit}
+                firstEpisode={first}
+                maxFirstEpisode={maxFirstEpisode}
+                disabled={!rows.length}
+                onSeasonChange={(nextSeason) => {
+                  setSeason(nextSeason);
+                  const resetTitles = rows.map((row) => ({
+                    ...row,
+                    episodeTitle: `Episode ${row.episode}`,
+                  }));
+                  void api
+                    .preview(
+                      resetTitles,
+                      title,
+                      nextSeason,
+                      first,
+                      format === "custom" ? customNaming : format,
+                      quotes,
+                    )
+                    .then((preview: FilenameRow[]) => {
+                      setRows(Array.isArray(preview) ? preview : resetTitles);
+                    });
                 }}
-              >
-                Rename files
-              </button>
-              <button disabled={!canUndo} onClick={() => void undo()}>
-                <RotateCcw />
-                Undo last rename
-              </button>
+                onFirstEpisodeChange={updateFirstEpisode}
+              />
+              <SidebarNamingControls
+                format={format}
+                formatOptions={[
+                  ...formats.map((item) => ({
+                    value: item.value,
+                    label: item.label,
+                  })),
+                  { value: "custom", label: "Custom format..." },
+                ]}
+                customNaming={customNaming}
+                templatePreview={templatePreview}
+                quotes={quotes}
+                onFormatChange={(nextValue) => {
+                  setFormat(nextValue);
+                  window.setTimeout(() => void rebuild(), 0);
+                }}
+                onCustomNamingChange={setCustomNaming}
+                onCustomNamingBlur={() => void rebuild()}
+                onQuotesChange={(checked) => {
+                  setQuotes(checked);
+                  void rebuild(rows, checked);
+                }}
+                onOpenSettings={() => openSettings("general")}
+              />
             </div>
+            <SidebarActions
+              message={renameActionMessage}
+              hasPendingRenames={hasPendingRenames}
+              canUndo={canUndo}
+              onRename={() => {
+                if (hasPendingRenames) {
+                  setRenameConfirmOpen(true);
+                }
+              }}
+              onUndo={() => void undo()}
+            />
           </aside>
-
           <button
             type="button"
-            className="sidebar-resize-handle"
+            className="sidebar-resize-handle group relative! z-20! h-full! w-[5px]! min-w-[5px]! cursor-col-resize! rounded-none! border-0! bg-transparent! p-0! after:absolute after:inset-y-0 after:left-[2px] after:w-px after:bg-[var(--border)] after:transition-[width,left,background] after:duration-120 hover:after:left-px hover:after:w-[3px] hover:after:bg-[var(--accent)] [body.resizing-sidebar_&]:after:left-px [body.resizing-sidebar_&]:after:w-[3px] [body.resizing-sidebar_&]:after:bg-[var(--accent)] max-[980px]:hidden!"
             aria-label="Resize sidebar"
             title="Drag to resize. Double-click to reset."
             onPointerDown={startSidebarResize}
             onDoubleClick={resetSidebarWidth}
           />
+          <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] bg-[var(--bg)] px-[10px] pt-2 pb-[10px]">
+            <LibraryHeader
+              hasRows={rows.length > 0}
+              ready={ready}
+              clearDisabled={!rows.length}
+              onClear={clearList}
+              onAddFolder={chooseFolder}
+            />
 
-          <section className="content">
-            <div className="library">
-              <div>
-                <h2>
-                  {rows.length ? "Selected folder" : "No folder selected"}{" "}
-                  <span>{ready} ready</span>
-                </h2>
-                <p>
-                  {rows.length
-                    ? "Review filenames before renaming"
-                    : "Select a folder to begin"}
-                </p>
-              </div>
-              <div>
-                <button disabled={!rows.length} onClick={clearList}>
-                  Clear list
-                </button>
-                <button className="primary" onClick={() => void chooseFolder()}>
-                  <FolderOpen />
-                  Add folder
-                </button>
-              </div>
-            </div>
-
-            <div
-              className={`table ${rows.length ? "has-rows" : "is-empty"}`}
-              style={
-                {
-                  "--table-columns": `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px ${columnWidths.renamed}px`,
-                } as CSSProperties
-              }
-            >
-              <div className="thead">
-                <span className="column-heading select-all-heading">
-                  <Checkbox.Root
-                    className="radix-checkbox select-all-checkbox"
-                    checked={
-                      allRowsIncluded
-                        ? true
-                        : someRowsIncluded
-                          ? "indeterminate"
-                          : false
-                    }
-                    disabled={!rows.length}
-                    aria-label={
-                      allRowsIncluded
-                        ? "Deselect all files"
-                        : "Select all files"
-                    }
-                    onCheckedChange={(checked) => {
-                      const includeAll = checked === true;
-
-                      setRows((current) =>
-                        current.map((row) => ({
+            <FilenameTable
+              rows={rows}
+              columnWidths={columnWidths}
+              allRowsIncluded={allRowsIncluded}
+              someRowsIncluded={someRowsIncluded}
+              onToggleAll={(includeAll) => {
+                setRows((current) =>
+                  current.map((row) => ({
+                    ...row,
+                    included: includeAll,
+                  })),
+                );
+              }}
+              onToggleRow={(index, checked) => {
+                setRows((current) =>
+                  current.map((row, rowIndex) =>
+                    rowIndex === index
+                      ? {
                           ...row,
-                          included: includeAll,
-                        })),
-                      );
-                    }}
-                  >
-                    <Checkbox.Indicator>
-                      {someRowsIncluded && !allRowsIncluded ? (
-                        <Minus />
-                      ) : (
-                        <Check />
-                      )}
-                    </Checkbox.Indicator>
-                  </Checkbox.Root>
-                </span>
-                <span className="column-heading">
-                  #
-                  <i
-                    className="column-resizer"
-                    onPointerDown={(event) =>
-                      startColumnResize("number", event)
-                    }
-                  />
-                </span>
-                <span className="column-heading">
-                  Original
-                  <i
-                    className="column-resizer"
-                    onPointerDown={(event) =>
-                      startColumnResize("original", event)
-                    }
-                  />
-                </span>
-                <span className="column-heading">
-                  Episode title
-                  <i
-                    className="column-resizer"
-                    onPointerDown={(event) =>
-                      startColumnResize("episode", event)
-                    }
-                  />
-                </span>
-                <span className="column-heading">Renamed</span>
-              </div>
-              <div className="tbody">
-                {!rows.length ? (
-                  <div className="empty">
-                    <FolderOpen />
-                    <p>Add a folder to preview filenames</p>
-                  </div>
-                ) : (
-                  rows.map((row, index) => (
-                    <div className="tr" key={row.fullPath}>
-                      <RadixCheck
-                        checked={row.included}
-                        label={`Include ${row.original}`}
-                        onCheckedChange={(checked) =>
-                          setRows(
-                            rows.map((item, itemIndex) =>
-                              itemIndex === index
-                                ? { ...item, included: checked }
-                                : item,
-                            ),
-                          )
+                          included: checked,
                         }
-                      />
-                      <span>{index + 1}</span>
-                      <span title={row.original}>{row.original}</span>
-                      <span className="episode-title-cell">
-                        <input
-                          aria-label={`Episode title ${index + 1}`}
-                          defaultValue={
-                            row.episodeTitle || `Episode ${row.episode}`
-                          }
-                          key={`${row.fullPath}-${row.episodeTitle}`}
-                          onBlur={(event) =>
-                            void updateEpisodeTitle(
-                              index,
-                              event.currentTarget.value,
-                            )
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter")
-                              event.currentTarget.blur();
-                          }}
-                        />
-                      </span>
-                      <span title={row.newName}>{row.newName}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+                      : row,
+                  ),
+                );
+              }}
+              onEpisodeTitleChange={(index, episodeTitle) =>
+                void updateEpisodeTitle(index, episodeTitle)
+              }
+              onColumnResize={startColumnResize}
+            />
           </section>
         </main>
 
-        <footer>
-          <span
-            className={`app-status app-status-${footerStatusTone(status)}`}
-            aria-live="polite"
-          >
-            <i aria-hidden="true" />
-            {status}
-          </span>
-
-          <span>Filenames only · Session undo</span>
-        </footer>
-
-        <Dialog.Root
+        <AppFooter status={status} />
+        <MetadataSearchDialog
           open={metadataDialogOpen}
+          query={metadataQuery}
+          searching={metadataSearching}
+          hits={hits}
+          pendingHit={pendingHit}
           onOpenChange={setMetadataDialogOpen}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="overlay metadata-overlay" />
-            <Dialog.Content className="metadata-dialog">
-              <header className="metadata-dialog-header">
-                <div>
-                  <Dialog.Title>Select the correct show</Dialog.Title>
-                  <Dialog.Description>
-                    Review the poster and details before using metadata.
-                  </Dialog.Description>
-                </div>
-                <Dialog.Close asChild>
-                  <button className="icon close">
-                    <X />
-                  </button>
-                </Dialog.Close>
-              </header>
-              <div className="metadata-search-row">
-                <input
-                  value={metadataQuery}
-                  onChange={(e) => setMetadataQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void search(metadataQuery);
-                  }}
-                />
-                <button
-                  className="primary"
-                  disabled={metadataSearching}
-                  onClick={() => void search(metadataQuery)}
-                >
-                  <Search />
-                  {metadataSearching ? "Searching..." : "Search again"}
-                </button>
-              </div>
-              <div className="metadata-results">
-                {metadataSearching ? (
-                  <div className="metadata-empty">Searching metadata...</div>
-                ) : hits.length ? (
-                  hits.map((hit) => (
-                    <button
-                      type="button"
-                      key={hit.id}
-                      className={`metadata-result ${pendingHit?.id === hit.id ? "selected" : ""}`}
-                      onClick={() => setPendingHit(hit)}
-                    >
-                      <div className="metadata-poster">
-                        {hit.poster ? (
-                          <img src={hit.poster} alt="" />
-                        ) : (
-                          <span>No poster</span>
-                        )}
-                      </div>
-                      <div className="metadata-result-copy">
-                        <strong>{hit.title}</strong>
-                        <div className="metadata-chips">
-                          <span>{hit.contentType || "TV series"}</span>
-
-                          {hit.mediaType &&
-                            hit.mediaType !== hit.contentType && (
-                              <span>{hit.mediaType}</span>
-                            )}
-
-                          {hit.language && <span>{hit.language}</span>}
-                        </div>
-
-                        <div className="metadata-facts">
-                          {releaseSummary(hit) && (
-                            <span>{releaseSummary(hit)}</span>
-                          )}
-
-                          {productionSummary(hit) && (
-                            <span>{productionSummary(hit)}</span>
-                          )}
-                        </div>
-
-                        <p>
-                          {hit.summary ||
-                            "No description is available for this result."}
-                        </p>
-
-                        <small>
-                          {[
-                            ...(hit.genres || []),
-                            `Source: ${hit.provider}`,
-                          ].join(" · ")}
-                        </small>
-                      </div>
-                      <span className="metadata-check">
-                        {pendingHit?.id === hit.id ? <Check /> : null}
-                      </span>
-                    </button>
-                  ))
-                ) : (
-                  <div className="metadata-empty">
-                    No matching shows found. Change the title and search again.
-                  </div>
-                )}
-              </div>
-              <footer className="metadata-actions">
-                <Dialog.Close asChild>
-                  <button>Cancel</button>
-                </Dialog.Close>
-                <button
-                  className="primary"
-                  disabled={!pendingHit}
-                  onClick={() => void useMetadataHit()}
-                >
-                  Use this show
-                </button>
-              </footer>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
-
-        <Dialog.Root
+          onQueryChange={setMetadataQuery}
+          onSearch={(query) => void search(query)}
+          onPendingHitChange={setPendingHit}
+          onUseSelected={() => void useMetadataHit()}
+        />
+        <RenameConfirmDialog
           open={renameConfirmOpen}
+          ready={ready}
+          title={title}
+          season={season}
           onOpenChange={setRenameConfirmOpen}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="overlay rename-confirm-overlay" />
-            <Dialog.Content
-              className="rename-confirm-dialog"
-              aria-describedby="rename-confirm-description"
-            >
-              <Dialog.Title>Confirm rename</Dialog.Title>
-              <Dialog.Description id="rename-confirm-description">
-                AniLoom will rename {ready} selected file
-                {ready === 1 ? "" : "s"}. Only the outer filenames will change.
-              </Dialog.Description>
-              <div className="rename-confirm-summary">
-                <strong>{title || "Selected show"}</strong>
-                <span>
-                  Season {String(season).padStart(2, "0")} · {ready} file
-                  {ready === 1 ? "" : "s"}
-                </span>
-              </div>
-              <div className="rename-confirm-actions">
-                <Dialog.Close asChild>
-                  <button>Cancel</button>
-                </Dialog.Close>
-                <button className="primary" onClick={() => void rename()}>
-                  Rename files
-                </button>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+          onConfirm={() => void rename()}
+        />
 
-        <Dialog.Root
+        <SettingsDialog
           open={settingsOpen}
+          tab={settingsTab}
+          draft={draft}
+          addedFonts={addedFonts}
+          customNaming={customNaming}
+          format={format}
+          templatePreview={templatePreview}
+          valid={valid}
+          credentialItems={credentialItems}
+          accentChoices={accentChoices}
+          bundledFontChoices={bundledFontChoices}
+          formats={formats}
+          sources={displaySourceStatuses}
+          checkingSources={checkingSources}
+          dirty={settingsDirty}
+          busy={busy}
           onOpenChange={(open) => {
             if (!open) cancelSettings();
           }}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="overlay" />
-            <Dialog.Content
-              className="settings-dialog"
-              aria-labelledby="settings-heading"
-            >
-              <header className="settings-header">
-                <div>
-                  <Dialog.Title id="settings-heading">Settings</Dialog.Title>
-                  <p>{settingsSubtitle[settingsTab]}</p>
-                </div>
-                <button
-                  className="settings-close"
-                  aria-label="Close settings"
-                  onClick={cancelSettings}
-                >
-                  <X />
-                </button>
-              </header>
+          onTabChange={setSettingsTab}
+          onDraftChange={setDraft}
+          onOpenAddFont={() => setFontModalOpen(true)}
+          onTestSound={() => {
+            playTone(720, 0.07, true);
+            window.setTimeout(() => playTone(940, 0.08, true), 70);
+          }}
+          onFormatChange={(nextFormat) => {
+            setFormat(nextFormat);
+            if (nextFormat !== "custom") void rebuild();
+          }}
+          onCustomNamingChange={(value) => {
+            setCustomNaming(value);
+            setFormat("custom");
+          }}
+          onValidate={(key) => void validate(key)}
+          onCheckAllSources={() => void checkAllSources()}
+          onCancel={cancelSettings}
+          onSave={() => void saveSettings()}
+        />
 
-              <Tabs.Root
-                className="settings-tabs-root"
-                value={settingsTab}
-                onValueChange={(value) => setSettingsTab(value as SettingsTab)}
-              >
-                <Tabs.List
-                  className="settings-tabs"
-                  aria-label="Settings sections"
-                >
-                  {(
-                    [
-                      "general",
-                      "naming",
-                      "providers",
-                      "status",
-                    ] as SettingsTab[]
-                  ).map((tab) => (
-                    <Tabs.Trigger
-                      key={tab}
-                      value={tab}
-                      className="settings-tab"
-                    >
-                      {tab === "general" && <SlidersHorizontal />}
-                      {tab === "naming" && <Tags />}
-                      {tab === "providers" && <Database />}
-                      {tab === "status" && <Activity />}
-                      {tab[0].toUpperCase() + tab.slice(1)}
-                    </Tabs.Trigger>
-                  ))}
-                </Tabs.List>
-                <ScrollArea.Root className="settings-scroll-area">
-                  <ScrollArea.Viewport className="settings-content">
-                    {settingsTab === "general" && (
-                      <div className="settings-section">
-                        <div className="settings-heading">
-                          <h3>Appearance</h3>
-                          <p>
-                            Choose the mode, accent, installed font and sound
-                            feedback.
-                          </p>
-                        </div>
-
-                        <div className="settings-general-layout">
-                          <div className="settings-general-column">
-                            <label className="settings-field compact-field">
-                              <span>Mode</span>
-                              <PolishedSelect
-                                value={draft.theme}
-                                options={[
-                                  { value: "system", label: "Auto" },
-                                  { value: "dark", label: "Dark" },
-                                  { value: "black", label: "Pure black" },
-                                  { value: "light", label: "Light" },
-                                ]}
-                                onChange={(nextValue) =>
-                                  setDraft({ ...draft, theme: nextValue })
-                                }
-                              />
-                            </label>
-
-                            <label className="settings-field compact-field accent-field">
-                              <span>Accent</span>
-                              <PolishedSelect
-                                value={draft.accent}
-                                options={accentChoices.map((choice) => ({
-                                  value: choice.value,
-                                  label: choice.label,
-                                  color: choice.color,
-                                }))}
-                                onChange={(accent) =>
-                                  setDraft({ ...draft, accent })
-                                }
-                              />
-                            </label>
-
-                            <div className="settings-field font-setting-block">
-                              <span>Font</span>
-                              <div className="font-control-row">
-                                <PolishedSelect
-                                  className="font-radix-select"
-                                  value={draft.font}
-                                  options={[
-                                    ...bundledFontChoices,
-                                    ...addedFonts,
-                                  ].map((fontName) => ({
-                                    value: fontName,
-                                    label: fontName,
-                                    fontFamily: fontName,
-                                  }))}
-                                  onChange={(font) =>
-                                    setDraft({ ...draft, font })
-                                  }
-                                />
-                                <button
-                                  type="button"
-                                  className="add-font-button"
-                                  onClick={() => setFontModalOpen(true)}
-                                >
-                                  <Plus /> Add Font
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="switch-label sound-switch">
-                              <Switch.Root
-                                className="radix-switch"
-                                checked={draft.soundEffects}
-                                onCheckedChange={(soundEffects) =>
-                                  setDraft({ ...draft, soundEffects })
-                                }
-                              >
-                                <Switch.Thumb className="radix-switch-thumb" />
-                              </Switch.Root>
-                              <span>Sound Effects</span>
-                              <button
-                                type="button"
-                                disabled={!draft.soundEffects}
-                                onClick={() => {
-                                  playTone(720, 0.07, true);
-                                  window.setTimeout(
-                                    () => playTone(940, 0.08, true),
-                                    70,
-                                  );
-                                }}
-                              >
-                                Test
-                              </button>
-                            </div>
-                          </div>
-
-                          <div
-                            className="font-preview settings-preview-panel"
-                            style={{
-                              fontFamily:
-                                draft.font === "custom"
-                                  ? `"${draft.customFont}", "Inter", "Segoe UI", sans-serif`
-                                  : `"${draft.font}", "Inter", "Segoe UI", sans-serif`,
-                            }}
-                          >
-                            <strong>AniLoom typography preview</strong>
-                            <span>Jujutsu Kaisen S01 E01 - Ryomen Sukuna</span>
-                            <small>
-                              Fonts are loaded from Windows. A font that is not
-                              installed will use the fallback font.
-                            </small>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "naming" && (
-                      <div className="settings-section">
-                        <div className="settings-heading">
-                          <h3>Naming</h3>
-                          <p>
-                            Choose a preset or build a custom filename template.
-                          </p>
-                        </div>
-                        <div className="naming-panel">
-                          <label className="settings-field">
-                            <span>Filename format</span>
-                            <PolishedSelect
-                              value={
-                                formats.some((item) => item.value === format)
-                                  ? format
-                                  : "custom"
-                              }
-                              options={[
-                                ...formats.map((item) => ({
-                                  value: item.value,
-                                  label: item.label,
-                                })),
-                                { value: "custom", label: "Custom" },
-                              ]}
-                              onChange={(nextValue) => {
-                                setFormat(nextValue);
-                                if (nextValue !== "custom") void rebuild();
-                              }}
-                            />
-                          </label>
-                          <label className="settings-field">
-                            <span>Custom template</span>
-                            <input
-                              value={customNaming}
-                              onChange={(event) => {
-                                setCustomNaming(event.target.value);
-                                setFormat("custom");
-                              }}
-                            />
-                          </label>
-                          <div className="naming-preview">
-                            <small>PREVIEW</small>
-                            <strong>{templatePreview}.mkv</strong>
-                          </div>
-                          <div className="token-list">
-                            {[
-                              "{title}",
-                              "{season}",
-                              "{episode}",
-                              "{episodeTitle}",
-                            ].map((token) => (
-                              <button
-                                type="button"
-                                key={token}
-                                onClick={() => {
-                                  setCustomNaming((current) => current + token);
-                                  setFormat("custom");
-                                }}
-                              >
-                                {token}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "providers" && (
-                      <div className="settings-section">
-                        <div className="settings-heading">
-                          <h3>Provider credentials</h3>
-                          <p>
-                            Public providers do not need credentials. Saved
-                            values remain on this computer.
-                          </p>
-                        </div>
-
-                        <div className="credential-list">
-                          {credentialItems.map((item) => (
-                            <div className="credential-card" key={item.key}>
-                              <label className="settings-field">
-                                <span>{item.name}</span>
-                                <input
-                                  type="text"
-                                  autoComplete="off"
-                                  value={draft[item.key]}
-                                  placeholder={item.placeholder}
-                                  onChange={(event) => {
-                                    setDraft({
-                                      ...draft,
-                                      [item.key]: event.target.value,
-                                    });
-                                    setValid((current) => ({
-                                      ...current,
-                                      [item.key]: "",
-                                    }));
-                                  }}
-                                />
-                              </label>
-                              <button
-                                disabled={valid[item.key] === "Checking…"}
-                                onClick={() => void validate(item.key)}
-                              >
-                                {valid[item.key] === "Checking…"
-                                  ? "Checking..."
-                                  : "Validate"}
-                              </button>
-                              <small
-                                className={credentialResultClass(
-                                  valid[item.key],
-                                )}
-                                aria-live="polite"
-                              >
-                                {valid[item.key] || " "}
-                              </small>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "status" && (
-                      <div className="settings-section source-status-section">
-                        <SourceStatusTab
-                          sources={displaySourceStatuses}
-                          checking={checkingSources}
-                          onCheckAll={() => void checkAllSources()}
-                        />
-                      </div>
-                    )}
-                  </ScrollArea.Viewport>
-                  <ScrollArea.Scrollbar
-                    className="radix-scrollbar"
-                    orientation="vertical"
-                  >
-                    <ScrollArea.Thumb className="radix-scroll-thumb" />
-                  </ScrollArea.Scrollbar>
-                </ScrollArea.Root>
-              </Tabs.Root>
-
-              <footer className="settings-footer">
-                {settingsTab === "status" && !settingsDirty ? (
-                  <button className="primary" onClick={cancelSettings}>
-                    Close
-                  </button>
-                ) : (
-                  <>
-                    <button onClick={cancelSettings}>Cancel</button>
-
-                    <button
-                      className="primary"
-                      disabled={busy}
-                      onClick={() => void saveSettings()}
-                    >
-                      <Save />
-                      {busy ? "Saving..." : "Save Changes"}
-                    </button>
-                  </>
-                )}
-              </footer>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
-
-        <Dialog.Root
+        <AddFontDialog
           open={fontModalOpen}
+          value={fontUrl}
+          valid={validFontInput}
+          showError={showFontInputError}
           onOpenChange={(open) => {
             setFontModalOpen(open);
-
             if (!open) {
               setFontUrl("");
             }
           }}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="font-modal-overlay" />
-
-            <Dialog.Content
-              className="font-modal"
-              aria-describedby="add-font-description"
-            >
-              <header className="font-modal-header">
-                <Dialog.Title>Add Font</Dialog.Title>
-
-                <a
-                  href="https://fonts.google.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open Google Fonts
-                  <ExternalLink />
-                </a>
-              </header>
-
-              <Dialog.Description
-                id="add-font-description"
-                className="font-modal-description"
-              >
-                Add a Google Font using its specimen URL or family name.
-              </Dialog.Description>
-
-              <label className="settings-field font-modal-field">
-                <span>Google Font URL or family name</span>
-
-                <input
-                  autoFocus
-                  value={fontUrl}
-                  aria-invalid={showFontInputError ? true : undefined}
-                  onChange={(event) => setFontUrl(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && validFontInput) {
-                      addGoogleFont();
-                    }
-                  }}
-                  placeholder="Google Fonts URL or installed family name"
-                />
-
-                {showFontInputError && (
-                  <small className="font-modal-error" aria-live="polite">
-                    Enter a valid Google Fonts URL or installed family name.
-                  </small>
-                )}
-              </label>
-
-              <div
-                className="font-modal-preview"
-                style={
-                  fontUrl.trim()
-                    ? {
-                        fontFamily: `"${fontUrl.trim()}", "Google Sans", "Inter", sans-serif`,
-                      }
-                    : undefined
-                }
-              >
-                <small>Preview</small>
-                <strong>Aa The quick brown fox</strong>
-                <span>Jujutsu Kaisen - Hidden Inventory</span>
-              </div>
-
-              <footer className="font-modal-actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFontModalOpen(false);
-                    setFontUrl("");
-                  }}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={!validFontInput}
-                  onClick={addGoogleFont}
-                >
-                  Add
-                </button>
-              </footer>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+          onValueChange={setFontUrl}
+          onCancel={() => {
+            setFontModalOpen(false);
+            setFontUrl("");
+          }}
+          onAdd={addGoogleFont}
+        />
       </Tooltip.Provider>
     </div>
   );

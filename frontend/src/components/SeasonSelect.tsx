@@ -121,7 +121,7 @@ export function SeasonSelect({
   return (
     <div
       ref={wrapperRef}
-      className={`season-select-control ${hasRealMetadata ? "has-metadata" : "is-basic"}`}
+      className="relative block min-w-0"
       onMouseEnter={scheduleOpen}
       onMouseLeave={scheduleClose}
       onFocusCapture={scheduleOpen}
@@ -141,18 +141,27 @@ export function SeasonSelect({
           setPreviewPinned(false);
         }}
       >
-        <Select.Trigger className="season-select-trigger" aria-label="Season">
+        <Select.Trigger
+          className={`relative grid w-full! min-w-0! box-border! items-center rounded-[8px]! border! border-[var(--border)]! bg-[var(--surface)]! text-left! text-[var(--text)]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! disabled:cursor-default! disabled:opacity-[0.58]! ${
+            hasRealMetadata
+              ? "h-[62px]! min-h-[62px]! grid-cols-[27px_minmax(0,1fr)_14px]! gap-[6px]! py-[5px]! pr-[46px]! pl-[5px]!"
+              : "h-[48px]! min-h-[48px]! grid-cols-[minmax(0,1fr)_auto]! px-[10px]! py-[7px]!"
+          }`}
+          aria-label="Season"
+        >
           {hasRealMetadata && selected ? (
             <>
               <MetadataArtwork
                 src={selected.poster}
                 fallbackSrc={show?.poster}
                 alt=""
-                className="season-select-thumbnail"
+                className="h-[43px]! w-[27px]!"
               />
-              <span className="season-select-copy">
-                <strong>S{String(selected.season).padStart(2, "0")}</strong>
-                <small>
+              <span className="grid w-full min-w-0 gap-0.5!">
+                <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]! leading-[14px]!">
+                  S{String(selected.season).padStart(2, "0")}
+                </strong>
+                <small className="max-w-none! overflow-visible! whitespace-nowrap text-[9px]! leading-[12px]! text-[var(--muted)]! [text-overflow:clip]!">
                   {[selected.year, `${selected.episodes} eps`]
                     .filter(Boolean)
                     .join(" · ")}
@@ -160,26 +169,28 @@ export function SeasonSelect({
               </span>
             </>
           ) : (
-            <span className="season-select-basic-label">
+            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[11px]! font-[650]!">
               Season {value} (S{String(value).padStart(2, "0")})
             </span>
           )}
           <Select.Icon asChild>
-            <ChevronDown />
+            <ChevronDown className="absolute! right-2! h-[15px]! w-[15px]! text-[var(--muted)]!" />
           </Select.Icon>
         </Select.Trigger>
 
         <Select.Portal>
           <Select.Content
-            className={`polished-select-content season-select-menu ${
-              hasRealMetadata ? "has-metadata" : "is-basic"
+            className={`polished-select-content ${
+              hasRealMetadata
+                ? "w-[280px]! min-w-[280px]! max-w-[280px]! max-[760px]:w-[min(280px,calc(100vw-24px))]!"
+                : "w-[var(--radix-select-trigger-width)]! min-w-[var(--radix-select-trigger-width)]! max-w-[var(--radix-select-trigger-width)]!"
             }`}
             position="popper"
             sideOffset={6}
             collisionPadding={12}
             avoidCollisions
           >
-            <Select.Viewport className="polished-select-viewport season-select-viewport">
+            <Select.Viewport className="polished-select-viewport max-h-[min(252px,calc(100vh-36px))]! overflow-x-hidden! overflow-y-auto!">
               {seasons.map((item) => {
                 const richItem = Boolean(
                   show &&
@@ -194,19 +205,24 @@ export function SeasonSelect({
                   <Select.Item
                     key={item.season}
                     value={String(item.season)}
-                    className={`polished-select-item season-select-option ${richItem ? "has-metadata" : "is-basic"}`}
+                    className={`polished-select-item w-full! box-border! ${
+                      richItem
+                        ? "min-h-[56px]! grid-cols-[30px_minmax(0,1fr)_18px]! gap-[9px]! px-2! py-[6px]!"
+                        : "min-h-[40px]! grid-cols-[minmax(0,1fr)_18px]! px-[9px]! py-[7px]!"
+                    }`}
                   >
                     {richItem && (
                       <MetadataArtwork
                         src={item.poster}
                         fallbackSrc={show?.poster}
                         alt=""
-                        className="season-option-poster"
+                        className="h-[42px]! w-[28px]!"
                       />
                     )}
                     <Select.ItemText>
-                      <span className="polished-select-copy season-option-copy">
+                      <span className="polished-select-copy min-w-0!">
                         <strong
+                          className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[10.5px]!"
                           title={compactSeasonName(
                             item.name,
                             show?.title,
@@ -219,7 +235,7 @@ export function SeasonSelect({
                             item.season,
                           )}
                         </strong>
-                        <small>
+                        <small className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[9px]!">
                           {richItem
                             ? [
                                 `Season ${item.season}`,
@@ -246,7 +262,7 @@ export function SeasonSelect({
       {hasRealMetadata && selected && show && (
         <button
           type="button"
-          className="selector-info-button season-select-info"
+          className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
           aria-label={`Show details for season ${selected.season}`}
           aria-pressed={previewPinned}
           title="Show season details"
@@ -269,7 +285,7 @@ export function SeasonSelect({
         show &&
         createPortal(
           <div
-            className="season-preview-portal"
+            className="pointer-events-auto fixed z-[45000] max-[900px]:hidden"
             style={previewStyle}
             onMouseEnter={clearTimers}
             onMouseLeave={scheduleClose}

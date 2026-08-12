@@ -1,0 +1,66 @@
+import { AppCheckbox } from "./AppCheckbox";
+import type { FilenameRow } from "../types/filename";
+
+type FilenameTableRowProps = {
+  row: FilenameRow;
+  index: number;
+  onIncludedChange: (index: number, checked: boolean) => void;
+  onEpisodeTitleChange: (index: number, episodeTitle: string) => void;
+};
+
+const rowClass =
+  "grid! h-[35px]! w-full! min-w-[var(--table-min-width)]! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[var(--surface)]! text-[12.5px]! text-[var(--text)]! even:bg-[color-mix(in_srgb,var(--surface-2)_25%,var(--surface))]! hover:bg-[var(--surface-hover)]!";
+
+const cellClass =
+  "block! min-w-0! overflow-hidden! px-[8px]! whitespace-nowrap! text-ellipsis!";
+
+const episodeInputClass =
+  "box-border! h-[29px]! min-h-[29px]! w-full! min-w-0! overflow-hidden! rounded-[5px]! border! border-transparent! bg-transparent! px-[8px]! py-[4px]! text-[12.5px]! leading-[1.2]! text-[var(--text)]! text-ellipsis! whitespace-nowrap! hover:border-[var(--border)]! hover:bg-[var(--surface-2)]! focus:border-[var(--accent)]! focus:bg-[var(--surface)]! focus:outline-none! focus:shadow-none!";
+
+export function FilenameTableRow({
+  row,
+  index,
+  onIncludedChange,
+  onEpisodeTitleChange,
+}: FilenameTableRowProps) {
+  return (
+    <div className={rowClass}>
+      <AppCheckbox
+        checked={row.included}
+        className="ml-[11px]!"
+        label={`Include ${row.original}`}
+        onCheckedChange={(checked) => onIncludedChange(index, checked)}
+      />
+
+      <span className={cellClass}>{index + 1}</span>
+
+      <span className={cellClass} title={row.original}>
+        {row.original}
+      </span>
+
+      <span className="min-w-0! px-[7px]! py-[3px]!">
+        <input
+          className={episodeInputClass}
+          aria-label={`Episode title ${index + 1}`}
+          defaultValue={row.episodeTitle || `Episode ${row.episode}`}
+          key={`${row.fullPath}-${row.episodeTitle}`}
+          onBlur={(event) =>
+            onEpisodeTitleChange(index, event.currentTarget.value)
+          }
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      </span>
+
+      <span
+        className={`${cellClass} w-full! max-w-none! justify-self-stretch! pr-[12px]! pl-[10px]!`}
+        title={row.newName}
+      >
+        {row.newName}
+      </span>
+    </div>
+  );
+}

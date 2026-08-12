@@ -1,0 +1,20 @@
+export type CredentialKey = "tmdb" | "tvdb" | "omdb" | "anidb";
+export type SettingsTab = "general" | "naming" | "providers" | "status";
+export type AppConfig = {
+  theme: string;
+  accent: string;
+  font: string;
+  customFont: string;
+  soundEffects: boolean;
+  tmdb: string;
+  tvdb: string;
+  omdb: string;
+  anidb: string;
+};
+export type AccentChoice = { value: string; label: string; color: string };
+export type FormatChoice = { value: string; label: string };
+export type CredentialItem = {
+  key: CredentialKey;
+  name: string;
+  placeholder: string;
+};
