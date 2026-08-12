@@ -188,9 +188,7 @@ footer span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ok {
-  color: var(--success);
-}
+
 @keyframes fade {
   from {
     opacity: 0;
@@ -869,10 +867,7 @@ select {
 }
 
 /* Unified portal dropdown used everywhere */
-.polished-select {
-  width: 100%;
-  min-width: 0;
-}
+
 .polished-select-trigger {
   width: 100% !important;
   height: 34px !important;
@@ -893,9 +888,7 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.polished-select-trigger .placeholder {
-  color: var(--muted);
-}
+
 .polished-select-trigger svg {
   width: 14px !important;
   height: 14px !important;
