@@ -5,15 +5,14 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { ExternalLink } from "lucide-react";
 import { api } from "./api";
 import { AppFooter } from "./components/AppFooter";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { AddFontDialog } from "./components/settings/AddFontDialog";
 import { FilenameTable } from "./components/FilenameTable";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
@@ -1582,104 +1581,24 @@ export default function App() {
           onSave={() => void saveSettings()}
         />
 
-        <Dialog.Root
+        <AddFontDialog
           open={fontModalOpen}
+          value={fontUrl}
+          valid={validFontInput}
+          showError={showFontInputError}
           onOpenChange={(open) => {
             setFontModalOpen(open);
-
             if (!open) {
               setFontUrl("");
             }
           }}
-        >
-          <Dialog.Portal>
-            <Dialog.Overlay className="font-modal-overlay" />
-
-            <Dialog.Content
-              className="font-modal"
-              aria-describedby="add-font-description"
-            >
-              <header className="font-modal-header">
-                <Dialog.Title>Add Font</Dialog.Title>
-
-                <a
-                  href="https://fonts.google.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open Google Fonts
-                  <ExternalLink />
-                </a>
-              </header>
-
-              <Dialog.Description
-                id="add-font-description"
-                className="font-modal-description"
-              >
-                Add a Google Font using its specimen URL or family name.
-              </Dialog.Description>
-
-              <label className="settings-field font-modal-field">
-                <span>Google Font URL or family name</span>
-
-                <input
-                  autoFocus
-                  value={fontUrl}
-                  aria-invalid={showFontInputError ? true : undefined}
-                  onChange={(event) => setFontUrl(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && validFontInput) {
-                      addGoogleFont();
-                    }
-                  }}
-                  placeholder="Google Fonts URL or installed family name"
-                />
-
-                {showFontInputError && (
-                  <small className="font-modal-error" aria-live="polite">
-                    Enter a valid Google Fonts URL or installed family name.
-                  </small>
-                )}
-              </label>
-
-              <div
-                className="font-modal-preview"
-                style={
-                  fontUrl.trim()
-                    ? {
-                        fontFamily: `"${fontUrl.trim()}", "Google Sans", "Inter", sans-serif`,
-                      }
-                    : undefined
-                }
-              >
-                <small>Preview</small>
-                <strong>Aa The quick brown fox</strong>
-                <span>Jujutsu Kaisen - Hidden Inventory</span>
-              </div>
-
-              <footer className="font-modal-actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFontModalOpen(false);
-                    setFontUrl("");
-                  }}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={!validFontInput}
-                  onClick={addGoogleFont}
-                >
-                  Add
-                </button>
-              </footer>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+          onValueChange={setFontUrl}
+          onCancel={() => {
+            setFontModalOpen(false);
+            setFontUrl("");
+          }}
+          onAdd={addGoogleFont}
+        />
       </Tooltip.Provider>
     </div>
   );
