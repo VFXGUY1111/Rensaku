@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { api } from "./api";
 import { AppFooter } from "./components/AppFooter";
@@ -324,20 +318,6 @@ const credentialItems: Array<{
   },
 ];
 
-function ProviderLogo({ provider }: { provider: Provider }) {
-  const [failed, setFailed] = useState(false);
-
-  return (
-    <span className="provider-logo">
-      {failed ? (
-        <span>{provider.name.slice(0, 2).toUpperCase()}</span>
-      ) : (
-        <img src={provider.logo} alt="" onError={() => setFailed(true)} />
-      )}
-    </span>
-  );
-}
-
 function IconTip({
   label,
   children,
@@ -459,7 +439,6 @@ export default function App() {
   const [rows, setRows] = useState<FilenameRow[]>([]);
   const [title, setTitle] = useState("");
   const [provider, setProvider] = useState<Provider>(providers[0]);
-  const [providerOpen, setProviderOpen] = useState(false);
 
   const [settings, setSettings] = useState<Config>(defaults);
   const [draft, setDraft] = useState<Config>(defaults);
@@ -545,8 +524,6 @@ export default function App() {
     renamed: 520,
   });
 
-  const providerRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     const load = async () => {
       try {
@@ -616,20 +593,6 @@ export default function App() {
 
     document.documentElement.style.setProperty("--app-font", fontStack);
   }, [settings, draft, settingsOpen]);
-
-  useEffect(() => {
-    const closeProvider = (event: MouseEvent) => {
-      if (
-        providerRef.current &&
-        !providerRef.current.contains(event.target as Node)
-      ) {
-        setProviderOpen(false);
-      }
-    };
-
-    window.addEventListener("mousedown", closeProvider);
-    return () => window.removeEventListener("mousedown", closeProvider);
-  }, []);
 
   const ready = useMemo(
     () => rows.filter((row) => row.included).length,
