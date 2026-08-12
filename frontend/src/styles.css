@@ -88,54 +88,6 @@ body.closing {
   --accent2: #f9a8d4;
 }
 
-input,
-select,
-button {
-  font: inherit;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 6px;
-  min-height: 34px;
-  padding: 6px 10px;
-  transition:
-    background 0.14s,
-    color 0.14s,
-    border-color 0.14s,
-    transform 0.09s,
-    box-shadow 0.14s;
-}
-input:focus,
-select:focus,
-button:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
-}
-button {
-  font-weight: 600;
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-button:hover {
-  background: var(--surface2);
-  border-color: var(--muted);
-}
-button:active {
-  transform: scale(0.985);
-}
-button svg {
-  width: 17px;
-  height: 17px;
-}
-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 hr {
   border: 0;
   border-top: 1px solid var(--border);
@@ -179,42 +131,12 @@ body {
   letter-spacing: -0.05px;
 }
 
-input,
-select,
-button {
-  box-shadow: none;
-}
-button {
-  letter-spacing: 0;
-}
-
 /* v1.5.1 neutral compact corrections */
 html,
 body,
 #root {
   background: #1d1d1d;
   color: var(--text);
-}
-
-input,
-select,
-button {
-  min-height: 31px;
-  height: 31px;
-  padding: 4px 9px;
-  border-radius: 5px;
-  font-size: 12.5px;
-  line-height: 1.2;
-}
-button {
-  width: auto;
-  font-weight: 550;
-  gap: 6px;
-}
-button svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.8;
 }
 ::-webkit-scrollbar {
   width: 9px;
@@ -438,95 +360,10 @@ body,
   color: var(--text) !important;
 }
 
-/* ---------------------------------------------------------
-   Typography
-   Uses fonts already installed on your laptop
-   --------------------------------------------------------- */
-
-html,
-body,
-input,
-select,
-button,
-textarea {
-  font-family:
-    "Inter 18pt", "Inter", "Segoe UI Variable", "Segoe UI", sans-serif;
-}
-
 body {
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
-}
-
-/* ---------------------------------------------------------
-   Form controls
-   --------------------------------------------------------- */
-
-input,
-select,
-textarea {
-  background: var(--surface) !important;
-  color: var(--text) !important;
-  border-color: var(--border) !important;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: var(--muted) !important;
-  opacity: 1;
-}
-
-input:hover,
-select:hover,
-textarea:hover {
-  border-color: var(--border-strong) !important;
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 1px var(--accent) !important;
-}
-
-select option {
-  background: var(--surface) !important;
-  color: var(--text) !important;
-}
-
-input:disabled,
-select:disabled,
-textarea:disabled {
-  background: var(--disabled-bg) !important;
-  color: var(--disabled-text) !important;
-  border-color: var(--disabled-border) !important;
-}
-
-/* ---------------------------------------------------------
-   Buttons
-   --------------------------------------------------------- */
-
-button {
-  background: var(--surface) !important;
-  color: var(--text) !important;
-  border-color: var(--border) !important;
-}
-
-button:hover:not(:disabled) {
-  background: var(--surface-hover) !important;
-  border-color: var(--border-strong) !important;
-}
-
-button:active:not(:disabled) {
-  background: var(--surface-selected) !important;
-}
-
-button:disabled {
-  background: var(--disabled-bg) !important;
-  color: var(--disabled-text) !important;
-  border-color: var(--disabled-border) !important;
-  opacity: 1;
 }
 
 /* ---------------------------------------------------------
@@ -587,13 +424,102 @@ textarea {
     var(--app-font), "Inter", "Segoe UI Variable", "Segoe UI", sans-serif !important;
 }
 
+/* Global native-control baseline */
 button,
 input,
-select {
+select,
+textarea {
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
   transition:
     background-color 120ms ease,
     border-color 120ms ease,
-    color 120ms ease;
+    color 120ms ease,
+    transform 90ms ease,
+    box-shadow 120ms ease;
+}
+
+button,
+input,
+select {
+  height: 31px;
+  min-height: 31px;
+  padding: 4px 9px;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+
+button {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 550;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+button svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted) !important;
+  opacity: 1;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--border-strong) !important;
+}
+
+button:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  border-color: var(--border-strong) !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent) !important;
+}
+
+button:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+button:active:not(:disabled) {
+  background: var(--surface-selected) !important;
+  transform: scale(0.985);
+}
+
+select option {
+  color: var(--text) !important;
+  background: var(--surface) !important;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled,
+button:disabled {
+  color: var(--disabled-text) !important;
+  background: var(--disabled-bg) !important;
+  border-color: var(--disabled-border) !important;
+  cursor: not-allowed;
+  opacity: 1;
 }
 
 /* Final SpotiFLAC-style controls, tabs, status, naming and Add Font modal */
