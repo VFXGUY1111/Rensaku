@@ -155,7 +155,7 @@ export function SelectedMetadataPreview({
               </span>
             </>
           ) : (
-            <span className="text-[11px] text-[var(--muted)]">
+            <span className="w-full! min-w-0! justify-self-stretch! overflow-hidden! text-left! text-ellipsis! whitespace-nowrap! text-[11px]! text-[var(--muted)]!">
               Select a search result
             </span>
           )}

@@ -145,7 +145,7 @@ export function SeasonSelect({
           className={`relative grid w-full! min-w-0! box-border! items-center rounded-[8px]! border! border-[var(--border)]! bg-[var(--surface)]! text-left! text-[var(--text)]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! disabled:cursor-default! disabled:opacity-[0.58]! ${
             hasRealMetadata
               ? "h-[62px]! min-h-[62px]! grid-cols-[27px_minmax(0,1fr)_14px]! gap-[6px]! py-[5px]! pr-[46px]! pl-[5px]!"
-              : "h-[48px]! min-h-[48px]! grid-cols-[minmax(0,1fr)_auto]! px-[10px]! py-[7px]!"
+              : "h-[62px]! min-h-[62px]! grid-cols-[minmax(0,1fr)_auto]! px-[10px]! py-[7px]!"
           }`}
           aria-label="Season"
         >
@@ -169,7 +169,7 @@ export function SeasonSelect({
               </span>
             </>
           ) : (
-            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[11px]! font-[650]!">
+            <span className="w-full! min-w-0! justify-self-stretch! overflow-hidden! pl-[2px]! text-left! text-ellipsis! whitespace-nowrap! text-[11px]! font-[650]!">
               Season {value} (S{String(value).padStart(2, "0")})
             </span>
           )}
