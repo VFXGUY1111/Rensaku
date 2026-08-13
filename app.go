@@ -24,10 +24,11 @@ import (
 )
 
 type App struct {
-	ctx    context.Context
-	folder string
-	undo   []RenamePair
-	client *http.Client
+	ctx      context.Context
+	folder   string
+	undo     []RenamePair
+	client   *http.Client
+	metadata *metadata.Service
 }
 type FileRow struct {
 	Original        string `json:"original"`
@@ -76,7 +77,10 @@ type SourceStatus struct {
 	LatencyMS   int64  `json:"latencyMs"`
 }
 
-func NewApp() *App                          { return &App{client: &http.Client{Timeout: 25 * time.Second}} }
+func NewApp() *App {
+	client := &http.Client{Timeout: 25 * time.Second}
+	return &App{client: client, metadata: metadata.NewService(client)}
+}
 func (a *App) Startup(ctx context.Context)  { a.ctx = ctx }
 func (a *App) DomReady(ctx context.Context) { runtime.WindowShow(ctx) }
 func (a *App) WindowMinimise()              { runtime.WindowMinimise(a.ctx) }
@@ -247,40 +251,19 @@ func (a *App) metadataContext() context.Context {
 }
 
 func (a *App) SearchMetadata(providerName, query, key string) ([]SearchHit, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
-		return nil, errors.New("enter a title")
-	}
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		// Preserve the existing search behavior until this provider is migrated.
-		return []SearchHit{}, nil
-	}
-	return provider.Search(a.metadataContext(), query, key)
+	return a.metadata.Search(a.metadataContext(), providerName, query, key)
 }
 
 func (a *App) LoadEpisodes(providerName, id string, season int) ([]EpisodeInfo, error) {
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		return nil, errors.New("episode loading for this provider is not migrated yet")
-	}
-	return provider.LoadEpisodes(a.metadataContext(), id, season, "")
+	return a.metadata.LoadEpisodes(a.metadataContext(), providerName, id, season, "")
 }
 
 func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		return nil, errors.New("season loading for this provider is not migrated yet")
-	}
-	return provider.LoadSeasonDetails(a.metadataContext(), id, "")
+	return a.metadata.LoadSeasonDetails(a.metadataContext(), providerName, id, "")
 }
 
 func (a *App) LoadSeasons(providerName, id string) ([]int, error) {
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		return nil, errors.New("season loading for this provider is not migrated yet")
-	}
-	return provider.LoadSeasons(a.metadataContext(), id, "")
+	return a.metadata.LoadSeasons(a.metadataContext(), providerName, id, "")
 }
 
 func sanitize(v string) string {

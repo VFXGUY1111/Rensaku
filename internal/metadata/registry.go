@@ -1,17 +1,39 @@
 package metadata
 
-import (
-	"fmt"
-	"net/http"
-	"strings"
-)
+import "strings"
+
+func normalizeProviderName(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
 
 // Resolve returns the implementation for a provider name used by the frontend.
-func Resolve(name string, client *http.Client) (Provider, error) {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+func Resolve(name string, client *Client) (Provider, error) {
+	switch normalizeProviderName(name) {
 	case "tvmaze":
 		return NewTVmaze(client), nil
 	default:
-		return nil, fmt.Errorf("metadata provider %q is not migrated yet", name)
+		return nil, &ProviderError{
+			Code:     ErrorUnsupported,
+			Provider: strings.TrimSpace(name),
+			Err:      nil,
+		}
+	}
+}
+
+// Descriptors returns the providers known to the staged metadata architecture.
+// Phase 1 exposes TVmaze; later phases add each provider implementation here.
+func Descriptors() []ProviderDescriptor {
+	return []ProviderDescriptor{
+		{
+			Name:        "TVmaze",
+			Description: "Search and episode titles",
+			Capabilities: Capabilities{
+				Search:        true,
+				Seasons:       true,
+				SeasonDetails: true,
+				EpisodeList:   true,
+				EpisodeTitles: true,
+			},
+		},
 	}
 }
