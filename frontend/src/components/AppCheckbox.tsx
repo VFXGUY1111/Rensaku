@@ -18,7 +18,7 @@ export function AppCheckbox({
 }: AppCheckboxProps) {
   return (
     <Checkbox.Root
-      className={`inline-grid! h-[17px]! min-h-0! w-[17px]! min-w-[17px]! place-items-center! rounded-[4px]! border! border-[var(--border)]! bg-[var(--surface)]! p-0! text-white! outline-none! transition-[background-color,border-color,box-shadow,opacity]! duration-150! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]! data-[state=indeterminate]:border-[var(--accent)]! data-[state=indeterminate]:bg-[var(--accent)]! focus-visible:border-[var(--accent)]! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! disabled:cursor-not-allowed! disabled:opacity-45! ${className}`.trim()}
+      className={`inline-grid! h-[17px]! min-h-0! w-[17px]! min-w-[17px]! place-items-center! rounded-[4px]! border! border-[var(--border)]! bg-[var(--surface)]! p-0! text-[var(--on-accent)]! outline-none! transition-[background-color,border-color,box-shadow,opacity]! duration-150! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]! data-[state=indeterminate]:border-[var(--accent)]! data-[state=indeterminate]:bg-[var(--accent)]! focus-visible:border-[var(--accent)]! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! disabled:cursor-not-allowed! disabled:opacity-45! ${className}`.trim()}
       checked={checked}
       disabled={disabled}
       onCheckedChange={(value) => onCheckedChange(value === true)}
