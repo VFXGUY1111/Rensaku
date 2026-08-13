@@ -250,20 +250,36 @@ func (a *App) metadataContext() context.Context {
 	return context.Background()
 }
 
+func (a *App) metadataCredential(providerName string) string {
+	settings := a.LoadSettings()
+	switch strings.ToLower(strings.TrimSpace(providerName)) {
+	case "themoviedb":
+		return settings.TMDB
+	case "thetvdb":
+		return settings.TVDB
+	case "omdb":
+		return settings.OMDB
+	case "anidb":
+		return settings.AniDB
+	default:
+		return ""
+	}
+}
+
 func (a *App) SearchMetadata(providerName, query, key string) ([]SearchHit, error) {
 	return a.metadata.Search(a.metadataContext(), providerName, query, key)
 }
 
 func (a *App) LoadEpisodes(providerName, id string, season int) ([]EpisodeInfo, error) {
-	return a.metadata.LoadEpisodes(a.metadataContext(), providerName, id, season, "")
+	return a.metadata.LoadEpisodes(a.metadataContext(), providerName, id, season, a.metadataCredential(providerName))
 }
 
 func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {
-	return a.metadata.LoadSeasonDetails(a.metadataContext(), providerName, id, "")
+	return a.metadata.LoadSeasonDetails(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
 }
 
 func (a *App) LoadSeasons(providerName, id string) ([]int, error) {
-	return a.metadata.LoadSeasons(a.metadataContext(), providerName, id, "")
+	return a.metadata.LoadSeasons(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
 }
 
 func sanitize(v string) string {
@@ -380,6 +396,15 @@ func (a *App) BuildPreview(
 		// Remove separators accidentally left at the end of metadata titles.
 		episodeTitle = strings.TrimSpace(
 			strings.TrimRight(episodeTitle, "-–— "),
+		)
+
+		// Normalize a decorative trailing Roman numeral such as "-II-" or "-II"
+		// to a filename-friendly "II".
+		episodeTitle = regexp.MustCompile(
+			`\s*-\s*([IVXLCDM]+)$`,
+		).ReplaceAllString(
+			episodeTitle,
+			" $1",
 		)
 
 		rows[index].EpisodeTitle = episodeTitle

@@ -11,6 +11,8 @@ func Resolve(name string, client *Client) (Provider, error) {
 	switch normalizeProviderName(name) {
 	case "tvmaze":
 		return NewTVmaze(client), nil
+	case "themoviedb":
+		return NewTMDB(client), nil
 	default:
 		return nil, &ProviderError{
 			Code:     ErrorUnsupported,
@@ -34,6 +36,12 @@ func Descriptors() []ProviderDescriptor {
 				EpisodeList:   true,
 				EpisodeTitles: true,
 			},
+		},
+		{
+			Name:         "TheMovieDB",
+			Description:  "Search and episode titles",
+			Credential:   "tmdb",
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true},
 		},
 	}
 }

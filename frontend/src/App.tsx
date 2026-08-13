@@ -85,7 +85,7 @@ const providers: Provider[] = [
   },
   {
     name: "TheMovieDB",
-    note: "API key validation only",
+    note: "Search and episode titles",
     logo: "/provider-logos/tmdb_short.svg",
     credential: "tmdb",
   },
@@ -740,11 +740,16 @@ export default function App() {
   }
 
   async function search(queryOverride?: string) {
-    if (provider.name !== "TVmaze") {
+    if (provider.name !== "TVmaze" && provider.name !== "TheMovieDB") {
       setStatus(
         `${provider.name} search is not implemented yet. Use the Status tab to test connectivity.`,
       );
       openSettings("status");
+      return;
+    }
+    if (provider.credential && !settings[provider.credential].trim()) {
+      setStatus(`${provider.name} requires a configured credential.`);
+      playErrorSound();
       return;
     }
     const query = (queryOverride ?? title).trim();
@@ -811,7 +816,10 @@ export default function App() {
       // TVmaze is AniLoom's normalized episode-title source. If the selected
       // metadata provider does not expose episodes yet, resolve the same show
       // through TVmaze instead of leaving the button non-functional.
-      if (episodeProvider !== "TVmaze") {
+      if (
+        episodeProvider !== "TVmaze" &&
+        episodeProvider !== "TheMovieDB"
+      ) {
         const tvmazeHits = await api.search(
           "TVmaze",
           selectedHit.title || title,
