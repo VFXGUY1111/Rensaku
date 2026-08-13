@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { api } from "./api";
 import { AppFooter } from "./components/AppFooter";
@@ -503,9 +504,9 @@ export default function App() {
   const [columnWidths, setColumnWidths] = useState<FilenameColumnWidths>({
     select: 42,
     number: 54,
-    original: 500,
-    episode: 300,
-    renamed: 520,
+    original: 430,
+    episode: 240,
+    renamed: 420,
   });
 
   useEffect(() => {
@@ -1095,35 +1096,87 @@ export default function App() {
 
   function startColumnResize(
     column: FilenameColumn,
-    event: React.PointerEvent<HTMLSpanElement>,
+    event: React.PointerEvent<HTMLElement>,
   ) {
     event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = columnWidths[column];
-    const minimums = {
+
+    const resizeHandle = event.currentTarget;
+    const pointerId = event.pointerId;
+    const scrollContainer = resizeHandle.closest<HTMLElement>(
+      "[data-filename-table-scroll]",
+    );
+    const renderedWidth =
+      resizeHandle.parentElement?.getBoundingClientRect().width;
+    const minimums: FilenameColumnWidths = {
       select: 38,
       number: 48,
       original: 220,
       episode: 170,
       renamed: 240,
     };
+
+    let currentWidth =
+      renderedWidth && renderedWidth > 0 ? renderedWidth : columnWidths[column];
+    let previousClientX = event.clientX;
+    let stopped = false;
+
     const move = (moveEvent: PointerEvent) => {
-      setColumnWidths((current) => ({
-        ...current,
-        [column]: Math.max(
-          minimums[column],
-          startWidth + moveEvent.clientX - startX,
-        ),
-      }));
+      if (moveEvent.pointerId !== pointerId) {
+        return;
+      }
+
+      const pointerDelta = moveEvent.clientX - previousClientX;
+      previousClientX = moveEvent.clientX;
+
+      if (pointerDelta === 0) {
+        return;
+      }
+
+      const nextWidth = Math.max(minimums[column], currentWidth + pointerDelta);
+      const appliedDelta = nextWidth - currentWidth;
+
+      if (appliedDelta === 0) {
+        return;
+      }
+
+      currentWidth = nextWidth;
+
+      flushSync(() => {
+        setColumnWidths((current) => ({
+          ...current,
+          [column]: currentWidth,
+        }));
+      });
+
+      if (column === "renamed" && scrollContainer) {
+        scrollContainer.scrollLeft += appliedDelta;
+      }
     };
+
     const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
+      if (stopped) {
+        return;
+      }
+
+      stopped = true;
+      resizeHandle.removeEventListener("pointermove", move);
+      resizeHandle.removeEventListener("pointerup", stop);
+      resizeHandle.removeEventListener("pointercancel", stop);
+      resizeHandle.removeEventListener("lostpointercapture", stop);
+
+      if (resizeHandle.hasPointerCapture(pointerId)) {
+        resizeHandle.releasePointerCapture(pointerId);
+      }
+
       document.body.classList.remove("resizing-columns");
     };
+
     document.body.classList.add("resizing-columns");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
+    resizeHandle.setPointerCapture(pointerId);
+    resizeHandle.addEventListener("pointermove", move);
+    resizeHandle.addEventListener("pointerup", stop);
+    resizeHandle.addEventListener("pointercancel", stop);
+    resizeHandle.addEventListener("lostpointercapture", stop);
   }
 
   function updateFirstEpisode(requestedValue: number) {

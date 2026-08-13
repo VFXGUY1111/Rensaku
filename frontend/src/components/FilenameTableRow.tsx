@@ -14,6 +14,9 @@ const rowClass =
 const cellClass =
   "block! min-w-0! overflow-hidden! px-[8px]! whitespace-nowrap! text-ellipsis!";
 
+const stickyCellClass =
+  "sticky! z-[3]! h-full! bg-inherit! after:pointer-events-none! after:absolute! after:inset-x-0! after:bottom-0! after:h-px! after:bg-[var(--border)]!";
+
 const episodeInputClass =
   "box-border! h-[29px]! min-h-[29px]! w-full! min-w-0! overflow-hidden! rounded-[5px]! border! border-transparent! bg-transparent! px-[8px]! py-[4px]! text-[12.5px]! leading-[1.2]! text-[var(--text)]! text-ellipsis! whitespace-nowrap! hover:border-[var(--border)]! hover:bg-[var(--surface-2)]! focus:border-[var(--accent)]! focus:bg-[var(--surface)]! focus:outline-none! focus:shadow-none!";
 
@@ -25,14 +28,19 @@ export function FilenameTableRow({
 }: FilenameTableRowProps) {
   return (
     <div className={rowClass}>
-      <AppCheckbox
-        checked={row.included}
-        className="ml-[11px]!"
-        label={`Include ${row.original}`}
-        onCheckedChange={(checked) => onIncludedChange(index, checked)}
-      />
+      <span className={`${stickyCellClass} left-0! grid! place-items-center!`}>
+        <AppCheckbox
+          checked={row.included}
+          label={`Include ${row.original}`}
+          onCheckedChange={(checked) => onIncludedChange(index, checked)}
+        />
+      </span>
 
-      <span className={cellClass}>{index + 1}</span>
+      <span
+        className={`${cellClass} ${stickyCellClass} left-[var(--table-select-width)]! flex! items-center! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]!`}
+      >
+        {index + 1}
+      </span>
 
       <span className={cellClass} title={row.original}>
         {row.original}

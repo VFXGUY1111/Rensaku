@@ -18,26 +18,30 @@ type FilenameTableProps = {
   onEpisodeTitleChange: (index: number, episodeTitle: string) => void;
   onColumnResize: (
     column: FilenameColumn,
-    event: ReactPointerEvent<HTMLSpanElement>,
+    event: ReactPointerEvent<HTMLElement>,
   ) => void;
 };
 
 const headingClass =
   "relative! flex! h-full! min-w-0! items-center! overflow-visible! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]! px-[8px]! whitespace-nowrap! text-ellipsis! last:border-r-0!";
 
+const stickyHeadingClass = "sticky! z-[7]! bg-[var(--surface-2)]!";
+
 const resizerClass =
-  "absolute! top-0! right-[-5px]! z-[12]! h-full! w-[11px]! cursor-col-resize! touch-none! after:absolute after:top-[6px] after:bottom-[6px] after:left-[5px] after:w-px after:bg-[color-mix(in_srgb,var(--muted)_50%,transparent)] after:transition-[width,background] after:duration-[120ms] hover:after:w-[2px] hover:after:bg-[var(--accent)] [body.resizing-columns_&]:after:w-[2px] [body.resizing-columns_&]:after:bg-[var(--accent)]";
+  "absolute! top-0! z-[12]! h-full! w-[11px]! cursor-col-resize! touch-none! after:absolute after:top-[6px] after:bottom-[6px] after:left-[5px] after:w-px after:bg-[color-mix(in_srgb,var(--muted)_50%,transparent)] after:transition-[width,background] after:duration-[120ms] hover:after:w-[2px] hover:after:bg-[var(--accent)] [body.resizing-columns_&]:after:w-[2px] [body.resizing-columns_&]:after:bg-[var(--accent)]";
 
 function ColumnResizer({
   column,
   onColumnResize,
+  isLast = false,
 }: {
   column: FilenameColumn;
   onColumnResize: FilenameTableProps["onColumnResize"];
+  isLast?: boolean;
 }) {
   return (
     <i
-      className={resizerClass}
+      className={`${resizerClass} ${isLast ? "right-0!" : "right-[-5px]!"}`}
       onPointerDown={(event) => onColumnResize(column, event)}
     />
   );
@@ -54,7 +58,8 @@ export function FilenameTable({
   onColumnResize,
 }: FilenameTableProps) {
   const hasRows = rows.length > 0;
-  const tableColumns = `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px ${columnWidths.renamed}px`;
+  const tableColumns = `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px minmax(${columnWidths.renamed}px, 1fr)`;
+
   const tableMinimumWidth = Object.values(columnWidths).reduce(
     (total, width) => total + width,
     0,
@@ -62,6 +67,7 @@ export function FilenameTable({
   const tableStyle = {
     "--table-columns": tableColumns,
     "--table-min-width": `${tableMinimumWidth}px`,
+    "--table-select-width": `${columnWidths.select}px`,
   } as CSSProperties;
 
   return (
@@ -72,13 +78,16 @@ export function FilenameTable({
           : "overflow-hidden! [scrollbar-gutter:auto]!"
       }`}
       style={tableStyle}
+      data-filename-table-scroll
     >
       <div
         className={`sticky! top-0! z-[4]! grid! h-[35px]! w-full! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[var(--surface-2)]! text-[12.5px]! font-[600]! text-[var(--text)]! ${
           hasRows ? "min-w-[var(--table-min-width)]!" : "min-w-0!"
         }`}
       >
-        <span className="grid! h-full! place-items-center! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]! p-0!">
+        <span
+          className={`${stickyHeadingClass} left-0! grid! h-full! place-items-center! p-0!`}
+        >
           <AppCheckbox
             checked={
               allRowsIncluded
@@ -93,9 +102,10 @@ export function FilenameTable({
           />
         </span>
 
-        <span className={headingClass}>
+        <span
+          className={`${headingClass} ${stickyHeadingClass} left-[var(--table-select-width)]!`}
+        >
           #
-          <ColumnResizer column="number" onColumnResize={onColumnResize} />
         </span>
 
         <span className={headingClass}>
@@ -112,6 +122,11 @@ export function FilenameTable({
           className={`${headingClass} w-full! max-w-none! justify-self-stretch! pr-[12px]! pl-[10px]!`}
         >
           Renamed
+          <ColumnResizer
+            column="renamed"
+            onColumnResize={onColumnResize}
+            isLast
+          />
         </span>
       </div>
 
