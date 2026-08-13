@@ -15,6 +15,8 @@ func Resolve(name string, client *Client) (Provider, error) {
 		return NewTMDB(client), nil
 	case "thetvdb":
 		return NewTVDB(client), nil
+	case "omdb":
+		return NewOMDb(client), nil
 	default:
 		return nil, &ProviderError{
 			Code:     ErrorUnsupported,
@@ -49,6 +51,12 @@ func Descriptors() []ProviderDescriptor {
 			Name:         "TheTVDB",
 			Description:  "Search and episode titles",
 			Credential:   "tvdb",
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true},
+		},
+		{
+			Name:         "OMDb",
+			Description:  "Search and episode titles",
+			Credential:   "omdb",
 			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true},
 		},
 	}

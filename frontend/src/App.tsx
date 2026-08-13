@@ -97,7 +97,7 @@ const providers: Provider[] = [
   },
   {
     name: "OMDb",
-    note: "API key validation only",
+    note: "Search and episode titles",
     logo: "/provider-logos/omdb.ico",
     credential: "omdb",
   },
@@ -743,7 +743,8 @@ export default function App() {
     if (
       provider.name !== "TVmaze" &&
       provider.name !== "TheMovieDB" &&
-      provider.name !== "TheTVDB"
+      provider.name !== "TheTVDB" &&
+      provider.name !== "OMDb"
     ) {
       setStatus(
         `${provider.name} search is not implemented yet. Use the Status tab to test connectivity.`,
@@ -823,7 +824,8 @@ export default function App() {
       if (
         episodeProvider !== "TVmaze" &&
         episodeProvider !== "TheMovieDB" &&
-        episodeProvider !== "TheTVDB"
+        episodeProvider !== "TheTVDB" &&
+        episodeProvider !== "OMDb"
       ) {
         const tvmazeHits = await api.search(
           "TVmaze",
