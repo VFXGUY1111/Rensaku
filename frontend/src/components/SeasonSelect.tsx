@@ -158,10 +158,10 @@ export function SeasonSelect({
                 className="h-[43px]! w-[27px]!"
               />
               <span className="grid w-full min-w-0 gap-0.5!">
-                <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]! leading-[14px]!">
+                <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-[12px]! leading-[14px]!">
                   S{String(selected.season).padStart(2, "0")}
                 </strong>
-                <small className="max-w-none! overflow-visible! whitespace-nowrap text-[9px]! leading-[12px]! text-[var(--muted)]! [text-overflow:clip]!">
+                <small className="max-w-none! overflow-visible! whitespace-nowrap text-[11px]! leading-[14px]! text-[var(--muted)]! [text-overflow:clip]!">
                   {[selected.year, `${selected.episodes} eps`]
                     .filter(Boolean)
                     .join(" · ")}
@@ -222,7 +222,7 @@ export function SeasonSelect({
                     <Select.ItemText>
                       <span className="polished-select-copy min-w-0!">
                         <strong
-                          className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[10.5px]!"
+                          className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[12px]!"
                           title={compactSeasonName(
                             item.name,
                             show?.title,
@@ -235,7 +235,7 @@ export function SeasonSelect({
                             item.season,
                           )}
                         </strong>
-                        <small className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[9px]!">
+                        <small className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[11px]! leading-[14px]!">
                           {richItem
                             ? [
                                 `Season ${item.season}`,
