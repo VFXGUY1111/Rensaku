@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -29,12 +30,29 @@ func NewClient(httpClient *http.Client) *Client {
 }
 
 func (c *Client) DoJSON(ctx context.Context, method, requestURL, operation string, headers http.Header, target any) error {
-	request, err := http.NewRequestWithContext(ctx, method, requestURL, nil)
+	return c.DoJSONBody(ctx, method, requestURL, operation, headers, nil, target)
+}
+
+// DoJSONBody sends an optional JSON request body and decodes a JSON response.
+func (c *Client) DoJSONBody(ctx context.Context, method, requestURL, operation string, headers http.Header, body any, target any) error {
+	var requestBody io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("encode %s request: %w", operation, err)
+		}
+		requestBody = bytes.NewReader(encoded)
+	}
+
+	request, err := http.NewRequestWithContext(ctx, method, requestURL, requestBody)
 	if err != nil {
 		return fmt.Errorf("create %s request: %w", operation, err)
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", c.userAgent)
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	for name, values := range headers {
 		for _, value := range values {
 			request.Header.Add(name, value)

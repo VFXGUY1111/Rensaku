@@ -91,7 +91,7 @@ const providers: Provider[] = [
   },
   {
     name: "TheTVDB",
-    note: "API key validation only",
+    note: "Search and episode titles",
     logo: "/provider-logos/tvdb.svg",
     credential: "tvdb",
   },
@@ -740,7 +740,11 @@ export default function App() {
   }
 
   async function search(queryOverride?: string) {
-    if (provider.name !== "TVmaze" && provider.name !== "TheMovieDB") {
+    if (
+      provider.name !== "TVmaze" &&
+      provider.name !== "TheMovieDB" &&
+      provider.name !== "TheTVDB"
+    ) {
       setStatus(
         `${provider.name} search is not implemented yet. Use the Status tab to test connectivity.`,
       );
@@ -818,7 +822,8 @@ export default function App() {
       // through TVmaze instead of leaving the button non-functional.
       if (
         episodeProvider !== "TVmaze" &&
-        episodeProvider !== "TheMovieDB"
+        episodeProvider !== "TheMovieDB" &&
+        episodeProvider !== "TheTVDB"
       ) {
         const tvmazeHits = await api.search(
           "TVmaze",

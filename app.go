@@ -398,10 +398,10 @@ func (a *App) BuildPreview(
 			strings.TrimRight(episodeTitle, "-–— "),
 		)
 
-		// Normalize a decorative trailing Roman numeral such as "-II-" or "-II"
-		// to a filename-friendly "II".
+		// Normalize a decorative trailing part marker such as "-II-", "-II",
+		// "- 2 -", or "- 2" to a filename-friendly "II" or "2".
 		episodeTitle = regexp.MustCompile(
-			`\s*-\s*([IVXLCDM]+)$`,
+			`\s*-\s*([IVXLCDM]+|\d+)$`,
 		).ReplaceAllString(
 			episodeTitle,
 			" $1",
