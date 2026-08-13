@@ -65,45 +65,45 @@ type Provider = {
 const providers: Provider[] = [
   {
     name: "TVmaze",
-    note: "search enabled",
+    note: "Search and episode titles",
     logo: "/provider-logos/tvmaze.png",
   },
   {
     name: "Jikan / MyAnimeList",
-    note: "status only",
+    note: "Availability check only",
     logo: "/provider-logos/myanimelist.png",
   },
   {
     name: "AniList",
-    note: "status only",
+    note: "Availability check only",
     logo: "/provider-logos/anilist.svg",
   },
   {
     name: "Kitsu",
-    note: "status only",
+    note: "Availability check only",
     logo: "/provider-logos/kitsu.svg",
   },
   {
     name: "TheMovieDB",
-    note: "validation only",
+    note: "API key validation only",
     logo: "/provider-logos/tmdb_short.svg",
     credential: "tmdb",
   },
   {
     name: "TheTVDB",
-    note: "validation only",
+    note: "API key validation only",
     logo: "/provider-logos/tvdb.svg",
     credential: "tvdb",
   },
   {
     name: "OMDb",
-    note: "validation only",
+    note: "API key validation only",
     logo: "/provider-logos/omdb.ico",
     credential: "omdb",
   },
   {
     name: "AniDB",
-    note: "validation only",
+    note: "Credential validation only",
     logo: "/provider-logos/anidb.png",
     credential: "anidb",
   },
