@@ -24,6 +24,8 @@ export function Rename(arg1:Array<main.FileRow>):Promise<number>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;
 
+export function ScanFolder(arg1:string):Promise<main.ScanResult>;
+
 export function SearchMetadata(arg1:string,arg2:string,arg3:string):Promise<Array<metadata.SearchHit>>;
 
 export function SettingsPath():Promise<string>;

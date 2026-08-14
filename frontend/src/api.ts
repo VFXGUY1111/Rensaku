@@ -4,6 +4,7 @@ export const api = {
   maximize: () => app()?.WindowToggleMaximise(),
   close: () => app()?.WindowClose(),
   pickFolder: () => app()?.PickFolder(),
+  scanFolder: (path: string) => app()?.ScanFolder(path),
   search: (p: string, q: string, k: string) => app()?.SearchMetadata(p, q, k),
   episodes: (p: string, id: string, s: number) => app()?.LoadEpisodes(p, id, s),
   seasons: (p: string, id: string) => app()?.LoadSeasons(p, id),

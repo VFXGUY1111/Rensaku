@@ -11,6 +11,8 @@ func Resolve(name string, client *Client) (Provider, error) {
 	switch normalizeProviderName(name) {
 	case "tvmaze":
 		return NewTVmaze(client), nil
+	case "anilist":
+		return NewAniList(client), nil
 	case "themoviedb":
 		return NewTMDB(client), nil
 	case "thetvdb":
@@ -58,6 +60,11 @@ func Descriptors() []ProviderDescriptor {
 			Description:  "Search and episode titles",
 			Credential:   "omdb",
 			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true},
+		},
+		{
+			Name:         "AniList",
+			Description:  "Anime search and metadata",
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true},
 		},
 	}
 }

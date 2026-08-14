@@ -15,6 +15,26 @@ type Props = {
 const OPEN_DELAY = 300;
 const CLOSE_DELAY = 180;
 
+function metadataSubtitle(hit: Hit) {
+  const parts = [hit.provider];
+  if (hit.year) parts.push(hit.year);
+
+  if (hit.provider === "AniList") {
+    if (hit.mediaType) parts.push(hit.mediaType);
+    if (hit.episodeCount) {
+      if (hit.mediaType?.toLowerCase() === "music") {
+        parts.push(`${hit.episodeCount} video${hit.episodeCount === 1 ? "" : "s"}`);
+      } else {
+        parts.push(`${hit.episodeCount} ep${hit.episodeCount === 1 ? "" : "s"}`);
+      }
+    }
+  } else if (hit.seasonCount) {
+    parts.push(`${hit.seasonCount} season${hit.seasonCount === 1 ? "" : "s"}`);
+  }
+
+  return parts.join(" · ");
+}
+
 export function SelectedMetadataPreview({
   hits,
   value,
@@ -142,15 +162,7 @@ export function SelectedMetadataPreview({
                 </strong>
 
                 <small className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-[14px] text-[var(--muted)]">
-                  {selectedHit.provider}
-
-                  {selectedHit.year ? ` · ${selectedHit.year}` : ""}
-
-                  {selectedHit.seasonCount
-                    ? ` · ${selectedHit.seasonCount} season${
-                        selectedHit.seasonCount === 1 ? "" : "s"
-                      }`
-                    : ""}
+                  {metadataSubtitle(selectedHit)}
                 </small>
               </span>
             </>
@@ -190,8 +202,7 @@ export function SelectedMetadataPreview({
                         {hit.year ? ` (${hit.year})` : ""}
                       </strong>
                       <small>
-                        {hit.provider}
-                        {hit.seasonCount ? ` · ${hit.seasonCount} seasons` : ""}
+                        {metadataSubtitle(hit)}
                       </small>
                     </span>
                   </Select.ItemText>

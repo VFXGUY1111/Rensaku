@@ -8,10 +8,12 @@ type SidebarNamingControlsProps = {
   customNaming: string;
   templatePreview: string;
   quotes: boolean;
+  useFullMetadataTitle: boolean;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (format: string) => void;
   onCustomNamingBlur: () => void;
   onQuotesChange: (checked: boolean) => void;
+  onUseFullMetadataTitleChange: (checked: boolean) => void;
   onOpenSettings: () => void;
 };
 
@@ -28,10 +30,12 @@ export function SidebarNamingControls({
   customNaming,
   templatePreview,
   quotes,
+  useFullMetadataTitle,
   onFormatChange,
   onCustomNamingChange,
   onCustomNamingBlur,
   onQuotesChange,
+  onUseFullMetadataTitleChange,
   onOpenSettings,
 }: SidebarNamingControlsProps) {
   return (
@@ -66,6 +70,14 @@ export function SidebarNamingControls({
           onCheckedChange={onQuotesChange}
         />
         <span>Put episode title in quotes</span>
+      </label>
+      <label className="flex h-[28px] w-full min-w-0 items-center gap-[7px] text-[12px] font-[500] text-[var(--text)]">
+        <AppCheckbox
+          checked={useFullMetadataTitle}
+          label="Use full metadata title in filenames"
+          onCheckedChange={onUseFullMetadataTitleChange}
+        />
+        <span>Use full metadata title in filenames</span>
       </label>
       <div className="box-border w-full min-w-0 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[11.5px] leading-[1.45] whitespace-normal text-[var(--muted)] [overflow-wrap:break-word]">
         Only the outer filename changes. MKV video, audio, embedded subtitles,

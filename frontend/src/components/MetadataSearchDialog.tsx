@@ -38,9 +38,9 @@ export function MetadataSearchDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed! inset-0! z-[24000]! bg-[rgb(0_0_0/35%)]! backdrop-blur-[0.5px]!" />
+        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[24000]! bg-black/50!" />
 
-        <Dialog.Content className="fixed! top-1/2! left-1/2! z-[24001]! grid! max-h-[min(760px,calc(100vh-44px))]! w-[min(880px,calc(100vw-44px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! gap-4! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--panel)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none! max-[760px]:w-[calc(100vw-24px)]! max-[760px]:p-4!">
+        <Dialog.Content className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[24001]! grid! max-h-[min(760px,calc(100vh-44px))]! w-[min(880px,calc(100vw-44px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! gap-4! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--panel)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none! max-[760px]:w-[calc(100vw-24px)]! max-[760px]:p-4!">
           <header className="flex! items-start! justify-between! gap-5!">
             <div className="min-w-0!">
               <Dialog.Title className="m-0! text-[22px]! leading-tight! font-[650]! text-[var(--text)]!">

@@ -20,8 +20,13 @@ func main() {
 		AssetServer: &assetserver.Options{Assets: assets},
 		OnStartup:   func(ctx context.Context) { app.Startup(ctx) },
 		OnDomReady:  app.DomReady,
-		Bind:        []interface{}{app},
-		Windows:     &windows.Options{WebviewIsTransparent: false, WindowIsTranslucent: false, DisableWindowIcon: true},
+		DragAndDrop: &options.DragAndDrop{
+			EnableFileDrop:  true,
+			CSSDropProperty: "--wails-drop-target",
+			CSSDropValue:    "drop",
+		},
+		Bind:    []interface{}{app},
+		Windows: &windows.Options{WebviewIsTransparent: false, WindowIsTranslucent: false, DisableWindowIcon: true},
 	})
 	if err != nil {
 		println(err.Error())

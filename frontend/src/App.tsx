@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { flushSync } from "react-dom";
+import { OnFileDrop, OnFileDropOff } from "./wailsjs/wailsjs/runtime/runtime";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { api } from "./api";
 import { AppFooter } from "./components/AppFooter";
@@ -10,6 +17,7 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { AddFontDialog } from "./components/settings/AddFontDialog";
 import { FilenameTable } from "./components/FilenameTable";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
+import { MetadataMismatchDialog } from "./components/MetadataMismatchDialog";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
 import { SidebarMetadataControls } from "./components/SidebarMetadataControls";
 import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
@@ -75,7 +83,7 @@ const providers: Provider[] = [
   },
   {
     name: "AniList",
-    note: "Availability check only",
+    note: "Anime search and metadata",
     logo: "/provider-logos/anilist.svg",
   },
   {
@@ -418,6 +426,99 @@ function replacePathFilename(fullPath: string, filename: string) {
   return fullPath.slice(0, separatorIndex + 1) + filename;
 }
 
+function importedEpisodeTitle(row: FilenameRow) {
+  const filename = row.original.replace(/\.[^.]+$/, "");
+  const match = filename.match(
+    /(?:^|[ ._\-])E(?:pisode)?[ ._\-]*0*\d{1,4}[ ._\-]+(.+)$/i,
+  );
+  if (!match) return `Episode ${row.episode}`;
+
+  const title = match[1]
+    .replace(/^[ ._\-]+|[ ._\-]+$/g, "")
+    .replace(/[._]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return title || `Episode ${row.episode}`;
+}
+
+function metadataSeasonFromTitle(hit: Hit) {
+  const explicitSeason = hit.title.match(/\bSeason\s+(\d+)\b/i);
+  if (explicitSeason) return Number(explicitSeason[1]);
+  const ordinalSeason = hit.title.match(/\b(\d+)(?:st|nd|rd|th)\s+Season\b/i);
+  if (ordinalSeason) return Number(ordinalSeason[1]);
+  return 1;
+}
+
+function normalizedSeriesTitle(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function filenameTitleForMetadata(hit: Hit) {
+  if (hit.provider !== "AniList" || hit.mediaType?.toUpperCase() !== "TV") {
+    return hit.title;
+  }
+
+  return (
+    hit.title
+      .replace(/\s+Season\s+\d+\b.*$/i, "")
+      .replace(/\s+\d+(?:st|nd|rd|th)\s+Season\b.*$/i, "")
+      .trim() || hit.title
+  );
+}
+
+type ImportedEvidence = {
+  title: string;
+  season: number;
+  firstEpisode: number;
+  lastEpisode: number;
+  fileCount: number;
+};
+
+function detectImportedEvidence(rows: FilenameRow[]): ImportedEvidence | null {
+  const included = rows.filter((row) => row.included);
+  if (!included.length) return null;
+
+  const seasons = included
+    .map((row) =>
+      row.original.match(
+        /(?:^|[ ._\-])S(?:eason)?[ ._\-]*0*(\d{1,3})(?=[ ._\-]|$)/i,
+      ),
+    )
+    .filter(Boolean)
+    .map((match) => Number(match?.[1] || 0))
+    .filter((value) => value > 0);
+  const uniqueSeasons = Array.from(new Set(seasons));
+  if (
+    uniqueSeasons.length !== 1 ||
+    seasons.length < Math.ceil(included.length * 0.6)
+  )
+    return null;
+
+  const episodeNumbers = included
+    .map((row) => row.detectedEpisode || row.episode)
+    .filter((value) => value > 0);
+  if (!episodeNumbers.length) return null;
+
+  const firstName = included[0].original;
+  const title = firstName
+    .replace(/\.[^.]+$/, "")
+    .replace(/(?:^|[ ._\-])S(?:eason)?[ ._\-]*0*\d{1,3}.*$/i, "")
+    .replace(/[._]+/g, " ")
+    .trim();
+
+  return {
+    title,
+    season: uniqueSeasons[0],
+    firstEpisode: Math.min(...episodeNumbers),
+    lastEpisode: Math.max(...episodeNumbers),
+    fileCount: included.length,
+  };
+}
+
 export default function App() {
   const { sidebarWidth, startSidebarResize, resetSidebarWidth } =
     useResizableSidebar();
@@ -458,6 +559,13 @@ export default function App() {
   const [first, setFirst] = useState(1);
   const [format, setFormat] = useState(formats[0].value);
   const [quotes, setQuotes] = useState(false);
+  const [useFullMetadataTitle, setUseFullMetadataTitle] = useState(false);
+  const [mismatchOpen, setMismatchOpen] = useState(false);
+  const [mismatchEvidence, setMismatchEvidence] =
+    useState<ImportedEvidence | null>(null);
+  const [mismatchHit, setMismatchHit] = useState<Hit | null>(null);
+  const [mismatchSeason, setMismatchSeason] = useState(1);
+  const [mismatchOverrideKey, setMismatchOverrideKey] = useState("");
 
   const [searchResult, setSearchResult] = useState("");
   const [metadataDialogOpen, setMetadataDialogOpen] = useState(false);
@@ -470,6 +578,10 @@ export default function App() {
   const [seasonDetails, setSeasonDetails] = useState<SeasonDetail[]>([
     { season: 1, episodes: 0 },
   ]);
+  const metadataSelectionRequestRef = useRef(0);
+  const previewRequestRef = useRef(0);
+  const episodeLoadRequestRef = useRef(0);
+  const importedEpisodeTitlesRef = useRef<Map<string, string>>(new Map());
 
   const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(
     providers.map((item) => ({
@@ -508,6 +620,13 @@ export default function App() {
     episode: 240,
     renamed: 420,
   });
+
+  useEffect(() => {
+    OnFileDrop((_x, _y, paths) => {
+      void addDroppedFolder(paths);
+    }, true);
+    return () => OnFileDropOff();
+  }, [format, customNaming, quotes]);
 
   useEffect(() => {
     const load = async () => {
@@ -579,6 +698,17 @@ export default function App() {
     document.documentElement.style.setProperty("--app-font", fontStack);
   }, [settings, draft, settingsOpen]);
 
+  const importedEvidence = useMemo(() => detectImportedEvidence(rows), [rows]);
+  const mismatchKey = selectedHit
+    ? `${selectedHit.provider}:${selectedHit.id}:${season}`
+    : "";
+  const seasonMismatch = Boolean(
+    importedEvidence &&
+    selectedHit &&
+    importedEvidence.season !== season &&
+    mismatchOverrideKey !== mismatchKey,
+  );
+
   const ready = useMemo(
     () => rows.filter((row) => row.included).length,
     [rows],
@@ -589,14 +719,19 @@ export default function App() {
   const someRowsIncluded = ready > 0 && ready < rows.length;
 
   const hasPendingRenames = useMemo(
-    () => rows.some((row) => row.included && row.original !== row.newName),
-    [rows],
+    () =>
+      !seasonMismatch &&
+      rows.some((row) => row.included && row.original !== row.newName),
+    [rows, seasonMismatch],
   );
 
   const pendingRenameCount = useMemo(
     () =>
-      rows.filter((row) => row.included && row.original !== row.newName).length,
-    [rows],
+      seasonMismatch
+        ? 0
+        : rows.filter((row) => row.included && row.original !== row.newName)
+            .length,
+    [rows, seasonMismatch],
   );
 
   const maxFirstEpisode = useMemo(() => {
@@ -619,6 +754,10 @@ export default function App() {
       return "No files selected for renaming";
     }
 
+    if (seasonMismatch) {
+      return "Resolve the metadata mismatch before renaming";
+    }
+
     if (pendingRenameCount > 0) {
       return `${pendingRenameCount} file${
         pendingRenameCount === 1 ? "" : "s"
@@ -630,7 +769,7 @@ export default function App() {
     }
 
     return "No filename changes pending";
-  }, [rows.length, ready, pendingRenameCount, canUndo]);
+  }, [rows.length, ready, pendingRenameCount, canUndo, seasonMismatch]);
 
   const settingsDirty = useMemo(() => {
     const savedFonts = localStorage.getItem("aniloom-added-fonts") || "[]";
@@ -650,7 +789,7 @@ export default function App() {
     () =>
       (format === "custom" ? customNaming : format)
         .replace("{title}", title || "Title")
-        .replace("{season}", String(season).padStart(2, "0"))
+        .replace("{season}", String(Math.max(1, season || 1)).padStart(2, "0"))
         .replace("{episode}", String(first).padStart(2, "0"))
         .replace(
           "{episodeTitle}",
@@ -659,63 +798,141 @@ export default function App() {
     [format, customNaming, title, season, first, quotes],
   );
 
-  async function chooseFolder() {
+  async function applyFolderResult(result: any) {
+    if (!result) return;
+    const enrichedRows: FilenameRow[] = (result.rows || []).map(
+      (row: FilenameRow) => ({
+        ...row,
+        episodeTitle: importedEpisodeTitle(row),
+      }),
+    );
+    const detectedFirstEpisode =
+      enrichedRows[0]?.detectedEpisode || enrichedRows[0]?.episode || 1;
+    const detectedSeason = Math.max(1, result.selectedSeason || 1);
+
+    setCanUndo(false);
+    setRowsBeforeRename(null);
+    setMismatchOverrideKey("");
+    setMismatchOpen(false);
+    importedEpisodeTitlesRef.current = new Map(
+      enrichedRows.map((row) => [
+        row.fullPath,
+        row.episodeTitle || `Episode ${row.episode}`,
+      ]),
+    );
+
+    const validDetectedSeasons: number[] = Array.from(
+      new Set<number>(
+        ((result.seasons || []) as number[])
+          .map((value) => Math.max(1, value || 1))
+          .filter((value) => value >= 1),
+      ),
+    );
+
+    setStatus(
+      `Preparing ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} MKV files...`,
+    );
+
+    let finalRows = enrichedRows;
     try {
-      setCanUndo(false);
-      setRowsBeforeRename(null);
-      const result = await api.pickFolder();
-
-      if (!result) {
-        return;
-      }
-
-      const detectedFirstEpisode =
-        result.rows?.[0]?.detectedEpisode || result.rows?.[0]?.episode || 1;
-
-      setRows(result.rows);
-      setTitle(result.title);
-      setSeason(result.selectedSeason);
-      setFirst(detectedFirstEpisode);
-      setDetectedSeasons(result.seasons?.length ? result.seasons : [1]);
-      setStatus(
-        `Detected ${result.title}, Season ${result.selectedSeason}, ${result.rows.length} MKV files.`,
-      );
-
       const preview = await api.preview(
-        result.rows,
+        enrichedRows,
         result.title,
-        result.selectedSeason,
+        detectedSeason,
         detectedFirstEpisode,
         format === "custom" ? customNaming : format,
         quotes,
       );
-
-      if (preview) {
-        setRows(preview);
+      if (Array.isArray(preview)) {
+        finalRows = preview;
       }
+    } catch {
+      finalRows = enrichedRows;
+    }
+
+    setRows(finalRows);
+    setTitle(result.title);
+    setSeason(detectedSeason);
+    setFirst(detectedFirstEpisode);
+    setDetectedSeasons(
+      validDetectedSeasons.length ? validDetectedSeasons : [detectedSeason],
+    );
+    setSeasonDetails([
+      {
+        season: detectedSeason,
+        episodes: enrichedRows.length,
+      },
+    ]);
+    setStatus(
+      `Detected ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} MKV files.`,
+    );
+  }
+
+  async function chooseFolder() {
+    try {
+      const result = await api.pickFolder();
+      if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
+        return;
+      }
+      await applyFolderResult(result);
     } catch (error) {
-      setStatus(String(error));
+      setStatus(cleanStatusError(error));
       playErrorSound();
     }
   }
 
-  async function rebuild(source = rows, quotesOverride = quotes) {
+  async function addDroppedFolder(paths: string[]) {
+    if (!paths.length) return;
+    if (paths.length > 1) {
+      setStatus("Drop one folder at a time.");
+      playErrorSound();
+      return;
+    }
+    try {
+      const result = await api.scanFolder(paths[0]);
+      await applyFolderResult(result);
+    } catch (error) {
+      setStatus(`Folder drop failed: ${cleanStatusError(error)}`);
+      playErrorSound();
+    }
+  }
+
+  async function rebuild(
+    source = rows,
+    quotesOverride = quotes,
+    titleOverride = title,
+    seasonOverride = season,
+    preserveEpisodeTitles = false,
+  ) {
     if (!source.length) {
       return;
     }
 
+    const previewRequest = ++previewRequestRef.current;
     try {
       const preview = await api.preview(
         source,
-        title,
-        season,
+        titleOverride,
+        seasonOverride,
         first,
         format === "custom" ? customNaming : format,
         quotesOverride,
       );
 
-      if (preview) {
-        setRows(preview);
+      if (previewRequest === previewRequestRef.current && preview) {
+        if (preserveEpisodeTitles) {
+          const titlesByPath = new Map(
+            source.map((row) => [row.fullPath, row.episodeTitle]),
+          );
+          setRows(
+            preview.map((row: FilenameRow) => ({
+              ...row,
+              episodeTitle: titlesByPath.get(row.fullPath) ?? row.episodeTitle,
+            })),
+          );
+        } else {
+          setRows(preview);
+        }
       }
     } catch (error) {
       setStatus(`Preview failed: ${String(error)}`);
@@ -723,8 +940,17 @@ export default function App() {
   }
 
   function clearList() {
+    const table = document.querySelector<HTMLElement>(
+      "[data-filename-table-scroll]",
+    );
+    if (table) {
+      table.scrollLeft = 0;
+      table.scrollTop = 0;
+    }
+
     setCanUndo(false);
     setRowsBeforeRename(null);
+    importedEpisodeTitlesRef.current = new Map();
     setRows([]);
     setTitle("");
     setHits([]);
@@ -742,6 +968,7 @@ export default function App() {
   async function search(queryOverride?: string) {
     if (
       provider.name !== "TVmaze" &&
+      provider.name !== "AniList" &&
       provider.name !== "TheMovieDB" &&
       provider.name !== "TheTVDB" &&
       provider.name !== "OMDb"
@@ -789,22 +1016,102 @@ export default function App() {
     }
   }
 
+  async function selectMetadataHit(
+    nextHit: Hit,
+    preserveEpisodeTitles = false,
+    bypassMismatch = false,
+  ) {
+    const filenameTitle = useFullMetadataTitle
+      ? nextHit.title
+      : filenameTitleForMetadata(nextHit);
+    const selectionRequest = ++metadataSelectionRequestRef.current;
+    episodeLoadRequestRef.current += 1;
+    previewRequestRef.current += 1;
+
+    const resetRows = rows.map((row) => ({
+      ...row,
+      episodeTitle: preserveEpisodeTitles
+        ? importedEpisodeTitlesRef.current.get(row.fullPath) ||
+          row.episodeTitle ||
+          `Episode ${row.episode}`
+        : `Episode ${row.episode}`,
+      newName: row.original,
+    }));
+
+    try {
+      const details = await api.seasonDetails(provider.name, nextHit.id);
+      if (selectionRequest !== metadataSelectionRequestRef.current) return;
+
+      const nextDetails = Array.isArray(details) ? details : [];
+      const nextSeason = Math.max(
+        1,
+        nextDetails.length ? nextDetails[0].season || 1 : 1,
+      );
+
+      const evidence = detectImportedEvidence(rows);
+      const nextMismatchKey = `${nextHit.provider}:${nextHit.id}:${nextSeason}`;
+      if (
+        !bypassMismatch &&
+        evidence &&
+        evidence.season !== nextSeason &&
+        mismatchOverrideKey !== nextMismatchKey
+      ) {
+        setMismatchEvidence(evidence);
+        setMismatchHit(nextHit);
+        setMismatchSeason(nextSeason);
+        setMetadataDialogOpen(false);
+        setMismatchOpen(true);
+        setStatus(
+          `Season mismatch: imported files indicate Season ${evidence.season}, but the selected metadata represents Season ${nextSeason}.`,
+        );
+        return;
+      }
+
+      setMismatchOpen(false);
+      flushSync(() => {
+        setRows(resetRows);
+        setSearchResult(nextHit.id);
+        setSelectedHit(nextHit);
+        setTitle(filenameTitle);
+        setSeason(nextSeason);
+        if (nextDetails.length) {
+          const validDetails = nextDetails
+            .filter((item: SeasonDetail) => item.season >= 1)
+            .map((item: SeasonDetail) => ({
+              ...item,
+              season: Math.max(1, item.season || 1),
+            }));
+
+          setSeasonDetails(
+            validDetails.length
+              ? validDetails
+              : [{ season: nextSeason, episodes: 0 }],
+          );
+          setDetectedSeasons(
+            validDetails.length
+              ? validDetails.map((item: SeasonDetail) => item.season)
+              : [nextSeason],
+          );
+        }
+        setMetadataDialogOpen(false);
+      });
+
+      await rebuild(resetRows, quotes, filenameTitle, nextSeason);
+      if (selectionRequest !== metadataSelectionRequestRef.current) return;
+      setStatus(
+        `Selected ${nextHit.title}${nextHit.year ? ` (${nextHit.year})` : ""}.`,
+      );
+    } catch (error) {
+      if (selectionRequest !== metadataSelectionRequestRef.current) return;
+      setRows(resetRows);
+      setStatus(`Metadata selection failed: ${String(error)}`);
+      playErrorSound();
+    }
+  }
+
   async function useMetadataHit() {
     if (!pendingHit) return;
-    setSelectedHit(pendingHit);
-    setSearchResult(pendingHit.id);
-    setTitle(pendingHit.title);
-    const details = await api.seasonDetails(provider.name, pendingHit.id);
-    if (Array.isArray(details) && details.length) {
-      setSeasonDetails(details);
-      setDetectedSeasons(details.map((item: SeasonDetail) => item.season));
-      setSeason(details[0].season);
-    }
-    setMetadataDialogOpen(false);
-    setStatus(
-      `Selected ${pendingHit.title}${pendingHit.year ? ` (${pendingHit.year})` : ""}.`,
-    );
-    window.setTimeout(() => void rebuild(), 0);
+    await selectMetadataHit(pendingHit);
   }
 
   async function loadTitles() {
@@ -814,6 +1121,13 @@ export default function App() {
       return;
     }
 
+    const episodeLoadRequest = ++episodeLoadRequestRef.current;
+    setRows((currentRows) =>
+      currentRows.map((row) => ({
+        ...row,
+        episodeTitle: `Episode ${row.episode}`,
+      })),
+    );
     try {
       let episodeProvider = provider.name;
       let episodeShowId = selectedHit.id;
@@ -823,6 +1137,7 @@ export default function App() {
       // through TVmaze instead of leaving the button non-functional.
       if (
         episodeProvider !== "TVmaze" &&
+        episodeProvider !== "AniList" &&
         episodeProvider !== "TheMovieDB" &&
         episodeProvider !== "TheTVDB" &&
         episodeProvider !== "OMDb"
@@ -846,6 +1161,7 @@ export default function App() {
         episodeShowId,
         season,
       );
+      if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
       if (!Array.isArray(episodes) || !episodes.length) {
         throw new Error(
           `No episode titles were returned for season ${season}.`,
@@ -892,12 +1208,31 @@ export default function App() {
       );
       playSuccessSound();
     } catch (error) {
+      if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
+      previewRequestRef.current += 1;
+      setRows((currentRows) =>
+        currentRows.map((row) => ({
+          ...row,
+          episodeTitle: `Episode ${row.episode}`,
+          renamed: row.original,
+        })),
+      );
       setStatus(`Episode loading failed: ${String(error)}`);
       playErrorSound();
     }
   }
 
   async function rename() {
+    if (seasonMismatch) {
+      setMismatchEvidence(importedEvidence);
+      setMismatchHit(selectedHit);
+      setMismatchSeason(season);
+      setMismatchOpen(true);
+      setRenameConfirmOpen(false);
+      setStatus("Resolve the metadata mismatch before renaming.");
+      playErrorSound();
+      return;
+    }
     try {
       const previousRows = rows.map((row) => ({
         ...row,
@@ -1388,44 +1723,46 @@ export default function App() {
                 onSearch={() => void search()}
                 onOpenProviderSettings={() => openSettings("providers")}
                 onSelectedMetadataChange={(nextValue) => {
-                  setSearchResult(nextValue);
                   const hit =
                     hits.find((item) => item.id === nextValue) ?? null;
-                  setSelectedHit(hit);
                   if (hit) {
-                    setTitle(hit.title);
-                    void api
-                      .seasonDetails(provider.name, hit.id)
-                      .then((details: SeasonDetail[]) => {
-                        if (Array.isArray(details) && details.length) {
-                          setSeasonDetails(details);
-                          setDetectedSeasons(
-                            details.map((item) => item.season),
-                          );
-                          setSeason(details[0].season);
-                        }
-                      });
-                    window.setTimeout(() => void rebuild(), 0);
+                    void selectMetadataHit(hit);
                   }
                 }}
                 onLoadTitles={() => void loadTitles()}
                 onNextEpisode={() => api.nextEpisode(title)}
               />
               <SidebarEpisodeControls
-                season={season}
-                seasons={
-                  seasonDetails.length
-                    ? seasonDetails
-                    : detectedSeasons.map((value) => ({
-                        season: value,
-                        episodes: 0,
-                      }))
-                }
+                season={Math.max(1, season || 1)}
+                seasons={(() => {
+                  const validSeasonDetails = seasonDetails
+                    .filter((item) => item.season >= 1)
+                    .map((item) => ({
+                      ...item,
+                      season: Math.max(1, item.season || 1),
+                    }));
+
+                  if (validSeasonDetails.length) {
+                    return validSeasonDetails;
+                  }
+
+                  const validDetectedSeasons = detectedSeasons
+                    .filter((value) => value >= 1)
+                    .map((value) => ({
+                      season: Math.max(1, value || 1),
+                      episodes: 0,
+                    }));
+
+                  return validDetectedSeasons.length
+                    ? validDetectedSeasons
+                    : [{ season: 1, episodes: 0 }];
+                })()}
                 selectedShow={selectedHit}
                 firstEpisode={first}
                 maxFirstEpisode={maxFirstEpisode}
                 disabled={!rows.length}
-                onSeasonChange={(nextSeason) => {
+                onSeasonChange={(requestedSeason) => {
+                  const nextSeason = Math.max(1, requestedSeason || 1);
                   setSeason(nextSeason);
                   const resetTitles = rows.map((row) => ({
                     ...row,
@@ -1458,6 +1795,7 @@ export default function App() {
                 customNaming={customNaming}
                 templatePreview={templatePreview}
                 quotes={quotes}
+                useFullMetadataTitle={useFullMetadataTitle}
                 onFormatChange={(nextValue) => {
                   setFormat(nextValue);
                   window.setTimeout(() => void rebuild(), 0);
@@ -1467,6 +1805,17 @@ export default function App() {
                 onQuotesChange={(checked) => {
                   setQuotes(checked);
                   void rebuild(rows, checked);
+                }}
+                onUseFullMetadataTitleChange={(checked) => {
+                  setUseFullMetadataTitle(checked);
+                  const nextTitle =
+                    checked && selectedHit
+                      ? selectedHit.title
+                      : selectedHit
+                        ? filenameTitleForMetadata(selectedHit)
+                        : title;
+                  setTitle(nextTitle);
+                  void rebuild(rows, quotes, nextTitle, season, true);
                 }}
                 onOpenSettings={() => openSettings("general")}
               />
@@ -1529,6 +1878,7 @@ export default function App() {
                 void updateEpisodeTitle(index, episodeTitle)
               }
               onColumnResize={startColumnResize}
+              onAddFolder={() => void chooseFolder()}
             />
           </section>
         </main>
@@ -1545,6 +1895,64 @@ export default function App() {
           onSearch={(query) => void search(query)}
           onPendingHitChange={setPendingHit}
           onUseSelected={() => void useMetadataHit()}
+        />
+        <MetadataMismatchDialog
+          open={mismatchOpen}
+          imported={mismatchEvidence}
+          selected={mismatchHit}
+          selectedSeason={mismatchSeason}
+          onUseImportedSeason={() => {
+            if (!mismatchEvidence) return;
+            const importedSeason = mismatchEvidence.season;
+            const importedBase = normalizedSeriesTitle(mismatchEvidence.title);
+            const matchingHit = hits.find(
+              (hit) =>
+                hit.mediaType?.toUpperCase() === "TV" &&
+                metadataSeasonFromTitle(hit) === importedSeason &&
+                normalizedSeriesTitle(filenameTitleForMetadata(hit)) ===
+                  importedBase,
+            );
+
+            setMismatchOpen(false);
+            setMismatchOverrideKey("");
+            if (
+              selectedHit &&
+              metadataSeasonFromTitle(selectedHit) === importedSeason &&
+              normalizedSeriesTitle(filenameTitleForMetadata(selectedHit)) ===
+                importedBase
+            ) {
+              setStatus(`Keeping imported Season ${importedSeason}.`);
+              return;
+            }
+            if (matchingHit) {
+              void selectMetadataHit(matchingHit, true, true);
+              setStatus(
+                `Switching to matching Season ${importedSeason} metadata.`,
+              );
+              return;
+            }
+
+            setStatus(
+              `No matching Season ${importedSeason} metadata result is loaded. Choose or search for the correct result.`,
+            );
+            playErrorSound();
+          }}
+          onChooseAnother={() => {
+            setMismatchOpen(false);
+            setMismatchOverrideKey("");
+            window.setTimeout(() => setMetadataDialogOpen(true), 160);
+            setStatus("Choose metadata that matches the imported files.");
+          }}
+          onContinueAnyway={() => {
+            if (!mismatchHit) return;
+            const key = `${mismatchHit.provider}:${mismatchHit.id}:${mismatchSeason}`;
+            setMismatchOverrideKey(key);
+            setMismatchOpen(false);
+            void selectMetadataHit(mismatchHit, false, true);
+            setStatus(
+              `Continuing with Season ${mismatchSeason} despite the imported-file warning.`,
+            );
+          }}
         />
         <RenameConfirmDialog
           open={renameConfirmOpen}

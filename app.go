@@ -190,16 +190,38 @@ func (a *App) PickFolder() (ScanResult, error) {
 	if err != nil || dir == "" {
 		return ScanResult{}, err
 	}
+	return a.scanFolder(dir)
+}
+
+func (a *App) ScanFolder(path string) (ScanResult, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ScanResult{}, errors.New("drop a folder containing MKV files")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return ScanResult{}, err
+	}
+	if !info.IsDir() {
+		return ScanResult{}, errors.New("drop a folder, not an individual file")
+	}
+	return a.scanFolder(path)
+}
+
+func (a *App) scanFolder(dir string) (ScanResult, error) {
 	a.folder = dir
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ScanResult{}, err
 	}
 	var names []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".mkv") {
-			names = append(names, e.Name())
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.EqualFold(filepath.Ext(entry.Name()), ".mkv") {
+			names = append(names, entry.Name())
 		}
+	}
+	if len(names) == 0 {
+		return ScanResult{}, errors.New("the selected folder does not contain MKV files")
 	}
 	sort.Strings(names)
 	rows := make([]FileRow, 0, len(names))
@@ -207,35 +229,35 @@ func (a *App) PickFolder() (ScanResult, error) {
 	detectedTitle := ""
 	selectedSeason := 1
 	rx := regexp.MustCompile(`(?i)^(.+?)[ ._-]+S(\d{1,2})[ ._-]*(?:E|EP)(\d{1,3})`)
-	for i, n := range names {
-		ep := i + 1
-		if m := rx.FindStringSubmatch(strings.TrimSuffix(n, filepath.Ext(n))); len(m) > 0 {
+	for index, name := range names {
+		episode := index + 1
+		if match := rx.FindStringSubmatch(strings.TrimSuffix(name, filepath.Ext(name))); len(match) > 0 {
 			if detectedTitle == "" {
-				detectedTitle = strings.TrimSpace(regexp.MustCompile(`[._]+`).ReplaceAllString(m[1], " "))
+				detectedTitle = strings.TrimSpace(regexp.MustCompile(`[._]+`).ReplaceAllString(match[1], " "))
 			}
-			if s, e := strconv.Atoi(m[2]); e == nil {
-				seasonsSet[s] = true
-				selectedSeason = s
+			if season, parseErr := strconv.Atoi(match[2]); parseErr == nil {
+				seasonsSet[season] = true
+				selectedSeason = season
 			}
-			if x, e := strconv.Atoi(m[3]); e == nil {
-				ep = x
+			if detected, parseErr := strconv.Atoi(match[3]); parseErr == nil {
+				episode = detected
 			}
 		}
 		rows = append(rows, FileRow{
-			Original:        n,
-			NewName:         n,
-			FullPath:        filepath.Join(dir, n),
+			Original:        name,
+			NewName:         name,
+			FullPath:        filepath.Join(dir, name),
 			Included:        true,
-			Episode:         ep,
-			DetectedEpisode: ep,
+			Episode:         episode,
+			DetectedEpisode: episode,
 		})
 	}
 	if detectedTitle == "" {
 		detectedTitle = filepath.Base(dir)
 	}
 	var seasons []int
-	for s := range seasonsSet {
-		seasons = append(seasons, s)
+	for season := range seasonsSet {
+		seasons = append(seasons, season)
 	}
 	if len(seasons) == 0 {
 		seasons = []int{1}
