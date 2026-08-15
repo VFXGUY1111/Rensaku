@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import type { Hit } from "../types/metadata";
+import type { SeasonVerificationResult } from "../utils/seasonVerification.js";
 
 type ImportedEvidence = {
   title: string;
@@ -17,6 +18,7 @@ type Props = {
   importedMetadata: Hit | null;
   selected: Hit | null;
   selectedSeason: number;
+  verification?: SeasonVerificationResult | null;
   onUseImportedSeason: () => void;
   showChooseAnother?: boolean;
   onChooseAnother: () => void;
@@ -32,6 +34,7 @@ export function MetadataMismatchDialog({
   importedMetadata,
   selected,
   selectedSeason,
+  verification = null,
   onUseImportedSeason,
   showChooseAnother = true,
   onChooseAnother,
@@ -39,14 +42,15 @@ export function MetadataMismatchDialog({
 }: Props) {
   if (!imported || !selected) return null;
   const episodeRangeConflict =
-    Boolean(selected.episodeCount) && imported.lastEpisode > (selected.episodeCount || 0);
+    Boolean(selected.episodeCount) &&
+    imported.lastEpisode > (selected.episodeCount || 0);
 
   return (
     <Dialog.Root open={open} onOpenChange={() => {}}>
       <Dialog.Portal>
         <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[26000]! bg-black/50!" />
         <Dialog.Content
-          className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[26001]! w-[min(760px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! rounded-[12px]! border! border-[var(--border)]! bg-[var(--panel)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_rgb(0_0_0/65%)]! outline-none!"
+          className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[26001]! max-h-[calc(100vh-32px)]! w-[min(760px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! overflow-y-auto! rounded-[12px]! border! border-[var(--border)]! bg-[var(--panel)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_rgb(0_0_0/65%)]! outline-none!"
           aria-describedby="metadata-mismatch-description"
         >
           <div className="mb-4 flex items-start gap-3">
@@ -55,8 +59,12 @@ export function MetadataMismatchDialog({
               <Dialog.Title className="m-0 text-[19px] font-semibold">
                 Metadata selection does not match imported files
               </Dialog.Title>
-              <Dialog.Description id="metadata-mismatch-description" className="mt-1 text-[12px] leading-5 text-[var(--muted)]">
-                Review the detected files and selected metadata before creating rename targets.
+              <Dialog.Description
+                id="metadata-mismatch-description"
+                className="mt-1 text-[12px] leading-5 text-[var(--muted)]"
+              >
+                Review the detected files and selected metadata before creating
+                rename targets.
               </Dialog.Description>
             </div>
           </div>
@@ -73,22 +81,32 @@ export function MetadataMismatchDialog({
                   Imported files appear to be
                 </div>
                 <strong className="block text-[15px] leading-5">
-                  {importedMetadata?.title || imported.title || "Detected series"}
+                  {importedMetadata?.title ||
+                    imported.title ||
+                    "Detected series"}
                 </strong>
                 <div className="mt-2 grid gap-1 text-[12px] text-[var(--secondary)]">
                   {importedMetadata ? (
                     <span>
                       {importedMetadata.provider}
-                      {importedMetadata.year ? ` · ${importedMetadata.year}` : ""}
+                      {importedMetadata.year
+                        ? ` · ${importedMetadata.year}`
+                        : ""}
                     </span>
                   ) : null}
                   <span>Season {imported.season}</span>
-                  <span>Episodes {imported.firstEpisode} to {imported.lastEpisode}</span>
+                  <span>
+                    Episodes {imported.firstEpisode} to {imported.lastEpisode}
+                  </span>
                   <span>
                     {imported.fileCount} selected file
                     {imported.fileCount === 1 ? "" : "s"}
                   </span>
-                  <span className="mt-auto pt-1">Evidence: filename season markers</span>
+                  <span className="mt-auto pt-1">
+                    Evidence: {verification
+                      ? "episode-title verification"
+                      : "filename season markers"}
+                  </span>
                 </div>
               </div>
             </section>
@@ -103,14 +121,17 @@ export function MetadataMismatchDialog({
                 <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
                   Selected metadata
                 </div>
-                <strong className="block text-[15px] leading-5">{selected.title}</strong>
+                <strong className="block text-[15px] leading-5">
+                  {selected.title}
+                </strong>
                 <div className="mt-2 grid gap-1 text-[12px] text-[var(--secondary)]">
                   <span>
                     {selected.provider}
                     {selected.year ? ` · ${selected.year}` : ""}
                   </span>
                   <span>
-                    {selected.mediaType || selected.contentType || "Series"} · Season {selectedSeason}
+                    {selected.mediaType || selected.contentType || "Series"} ·
+                    Season {selectedSeason}
                   </span>
                   {selected.episodeCount ? (
                     <span className="mt-auto pt-1">
@@ -128,13 +149,36 @@ export function MetadataMismatchDialog({
           </div>
 
           <div className="my-4 rounded-lg border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_8%,transparent)] px-4 py-3 text-[12px] leading-5">
-            <strong>Season mismatch:</strong> imported files indicate Season {imported.season}, but the selected metadata represents Season {selectedSeason}.
+            <strong>Season mismatch:</strong> imported files indicate Season{" "}
+            {imported.season}, but the selected metadata represents Season{" "}
+            {selectedSeason}.
             {episodeRangeConflict ? (
-              <div><strong>Episode-range conflict:</strong> imported files include Episode {imported.lastEpisode}, but the selected release contains {selected.episodeCount} episodes.</div>
+              <div>
+                <strong>Episode-range conflict:</strong> imported files include
+                Episode {imported.lastEpisode}, but the selected release
+                contains {selected.episodeCount} episodes.
+              </div>
             ) : null}
           </div>
 
-          <div className="flex flex-wrap justify-end gap-2">
+          {verification ? (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12px] text-[var(--secondary)]">
+              <strong className="mb-1 block text-[var(--text)]">
+                Episode-title verification
+              </strong>
+              <span className="block">
+                Season {verification.recommendedSeason} matched{" "}
+                {verification.matchedTitles} of {verification.comparableTitles}{" "}
+                comparable titles.
+              </span>
+              <span className="block">
+                Confidence {verification.confidence.toFixed(1)}% · Lead{" "}
+                {verification.lead.toFixed(1)} percentage points
+              </span>
+            </div>
+          ) : null}
+
+          <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-4">
             {showChooseAnother ? (
               <button
                 type="button"
@@ -144,11 +188,20 @@ export function MetadataMismatchDialog({
                 Choose another result
               </button>
             ) : null}
-            <button type="button" className={`${button} border-[var(--border-strong)]! bg-[var(--surface-hover)]! text-[var(--text)]!`} onClick={onContinueAnyway}>
+            <button
+              type="button"
+              className={`${button} border-[var(--border-strong)]! bg-[var(--surface-hover)]! text-[var(--text)]!`}
+              onClick={onContinueAnyway}
+            >
               Continue with Season {selectedSeason} anyway
             </button>
-            <button type="button" className={`${button} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`} onClick={onUseImportedSeason}>
-              Use imported Season {imported.season}
+            <button
+              type="button"
+              className={`${button} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}
+              onClick={onUseImportedSeason}
+            >
+              {verification ? "Use detected" : "Use imported"} Season{" "}
+              {imported.season}
             </button>
           </div>
         </Dialog.Content>

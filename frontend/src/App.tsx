@@ -24,6 +24,11 @@ import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
 import { SidebarNamingControls } from "./components/SidebarNamingControls";
 import { SidebarActions } from "./components/SidebarActions";
 import { type Hit, type SeasonDetail } from "./types/metadata";
+import {
+  verifySeasonTitles,
+  type SeasonVerificationResult,
+} from "./utils/seasonVerification.js";
+import { buildSeasonMetadata } from "./utils/seasonMetadata.js";
 import type {
   FilenameColumn,
   FilenameColumnWidths,
@@ -568,6 +573,8 @@ export default function App() {
   const [mismatchOverrideKey, setMismatchOverrideKey] = useState("");
   const [mismatchFromSeasonSelector, setMismatchFromSeasonSelector] =
     useState(false);
+  const [mismatchVerification, setMismatchVerification] =
+    useState<SeasonVerificationResult | null>(null);
 
   const [searchResult, setSearchResult] = useState("");
   const [metadataDialogOpen, setMetadataDialogOpen] = useState(false);
@@ -746,6 +753,23 @@ export default function App() {
       episodeCount: importedDetail?.episodes || baseHit.episodeCount,
     };
   }, [hits, importedEvidence, seasonDetails, selectedHit]);
+
+  const mismatchImportedMetadata = useMemo(() => {
+    if (!mismatchVerification || !mismatchEvidence || !mismatchHit) {
+      return importedMetadataHit;
+    }
+
+    const detectedDetail = seasonDetails.find(
+      (item) => item.season === mismatchEvidence.season,
+    );
+    return buildSeasonMetadata(mismatchHit, detectedDetail);
+  }, [
+    importedMetadataHit,
+    mismatchEvidence,
+    mismatchHit,
+    mismatchVerification,
+    seasonDetails,
+  ]);
 
   const ready = useMemo(
     () => rows.filter((row) => row.included).length,
@@ -1054,6 +1078,37 @@ export default function App() {
     }
   }
 
+  async function verifyAmbiguousImportedSeason(
+    nextHit: Hit,
+    details: SeasonDetail[],
+  ) {
+    if (detectImportedEvidence(rows)) return null;
+    const imported = rows
+      .filter((row) => row.included)
+      .map((row) => ({
+        number: row.detectedEpisode || row.episode,
+        title: importedEpisodeTitlesRef.current.get(row.fullPath) || "",
+      }));
+    const comparableCount = imported.filter(
+      (episode) =>
+        episode.title.trim() && !/^episode\s+\d+$/i.test(episode.title.trim()),
+    ).length;
+    if (comparableCount < 4) return null;
+    const seasonEpisodes = await Promise.all(
+      details
+        .filter((item) => item.season > 0)
+        .map(async (item) => ({
+          season: item.season,
+          episodes: await api.episodes(
+            nextHit.provider,
+            nextHit.id,
+            item.season,
+          ),
+        })),
+    );
+    return verifySeasonTitles(imported, seasonEpisodes);
+  }
+
   async function selectMetadataHit(
     nextHit: Hit,
     preserveEpisodeTitles = false,
@@ -1097,12 +1152,58 @@ export default function App() {
         : nextHit;
 
       const nextMismatchKey = `${nextHit.provider}:${nextHit.id}:${nextSeason}`;
+      const verification = evidence
+        ? null
+        : await verifyAmbiguousImportedSeason(nextHit, nextDetails);
+      if (selectionRequest !== metadataSelectionRequestRef.current) return;
+      if (
+        !bypassMismatch &&
+        verification?.strongEvidence &&
+        verification.recommendedSeason &&
+        verification.recommendedSeason !== nextSeason
+      ) {
+        const includedRows = rows.filter((row) => row.included);
+        const validDetails = nextDetails
+          .filter((item: SeasonDetail) => item.season >= 1)
+          .map((item: SeasonDetail) => ({
+            ...item,
+            season: Math.max(1, item.season || 1),
+          }));
+        setSeasonDetails(
+          validDetails.length
+            ? validDetails
+            : [{ season: nextSeason, episodes: 0 }],
+        );
+        setDetectedSeasons(
+          validDetails.length
+            ? validDetails.map((item: SeasonDetail) => item.season)
+            : [nextSeason],
+        );
+        setMismatchVerification(verification);
+        setMismatchEvidence({
+          title: filenameTitleForMetadata(nextHit),
+          season: verification.recommendedSeason,
+          firstEpisode: Math.min(...includedRows.map((row) => row.episode)),
+          lastEpisode: Math.max(...includedRows.map((row) => row.episode)),
+          fileCount: includedRows.length,
+        });
+        setMismatchHit(resolvedHit);
+        setMismatchSeason(nextSeason);
+        setMismatchFromSeasonSelector(false);
+        setMetadataDialogOpen(false);
+        setMismatchOpen(true);
+        setStatus(
+          `Episode-title verification indicates Season ${verification.recommendedSeason}, but the selected metadata represents Season ${nextSeason}.`,
+        );
+        return;
+      }
       if (
         !bypassMismatch &&
         evidence &&
         evidence.season !== nextSeason &&
         mismatchOverrideKey !== nextMismatchKey
       ) {
+        setMismatchVerification(null);
         setMismatchEvidence(evidence);
         setMismatchHit(resolvedHit);
         setMismatchSeason(nextSeason);
@@ -1859,6 +1960,7 @@ export default function App() {
                     evidence.season !== nextSeason &&
                     seasonalHit
                   ) {
+                    setMismatchVerification(null);
                     setMismatchEvidence(evidence);
                     setMismatchHit(seasonalHit);
                     setMismatchSeason(nextSeason);
@@ -1993,9 +2095,10 @@ export default function App() {
         <MetadataMismatchDialog
           open={mismatchOpen}
           imported={mismatchEvidence}
-          importedMetadata={importedMetadataHit}
+          importedMetadata={mismatchImportedMetadata}
           selected={mismatchHit}
           selectedSeason={mismatchSeason}
+          verification={mismatchVerification}
           showChooseAnother={!mismatchFromSeasonSelector}
           onUseImportedSeason={() => {
             if (!mismatchEvidence) return;
@@ -2008,6 +2111,37 @@ export default function App() {
               setStatus(`Keeping imported Season ${importedSeason}.`);
               return;
             }
+
+            if (mismatchVerification && mismatchHit) {
+              const detectedTitle = filenameTitleForMetadata(mismatchHit);
+              const preservedRows = rows.map((row) => ({
+                ...row,
+                episodeTitle:
+                  importedEpisodeTitlesRef.current.get(row.fullPath) ||
+                  row.episodeTitle ||
+                  `Episode ${row.episode}`,
+              }));
+
+              setMismatchOpen(false);
+              setMismatchVerification(null);
+              setMismatchOverrideKey("");
+              setSearchResult(mismatchHit.id);
+              setSelectedHit(mismatchHit);
+              setTitle(detectedTitle);
+              setSeason(importedSeason);
+              setMetadataDialogOpen(false);
+
+              void rebuild(
+                preservedRows,
+                quotes,
+                detectedTitle,
+                importedSeason,
+                true,
+              );
+              setStatus(`Using detected Season ${importedSeason}.`);
+              return;
+            }
+
             const importedBase = normalizedSeriesTitle(mismatchEvidence.title);
             const matchingHit = hits.find(
               (hit) =>
@@ -2018,6 +2152,7 @@ export default function App() {
             );
 
             setMismatchOpen(false);
+            setMismatchVerification(null);
             setMismatchOverrideKey("");
             if (
               selectedHit &&
@@ -2043,6 +2178,7 @@ export default function App() {
           }}
           onChooseAnother={() => {
             setMismatchOpen(false);
+            setMismatchVerification(null);
             setMismatchOverrideKey("");
             if (mismatchFromSeasonSelector) {
               setMismatchFromSeasonSelector(false);
@@ -2058,9 +2194,9 @@ export default function App() {
             if (!mismatchHit) return;
             const key = `${mismatchHit.provider}:${mismatchHit.id}:${mismatchSeason}`;
             setMismatchOverrideKey(key);
-            setMismatchOpen(false);
 
             if (mismatchFromSeasonSelector) {
+              setMismatchOpen(false);
               const approvedHit = mismatchHit;
               setMismatchFromSeasonSelector(false);
               applyApprovedSeason(mismatchSeason, approvedHit);
@@ -2070,6 +2206,59 @@ export default function App() {
               return;
             }
 
+            if (mismatchVerification) {
+              const selectedTitle = filenameTitleForMetadata(mismatchHit);
+              const placeholderRows = rows.map((row) => ({
+                ...row,
+                episodeTitle: `Episode ${row.episode}`,
+                newName: row.original,
+              }));
+
+              // Prepare the final placeholder-based filenames while the dialog
+              // still covers the table. Commit the complete result once so the
+              // Renamed column does not render an intermediate S01 frame.
+              void (async () => {
+                let finalRows = placeholderRows;
+
+                try {
+                  const preview = await api.preview(
+                    placeholderRows,
+                    selectedTitle,
+                    mismatchSeason,
+                    first,
+                    format === "custom" ? customNaming : format,
+                    quotes,
+                  );
+
+                  if (Array.isArray(preview)) {
+                    finalRows = preview;
+                  }
+                } catch {
+                  finalRows = placeholderRows;
+                }
+
+                flushSync(() => {
+                  setMismatchVerification(null);
+                  setSearchResult(mismatchHit.id);
+                  setSelectedHit(mismatchHit);
+                  setTitle(selectedTitle);
+                  setSeason(mismatchSeason);
+                  setMetadataDialogOpen(false);
+                  setRows(finalRows);
+                });
+
+                window.requestAnimationFrame(() => {
+                  setMismatchOpen(false);
+                });
+
+                setStatus(
+                  `Continuing with Season ${mismatchSeason} despite the episode-title verification warning. Load episode titles to retrieve titles for this season.`,
+                );
+              })();
+              return;
+            }
+
+            setMismatchOpen(false);
             void selectMetadataHit(mismatchHit, false, true);
             setStatus(
               `Continuing with Season ${mismatchSeason} despite the imported-file warning.`,
