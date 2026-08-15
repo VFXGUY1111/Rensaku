@@ -310,6 +310,13 @@ func sanitize(v string) string {
 	v = regexp.MustCompile(`\s+`).ReplaceAllString(v, " ")
 	return strings.Trim(v, " .-")
 }
+
+func dottedFilenamePart(v string) string {
+	v = sanitize(v)
+	v = regexp.MustCompile(`[^\p{L}\p{N}]+`).ReplaceAllString(v, ".")
+	v = regexp.MustCompile(`\.{2,}`).ReplaceAllString(v, ".")
+	return strings.Trim(v, ".")
+}
 func (a *App) BuildPreview(
 	rows []FileRow,
 	title string,
@@ -329,7 +336,19 @@ func (a *App) BuildPreview(
 		first = 9999
 	}
 
+	format = strings.TrimSpace(format)
+	if format == "" {
+		for index := range rows {
+			rows[index].NewName = rows[index].Original
+		}
+		return rows
+	}
+
+	dottedFormat := format == "{title}.S{season}E{episode}.{episodeTitle}"
 	title = sanitize(title)
+	if dottedFormat {
+		title = dottedFilenamePart(title)
+	}
 
 	if len(rows) == 0 {
 		return rows
@@ -432,6 +451,9 @@ func (a *App) BuildPreview(
 		rows[index].EpisodeTitle = episodeTitle
 
 		formattedEpisodeTitle := episodeTitle
+		if dottedFormat {
+			formattedEpisodeTitle = dottedFilenamePart(formattedEpisodeTitle)
+		}
 
 		if quotes && formattedEpisodeTitle != "" {
 			formattedEpisodeTitle =

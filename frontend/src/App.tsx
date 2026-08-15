@@ -28,6 +28,11 @@ import {
   verifySeasonTitles,
   type SeasonVerificationResult,
 } from "./utils/seasonVerification.js";
+import {
+  DEFAULT_CUSTOM_TEMPLATE,
+  isCustomTemplateValid,
+  safeTemplatePreview,
+} from "./utils/filenameTemplate.js";
 import { buildSeasonMetadata } from "./utils/seasonMetadata.js";
 import type {
   FilenameColumn,
@@ -254,7 +259,7 @@ const googleFontFamilies = new Set([
 const formats = [
   {
     label: "Title S01 E01 - Episode Title",
-    value: "{title} S{season} E{episode} - {episodeTitle}",
+    value: DEFAULT_CUSTOM_TEMPLATE,
   },
   {
     label: "Title - S01E01 - Episode Title",
@@ -549,7 +554,7 @@ export default function App() {
   const showFontInputError = Boolean(fontUrl.trim()) && !validFontInput;
   const [addedFonts, setAddedFonts] = useState<string[]>([]);
   const [customNaming, setCustomNaming] = useState(
-    "{title} S{season} E{episode} - {episodeTitle}",
+    DEFAULT_CUSTOM_TEMPLATE,
   );
 
   const [status, setStatus] = useState("Ready. Add a folder to begin.");
@@ -663,10 +668,14 @@ export default function App() {
     );
     setCustomNaming(
       localStorage.getItem("aniloom-custom-naming") ||
-        "{title} S{season} E{episode} - {episodeTitle}",
+        DEFAULT_CUSTOM_TEMPLATE,
     );
     setFormat(
       localStorage.getItem("aniloom-filename-format") || formats[0].value,
+    );
+    setQuotes(localStorage.getItem("aniloom-filename-quotes") === "true");
+    setUseFullMetadataTitle(
+      localStorage.getItem("aniloom-full-metadata-title") === "true",
     );
     void load();
   }, []);
@@ -780,11 +789,14 @@ export default function App() {
 
   const someRowsIncluded = ready > 0 && ready < rows.length;
 
+  const customTemplateValid = isCustomTemplateValid(format, customNaming);
+
   const hasPendingRenames = useMemo(
     () =>
+      customTemplateValid &&
       !seasonMismatch &&
       rows.some((row) => row.included && row.original !== row.newName),
-    [rows, seasonMismatch],
+    [rows, seasonMismatch, customTemplateValid],
   );
 
   const pendingRenameCount = useMemo(
@@ -820,6 +832,10 @@ export default function App() {
       return "Resolve the metadata mismatch before renaming";
     }
 
+    if (!customTemplateValid) {
+      return "Enter a custom template or reset to the default";
+    }
+
     if (pendingRenameCount > 0) {
       return `${pendingRenameCount} file${
         pendingRenameCount === 1 ? "" : "s"
@@ -838,7 +854,7 @@ export default function App() {
 
     const savedNaming =
       localStorage.getItem("aniloom-custom-naming") ||
-      "{title} S{season} E{episode} - {episodeTitle}";
+      DEFAULT_CUSTOM_TEMPLATE;
 
     return (
       JSON.stringify(draft) !== JSON.stringify(settings) ||
@@ -849,7 +865,7 @@ export default function App() {
 
   const templatePreview = useMemo(
     () =>
-      (format === "custom" ? customNaming : format)
+      safeTemplatePreview(format, customNaming, "Current filename")
         .replace("{title}", title || "Title")
         .replace("{season}", String(Math.max(1, season || 1)).padStart(2, "0"))
         .replace("{episode}", String(first).padStart(2, "0"))
@@ -965,6 +981,7 @@ export default function App() {
     titleOverride = title,
     seasonOverride = season,
     preserveEpisodeTitles = false,
+    formatOverride = format,
   ) {
     if (!source.length) {
       return;
@@ -977,7 +994,7 @@ export default function App() {
         titleOverride,
         seasonOverride,
         first,
-        format === "custom" ? customNaming : format,
+        formatOverride === "custom" ? customNaming : formatOverride,
         quotesOverride,
       );
 
@@ -1477,6 +1494,11 @@ export default function App() {
       localStorage.setItem("aniloom-added-fonts", JSON.stringify(addedFonts));
       localStorage.setItem("aniloom-custom-naming", customNaming);
       localStorage.setItem("aniloom-filename-format", format);
+      localStorage.setItem("aniloom-filename-quotes", String(quotes));
+      localStorage.setItem(
+        "aniloom-full-metadata-title",
+        String(useFullMetadataTitle),
+      );
 
       if (nextSettings.soundEffects) {
         playTone(720, 0.07, true);
@@ -1530,10 +1552,14 @@ export default function App() {
     );
     setCustomNaming(
       localStorage.getItem("aniloom-custom-naming") ||
-        "{title} S{season} E{episode} - {episodeTitle}",
+        DEFAULT_CUSTOM_TEMPLATE,
     );
     setFormat(
       localStorage.getItem("aniloom-filename-format") || formats[0].value,
+    );
+    setQuotes(localStorage.getItem("aniloom-filename-quotes") === "true");
+    setUseFullMetadataTitle(
+      localStorage.getItem("aniloom-full-metadata-title") === "true",
     );
     setFontOpen(false);
     setAccentOpen(false);
@@ -1990,14 +2016,42 @@ export default function App() {
                 ]}
                 customNaming={customNaming}
                 templatePreview={templatePreview}
+                customTemplateValid={customTemplateValid}
                 quotes={quotes}
                 useFullMetadataTitle={useFullMetadataTitle}
                 onFormatChange={(nextValue) => {
                   setFormat(nextValue);
-                  window.setTimeout(() => void rebuild(), 0);
+                  void rebuild(
+                    rows,
+                    quotes,
+                    title,
+                    season,
+                    false,
+                    nextValue,
+                  );
                 }}
                 onCustomNamingChange={setCustomNaming}
-                onCustomNamingBlur={() => void rebuild()}
+                onCustomNamingBlur={() => {
+                  if (!customTemplateValid) {
+                    setRows((current) =>
+                      current.map((row) => ({ ...row, newName: row.original })),
+                    );
+                    return;
+                  }
+                  void rebuild();
+                }}
+                onResetCustomNaming={() => {
+                  setCustomNaming(DEFAULT_CUSTOM_TEMPLATE);
+                  setFormat("custom");
+                  void rebuild(
+                    rows,
+                    quotes,
+                    title,
+                    season,
+                    false,
+                    "custom",
+                  );
+                }}
                 onQuotesChange={(checked) => {
                   setQuotes(checked);
                   void rebuild(rows, checked);
@@ -2282,6 +2336,9 @@ export default function App() {
           customNaming={customNaming}
           format={format}
           templatePreview={templatePreview}
+          customTemplateValid={customTemplateValid}
+          quotes={quotes}
+          useFullMetadataTitle={useFullMetadataTitle}
           valid={valid}
           credentialItems={credentialItems}
           accentChoices={accentChoices}
@@ -2303,12 +2360,27 @@ export default function App() {
           }}
           onFormatChange={(nextFormat) => {
             setFormat(nextFormat);
-            if (nextFormat !== "custom") void rebuild();
+            if (nextFormat !== "custom") {
+              void rebuild(
+                rows,
+                quotes,
+                title,
+                season,
+                false,
+                nextFormat,
+              );
+            }
           }}
           onCustomNamingChange={(value) => {
             setCustomNaming(value);
             setFormat("custom");
           }}
+          onResetCustomNaming={() => {
+            setCustomNaming(DEFAULT_CUSTOM_TEMPLATE);
+            setFormat("custom");
+          }}
+          onQuotesChange={setQuotes}
+          onUseFullMetadataTitleChange={setUseFullMetadataTitle}
           onValidate={(key) => void validate(key)}
           onCheckAllSources={() => void checkAllSources()}
           onCancel={cancelSettings}

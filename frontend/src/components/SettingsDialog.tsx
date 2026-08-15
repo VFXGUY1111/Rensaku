@@ -30,6 +30,9 @@ type Props = {
   customNaming: string;
   format: string;
   templatePreview: string;
+  customTemplateValid: boolean;
+  quotes: boolean;
+  useFullMetadataTitle: boolean;
   valid: Record<string, string>;
   credentialItems: CredentialItem[];
   accentChoices: AccentChoice[];
@@ -46,6 +49,9 @@ type Props = {
   onTestSound: () => void;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (value: string) => void;
+  onResetCustomNaming: () => void;
+  onQuotesChange: (checked: boolean) => void;
+  onUseFullMetadataTitleChange: (checked: boolean) => void;
   onValidate: (key: CredentialKey) => void;
   onCheckAllSources: () => void;
   onCancel: () => void;
@@ -132,8 +138,16 @@ export function SettingsDialog(p: Props) {
                   formats={p.formats}
                   customNaming={p.customNaming}
                   preview={p.templatePreview}
+                  customTemplateValid={p.customTemplateValid}
+                  quotes={p.quotes}
+                  useFullMetadataTitle={p.useFullMetadataTitle}
                   onFormatChange={p.onFormatChange}
                   onCustomNamingChange={p.onCustomNamingChange}
+                  onResetCustomNaming={p.onResetCustomNaming}
+                  onQuotesChange={p.onQuotesChange}
+                  onUseFullMetadataTitleChange={
+                    p.onUseFullMetadataTitleChange
+                  }
                 />
               )}
               {p.tab === "providers" && (
