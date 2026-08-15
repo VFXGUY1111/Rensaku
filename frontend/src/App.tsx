@@ -566,6 +566,8 @@ export default function App() {
   const [mismatchHit, setMismatchHit] = useState<Hit | null>(null);
   const [mismatchSeason, setMismatchSeason] = useState(1);
   const [mismatchOverrideKey, setMismatchOverrideKey] = useState("");
+  const [mismatchFromSeasonSelector, setMismatchFromSeasonSelector] =
+    useState(false);
 
   const [searchResult, setSearchResult] = useState("");
   const [metadataDialogOpen, setMetadataDialogOpen] = useState(false);
@@ -708,6 +710,42 @@ export default function App() {
     importedEvidence.season !== season &&
     mismatchOverrideKey !== mismatchKey,
   );
+
+  const importedMetadataHit = useMemo(() => {
+    if (!importedEvidence) return null;
+
+    const importedBase = normalizedSeriesTitle(importedEvidence.title);
+    const baseHit =
+      selectedHit &&
+      normalizedSeriesTitle(filenameTitleForMetadata(selectedHit)) ===
+        importedBase
+        ? selectedHit
+        : (hits.find(
+            (hit) =>
+              normalizedSeriesTitle(filenameTitleForMetadata(hit)) ===
+              importedBase,
+          ) ?? null);
+
+    if (!baseHit) return null;
+
+    const importedDetail = seasonDetails.find(
+      (item) => item.season === importedEvidence.season,
+    ) as
+      | (SeasonDetail & {
+          title?: string;
+          poster?: string;
+          year?: number;
+        })
+      | undefined;
+
+    return {
+      ...baseHit,
+      title: importedDetail?.title || filenameTitleForMetadata(baseHit),
+      poster: importedDetail?.poster || undefined,
+      year: importedDetail?.year || baseHit.year,
+      episodeCount: importedDetail?.episodes || baseHit.episodeCount,
+    };
+  }, [hits, importedEvidence, seasonDetails, selectedHit]);
 
   const ready = useMemo(
     () => rows.filter((row) => row.included).length,
@@ -1043,12 +1081,21 @@ export default function App() {
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
 
       const nextDetails = Array.isArray(details) ? details : [];
-      const nextSeason = Math.max(
-        1,
-        nextDetails.length ? nextDetails[0].season || 1 : 1,
-      );
-
       const evidence = detectImportedEvidence(rows);
+      const importedSeasonDetail = evidence
+        ? nextDetails.find(
+            (item: SeasonDetail) => item.season === evidence.season,
+          )
+        : undefined;
+      const preferredSeasonDetail = importedSeasonDetail ?? nextDetails[0];
+      const nextSeason = Math.max(1, preferredSeasonDetail?.season || 1);
+      const resolvedHit: Hit = preferredSeasonDetail?.episodes
+        ? {
+            ...nextHit,
+            episodeCount: preferredSeasonDetail.episodes,
+          }
+        : nextHit;
+
       const nextMismatchKey = `${nextHit.provider}:${nextHit.id}:${nextSeason}`;
       if (
         !bypassMismatch &&
@@ -1057,8 +1104,9 @@ export default function App() {
         mismatchOverrideKey !== nextMismatchKey
       ) {
         setMismatchEvidence(evidence);
-        setMismatchHit(nextHit);
+        setMismatchHit(resolvedHit);
         setMismatchSeason(nextSeason);
+        setMismatchFromSeasonSelector(false);
         setMetadataDialogOpen(false);
         setMismatchOpen(true);
         setStatus(
@@ -1071,7 +1119,7 @@ export default function App() {
       flushSync(() => {
         setRows(resetRows);
         setSearchResult(nextHit.id);
-        setSelectedHit(nextHit);
+        setSelectedHit(resolvedHit);
         setTitle(filenameTitle);
         setSeason(nextSeason);
         if (nextDetails.length) {
@@ -1529,6 +1577,28 @@ export default function App() {
     resizeHandle.addEventListener("lostpointercapture", stop);
   }
 
+  function applyApprovedSeason(nextSeason: number, _seasonalHit: Hit | null) {
+    setSeason(nextSeason);
+
+    const resetTitles = rows.map((row) => ({
+      ...row,
+      episodeTitle: `Episode ${row.episode}`,
+    }));
+
+    void api
+      .preview(
+        resetTitles,
+        title,
+        nextSeason,
+        first,
+        format === "custom" ? customNaming : format,
+        quotes,
+      )
+      .then((preview: FilenameRow[]) => {
+        setRows(Array.isArray(preview) ? preview : resetTitles);
+      });
+  }
+
   function updateFirstEpisode(requestedValue: number) {
     const nextFirst = Math.min(
       maxFirstEpisode,
@@ -1763,23 +1833,47 @@ export default function App() {
                 disabled={!rows.length}
                 onSeasonChange={(requestedSeason) => {
                   const nextSeason = Math.max(1, requestedSeason || 1);
-                  setSeason(nextSeason);
-                  const resetTitles = rows.map((row) => ({
-                    ...row,
-                    episodeTitle: `Episode ${row.episode}`,
-                  }));
-                  void api
-                    .preview(
-                      resetTitles,
-                      title,
-                      nextSeason,
-                      first,
-                      format === "custom" ? customNaming : format,
-                      quotes,
-                    )
-                    .then((preview: FilenameRow[]) => {
-                      setRows(Array.isArray(preview) ? preview : resetTitles);
-                    });
+                  const nextDetail = seasonDetails.find(
+                    (item) => item.season === nextSeason,
+                  ) as
+                    | (SeasonDetail & {
+                        title?: string;
+                        poster?: string;
+                        year?: number;
+                      })
+                    | undefined;
+                  const seasonalHit: Hit | null = selectedHit
+                    ? {
+                        ...selectedHit,
+                        title: nextDetail?.title || selectedHit.title,
+                        poster: nextDetail?.poster || selectedHit.poster,
+                        year: nextDetail?.year || selectedHit.year,
+                        episodeCount:
+                          nextDetail?.episodes || selectedHit.episodeCount,
+                      }
+                    : null;
+                  const evidence = detectImportedEvidence(rows);
+
+                  if (
+                    evidence &&
+                    evidence.season !== nextSeason &&
+                    seasonalHit
+                  ) {
+                    setMismatchEvidence(evidence);
+                    setMismatchHit(seasonalHit);
+                    setMismatchSeason(nextSeason);
+                    setMismatchOverrideKey("");
+                    setMismatchFromSeasonSelector(true);
+                    setMismatchOpen(true);
+                    setStatus(
+                      `Season mismatch: imported files indicate Season ${evidence.season}, but the selected season is Season ${nextSeason}.`,
+                    );
+                    return;
+                  }
+
+                  setMismatchFromSeasonSelector(false);
+                  setMismatchOpen(false);
+                  applyApprovedSeason(nextSeason, seasonalHit);
                 }}
                 onFirstEpisodeChange={updateFirstEpisode}
               />
@@ -1899,11 +1993,21 @@ export default function App() {
         <MetadataMismatchDialog
           open={mismatchOpen}
           imported={mismatchEvidence}
+          importedMetadata={importedMetadataHit}
           selected={mismatchHit}
           selectedSeason={mismatchSeason}
+          showChooseAnother={!mismatchFromSeasonSelector}
           onUseImportedSeason={() => {
             if (!mismatchEvidence) return;
             const importedSeason = mismatchEvidence.season;
+
+            if (mismatchFromSeasonSelector) {
+              setMismatchOpen(false);
+              setMismatchOverrideKey("");
+              setMismatchFromSeasonSelector(false);
+              setStatus(`Keeping imported Season ${importedSeason}.`);
+              return;
+            }
             const importedBase = normalizedSeriesTitle(mismatchEvidence.title);
             const matchingHit = hits.find(
               (hit) =>
@@ -1940,6 +2044,13 @@ export default function App() {
           onChooseAnother={() => {
             setMismatchOpen(false);
             setMismatchOverrideKey("");
+            if (mismatchFromSeasonSelector) {
+              setMismatchFromSeasonSelector(false);
+              setStatus(
+                `Keeping imported Season ${mismatchEvidence?.season || season}.`,
+              );
+              return;
+            }
             window.setTimeout(() => setMetadataDialogOpen(true), 160);
             setStatus("Choose metadata that matches the imported files.");
           }}
@@ -1948,6 +2059,17 @@ export default function App() {
             const key = `${mismatchHit.provider}:${mismatchHit.id}:${mismatchSeason}`;
             setMismatchOverrideKey(key);
             setMismatchOpen(false);
+
+            if (mismatchFromSeasonSelector) {
+              const approvedHit = mismatchHit;
+              setMismatchFromSeasonSelector(false);
+              applyApprovedSeason(mismatchSeason, approvedHit);
+              setStatus(
+                `Continuing with Season ${mismatchSeason} despite the imported-file warning. Load episode titles to retrieve titles for this season.`,
+              );
+              return;
+            }
+
             void selectMetadataHit(mismatchHit, false, true);
             setStatus(
               `Continuing with Season ${mismatchSeason} despite the imported-file warning.`,

@@ -13,6 +13,7 @@ type Props = {
   show: Hit | null;
   onChange: (season: number) => void;
 };
+
 const OPEN_DELAY = 300;
 const CLOSE_DELAY = 180;
 
@@ -104,11 +105,13 @@ export function SeasonSelect({
     setPreviewOpen(true);
     setPreviewPinned(pinned);
   };
+
   const scheduleOpen = () => {
     if (!hasRealMetadata || selectOpen || previewPinned) return;
     clearTimers();
     openTimer.current = window.setTimeout(() => showPreview(false), OPEN_DELAY);
   };
+
   const scheduleClose = () => {
     if (previewPinned) return;
     clearTimers();

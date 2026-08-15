@@ -14,9 +14,11 @@ type ImportedEvidence = {
 type Props = {
   open: boolean;
   imported: ImportedEvidence | null;
+  importedMetadata: Hit | null;
   selected: Hit | null;
   selectedSeason: number;
   onUseImportedSeason: () => void;
+  showChooseAnother?: boolean;
   onChooseAnother: () => void;
   onContinueAnyway: () => void;
 };
@@ -27,9 +29,11 @@ const button =
 export function MetadataMismatchDialog({
   open,
   imported,
+  importedMetadata,
   selected,
   selectedSeason,
   onUseImportedSeason,
+  showChooseAnother = true,
   onChooseAnother,
   onContinueAnyway,
 }: Props) {
@@ -58,26 +62,66 @@ export function MetadataMismatchDialog({
           </div>
 
           <div className="grid grid-cols-2 gap-3 max-[680px]:grid-cols-1">
-            <section className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
-              <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">Imported files appear to be</div>
-              <strong className="block text-[15px]">{imported.title || "Detected series"}</strong>
-              <div className="mt-2 grid gap-1 text-[12px] text-[var(--secondary)]">
-                <span>Season {imported.season}</span>
-                <span>Episodes {imported.firstEpisode} to {imported.lastEpisode}</span>
-                <span>{imported.fileCount} selected file{imported.fileCount === 1 ? "" : "s"}</span>
-                <span>Evidence: filename season markers</span>
+            <section className="grid h-[178px] grid-cols-[96px_minmax(0,1fr)] gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+              <MetadataArtwork
+                src={importedMetadata?.poster}
+                alt={`${imported.title || "Imported series"} poster`}
+                className="h-full! w-[96px]! self-stretch! rounded-[7px]! object-cover!"
+              />
+              <div className="flex min-w-0 flex-col self-stretch">
+                <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+                  Imported files appear to be
+                </div>
+                <strong className="block text-[15px] leading-5">
+                  {importedMetadata?.title || imported.title || "Detected series"}
+                </strong>
+                <div className="mt-2 grid gap-1 text-[12px] text-[var(--secondary)]">
+                  {importedMetadata ? (
+                    <span>
+                      {importedMetadata.provider}
+                      {importedMetadata.year ? ` · ${importedMetadata.year}` : ""}
+                    </span>
+                  ) : null}
+                  <span>Season {imported.season}</span>
+                  <span>Episodes {imported.firstEpisode} to {imported.lastEpisode}</span>
+                  <span>
+                    {imported.fileCount} selected file
+                    {imported.fileCount === 1 ? "" : "s"}
+                  </span>
+                  <span className="mt-auto pt-1">Evidence: filename season markers</span>
+                </div>
               </div>
             </section>
 
-            <section className="grid grid-cols-[62px_minmax(0,1fr)] gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
-              <MetadataArtwork src={selected.poster} alt={`${selected.title} poster`} className="h-[88px]! w-[62px]!" />
-              <div className="min-w-0">
-                <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">Selected metadata</div>
+            <section className="grid h-[178px] grid-cols-[96px_minmax(0,1fr)] gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+              <MetadataArtwork
+                src={selected.poster}
+                alt={`${selected.title} poster`}
+                className="h-full! w-[96px]! self-stretch! rounded-[7px]! object-cover!"
+              />
+              <div className="flex min-w-0 flex-col self-stretch">
+                <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
+                  Selected metadata
+                </div>
                 <strong className="block text-[15px] leading-5">{selected.title}</strong>
                 <div className="mt-2 grid gap-1 text-[12px] text-[var(--secondary)]">
-                  <span>{selected.provider}{selected.year ? ` · ${selected.year}` : ""}</span>
-                  <span>{selected.mediaType || selected.contentType || "Series"} · Season {selectedSeason}</span>
-                  {selected.episodeCount ? <span>{selected.episodeCount} episode{selected.episodeCount === 1 ? "" : "s"}</span> : null}
+                  <span>
+                    {selected.provider}
+                    {selected.year ? ` · ${selected.year}` : ""}
+                  </span>
+                  <span>
+                    {selected.mediaType || selected.contentType || "Series"} · Season {selectedSeason}
+                  </span>
+                  {selected.episodeCount ? (
+                    <span className="mt-auto pt-1">
+                      {selected.episodeCount} episode
+                      {selected.episodeCount === 1 ? "" : "s"}
+                    </span>
+                  ) : (
+                    <span className="mt-auto pt-1 text-[var(--muted)]">
+                      Episode count unavailable
+                    </span>
+                  )}
                 </div>
               </div>
             </section>
@@ -91,9 +135,15 @@ export function MetadataMismatchDialog({
           </div>
 
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className={`${button} border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]!`} onClick={onChooseAnother}>
-              Choose another result
-            </button>
+            {showChooseAnother ? (
+              <button
+                type="button"
+                className={`${button} border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]!`}
+                onClick={onChooseAnother}
+              >
+                Choose another result
+              </button>
+            ) : null}
             <button type="button" className={`${button} border-[var(--border-strong)]! bg-[var(--surface-hover)]! text-[var(--text)]!`} onClick={onContinueAnyway}>
               Continue with Season {selectedSeason} anyway
             </button>
