@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, LoaderCircle, Search, X } from "lucide-react";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
+import type { CSSProperties } from "react";
 
 type MetadataSearchDialogProps = {
   open: boolean;
@@ -43,6 +44,47 @@ export function MetadataSearchDialog({
         <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[24000]! bg-black/50!" />
 
         <Dialog.Content className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[24001]! grid! max-h-[min(760px,calc(100vh-44px))]! w-[min(880px,calc(100vw-44px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! gap-4! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--panel)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none! max-[760px]:w-[calc(100vw-24px)]! max-[760px]:p-4!">
+          <style>{`
+            @keyframes aniloom-skeleton-pulse {
+              0%,
+              100% {
+                background-color: color-mix(
+                  in srgb,
+                  var(--surface-2) 80%,
+                  var(--surface)
+                );
+                opacity: 0.72;
+              }
+
+              50% {
+                background-color: color-mix(
+                  in srgb,
+                  var(--surface-2) 90%,
+                  white
+                );
+                opacity: 0.88;
+              }
+            }
+
+            .aniloom-skeleton-shape {
+              background-color: color-mix(
+                in srgb,
+                var(--surface-2) 80%,
+                var(--surface)
+              );
+              animation: aniloom-skeleton-pulse 1.55s ease-in-out infinite;
+              animation-delay: var(--aniloom-skeleton-delay, 0ms);
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+              .aniloom-skeleton-shape {
+                animation: none;
+                background-color: var(--surface-2);
+                opacity: 0.82;
+              }
+            }
+          `}</style>
+
           <header className="flex! items-start! justify-between! gap-5!">
             <div className="min-w-0!">
               <Dialog.Title className="m-0! text-[22px]! leading-tight! font-[650]! text-[var(--text)]!">
@@ -96,27 +138,49 @@ export function MetadataSearchDialog({
           <div className="flex! h-full! min-h-0! flex-col! items-stretch! gap-[10px]! overflow-x-hidden! overflow-y-auto! py-[2px]! pr-2! pb-2! [scrollbar-gutter:stable]!">
             {searching ? (
               <div
-                className="grid! min-h-[220px]! content-center! justify-items-center! gap-4! px-4! text-[var(--muted)]!"
+                className="flex! min-h-full! w-full! flex-col! items-center! gap-4! py-[2px]! pr-2! pb-2! text-[var(--muted)]!"
                 role="status"
                 aria-live="polite"
                 aria-label="Searching metadata"
               >
-                <LoaderCircle className="h-7! w-7! animate-spin! text-[var(--accent)]! motion-reduce:animate-none!" />
-                <span className="text-[12.5px]!">Searching metadata...</span>
                 <div
-                  className="grid! w-full! max-w-[560px]! gap-2.5!"
+                  className="grid! w-full! min-w-0! gap-[10px]!"
                   aria-hidden="true"
                 >
                   {[0, 1, 2].map((item) => (
                     <div
                       key={item}
-                      className="grid! h-[54px]! grid-cols-[42px_minmax(0,1fr)]! gap-3! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! p-1.5! opacity-70! animate-pulse! motion-reduce:animate-none!"
+                      className="grid! h-[176px]! min-h-[176px]! max-h-[176px]! w-full! min-w-0! grid-cols-[96px_minmax(0,1fr)_24px]! items-start! gap-[14px]! overflow-hidden! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! p-[11px]! max-grid-cols-[88px_minmax(0,1fr)_22px]!"
+                      style={
+                        {
+                          "--aniloom-skeleton-delay": `${item * 120}ms`,
+                        } as CSSProperties
+                      }
                     >
-                      <span className="rounded-md! bg-[var(--surface-2)]!" />
-                      <span className="grid! content-center! gap-2!">
-                        <span className="h-2.5! w-2/5! rounded-full! bg-[var(--surface-2)]!" />
-                        <span className="h-2! w-3/5! rounded-full! bg-[var(--surface-2)]!" />
+                      <span className="aniloom-skeleton-shape block! h-[152px]! w-[96px]! min-w-[96px]! rounded-[7px]! max-h-[132px]! max-w-[88px]! max-min-w-[88px]!" />
+
+                      <span className="flex! h-[152px]! min-w-0! flex-col! items-start! gap-[7px]! overflow-hidden! py-px! max-h-[132px]!">
+                        <span className="aniloom-skeleton-shape h-[17px]! w-[38%]! min-w-[150px]! rounded-full!" />
+
+                        <span className="flex! min-h-[22px]! w-full! items-center! gap-[6px]!">
+                          <span className="aniloom-skeleton-shape h-[20px]! w-[58px]! rounded-full!" />
+                          <span className="aniloom-skeleton-shape h-[20px]! w-[42px]! rounded-full!" />
+                        </span>
+
+                        <span className="flex! w-full! items-center! gap-[14px]!">
+                          <span className="aniloom-skeleton-shape h-[10px]! w-[150px]! rounded-full!" />
+                          <span className="aniloom-skeleton-shape h-[10px]! w-[120px]! rounded-full!" />
+                        </span>
+
+                        <span className="mt-[2px]! grid! w-full! gap-[7px]!">
+                          <span className="aniloom-skeleton-shape h-[10px]! w-[92%]! rounded-full!" />
+                          <span className="aniloom-skeleton-shape h-[10px]! w-[76%]! rounded-full!" />
+                        </span>
+
+                        <span className="aniloom-skeleton-shape mt-auto! h-[9px]! w-[92px]! rounded-full!" />
                       </span>
+
+                      <span className="aniloom-skeleton-shape mt-[3px]! h-[18px]! w-[18px]! rounded-full!" />
                     </div>
                   ))}
                 </div>
