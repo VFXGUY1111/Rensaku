@@ -20,6 +20,8 @@ export function OpenNextEpisode(arg1:string):Promise<void>;
 
 export function PickFolder():Promise<main.ScanResult>;
 
+export function RefreshCurrentFolder():Promise<main.ScanResult>;
+
 export function Rename(arg1:Array<main.FileRow>):Promise<number>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;
@@ -31,6 +33,8 @@ export function SearchMetadata(arg1:string,arg2:string,arg3:string):Promise<Arra
 export function SettingsPath():Promise<string>;
 
 export function Startup(arg1:context.Context):Promise<void>;
+
+export function StopFolderWatch():Promise<void>;
 
 export function Undo():Promise<void>;
 

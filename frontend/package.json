@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test:season-verification": "node --test src/utils/seasonVerification.test.mjs",
     "test:season-metadata": "node --test src/utils/seasonMetadata.test.mjs",
-    "test:filename-template": "node --test src/utils/filenameTemplate.test.mjs"
+    "test:filename-template": "node --test src/utils/filenameTemplate.test.mjs",
+    "test:kitsu-release-verification": "node --test src/utils/kitsuReleaseVerification.test.mjs",
+    "test:folder-refresh": "node --test src/utils/folderRefresh.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.3.3",

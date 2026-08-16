@@ -53,7 +53,11 @@ func (c *Client) DoJSONBody(ctx context.Context, method, requestURL, operation s
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
+	// Provider-specific headers override the shared defaults. This is required
+	// for JSON:API providers such as Kitsu, whose media type must replace
+	// application/json rather than being appended as a second header value.
 	for name, values := range headers {
+		request.Header.Del(name)
 		for _, value := range values {
 			request.Header.Add(name, value)
 		}

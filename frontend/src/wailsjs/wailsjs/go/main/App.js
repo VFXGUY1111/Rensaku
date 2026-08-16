@@ -34,6 +34,10 @@ export function PickFolder() {
   return window['go']['main']['App']['PickFolder']();
 }
 
+export function RefreshCurrentFolder() {
+  return window['go']['main']['App']['RefreshCurrentFolder']();
+}
+
 export function Rename(arg1) {
   return window['go']['main']['App']['Rename'](arg1);
 }
@@ -56,6 +60,10 @@ export function SettingsPath() {
 
 export function Startup(arg1) {
   return window['go']['main']['App']['Startup'](arg1);
+}
+
+export function StopFolderWatch() {
+  return window['go']['main']['App']['StopFolderWatch']();
 }
 
 export function Undo() {

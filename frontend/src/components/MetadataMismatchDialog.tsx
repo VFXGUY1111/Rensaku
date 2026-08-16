@@ -1,5 +1,6 @@
+import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import type { Hit } from "../types/metadata";
 import type { SeasonVerificationResult } from "../utils/seasonVerification.js";
@@ -19,10 +20,10 @@ type Props = {
   selected: Hit | null;
   selectedSeason: number;
   verification?: SeasonVerificationResult | null;
-  onUseImportedSeason: () => void;
+  onUseImportedSeason: () => void | Promise<void>;
   showChooseAnother?: boolean;
-  onChooseAnother: () => void;
-  onContinueAnyway: () => void;
+  onChooseAnother: () => void | Promise<void>;
+  onContinueAnyway: () => void | Promise<void>;
 };
 
 const button =
@@ -40,6 +41,24 @@ export function MetadataMismatchDialog({
   onChooseAnother,
   onContinueAnyway,
 }: Props) {
+  const [applyingAction, setApplyingAction] = useState<
+    "imported" | "continue" | "choose" | null
+  >(null);
+
+  async function runAction(
+    actionName: "imported" | "continue" | "choose",
+    action: () => void | Promise<void>,
+  ) {
+    if (applyingAction) return;
+
+    setApplyingAction(actionName);
+    try {
+      await action();
+    } finally {
+      setApplyingAction(null);
+    }
+  }
+
   if (!imported || !selected) return null;
   const episodeRangeConflict =
     Boolean(selected.episodeCount) &&
@@ -182,26 +201,56 @@ export function MetadataMismatchDialog({
             {showChooseAnother ? (
               <button
                 type="button"
-                className={`${button} border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]!`}
-                onClick={onChooseAnother}
+                className={`${button} gap-2! border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]!`}
+                disabled={Boolean(applyingAction)}
+                onClick={() => void runAction("choose", onChooseAnother)}
               >
-                Choose another result
+                {applyingAction === "choose" ? (
+                  <>
+                    <LoaderCircle className="h-4! w-4! animate-spin! motion-reduce:animate-none!" />
+                    Applying...
+                  </>
+                ) : (
+                  "Choose another result"
+                )}
               </button>
             ) : null}
             <button
               type="button"
-              className={`${button} border-[var(--border-strong)]! bg-[var(--surface-hover)]! text-[var(--text)]!`}
-              onClick={onContinueAnyway}
+              className={`${button} gap-2! border-[var(--border-strong)]! bg-[var(--surface-hover)]! text-[var(--text)]!`}
+              disabled={Boolean(applyingAction)}
+              onClick={() =>
+                void runAction("continue", onContinueAnyway)
+              }
             >
-              Continue with Season {selectedSeason} anyway
+              {applyingAction === "continue" ? (
+                <>
+                  <LoaderCircle className="h-4! w-4! animate-spin! motion-reduce:animate-none!" />
+                  Applying...
+                </>
+              ) : (
+                <>Continue with Season {selectedSeason} anyway</>
+              )}
             </button>
             <button
               type="button"
-              className={`${button} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}
-              onClick={onUseImportedSeason}
+              className={`${button} gap-2! border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}
+              disabled={Boolean(applyingAction)}
+              onClick={() =>
+                void runAction("imported", onUseImportedSeason)
+              }
             >
-              {verification ? "Use detected" : "Use imported"} Season{" "}
-              {imported.season}
+              {applyingAction === "imported" ? (
+                <>
+                  <LoaderCircle className="h-4! w-4! animate-spin! motion-reduce:animate-none!" />
+                  Applying...
+                </>
+              ) : (
+                <>
+                  {verification ? "Use detected" : "Use imported"} Season{" "}
+                  {imported.season}
+                </>
+              )}
             </button>
           </div>
         </Dialog.Content>

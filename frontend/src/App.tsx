@@ -6,7 +6,11 @@ import {
   type CSSProperties,
 } from "react";
 import { flushSync } from "react-dom";
-import { OnFileDrop, OnFileDropOff } from "./wailsjs/wailsjs/runtime/runtime";
+import {
+  EventsOn,
+  OnFileDrop,
+  OnFileDropOff,
+} from "./wailsjs/wailsjs/runtime/runtime";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { api } from "./api";
 import { AppFooter } from "./components/AppFooter";
@@ -34,6 +38,12 @@ import {
   safeTemplatePreview,
 } from "./utils/filenameTemplate.js";
 import { buildSeasonMetadata } from "./utils/seasonMetadata.js";
+import {
+  kitsuBaseTitle,
+  relatedKitsuReleases,
+  findKitsuReleaseForSeason,
+} from "./utils/kitsuReleaseVerification.js";
+import { mergeFolderRows } from "./utils/folderRefresh.js";
 import type {
   FilenameColumn,
   FilenameColumnWidths,
@@ -98,7 +108,7 @@ const providers: Provider[] = [
   },
   {
     name: "Kitsu",
-    note: "Availability check only",
+    note: "Anime search and metadata",
     logo: "/provider-logos/kitsu.svg",
   },
   {
@@ -468,16 +478,13 @@ function normalizedSeriesTitle(value: string) {
 }
 
 function filenameTitleForMetadata(hit: Hit) {
-  if (hit.provider !== "AniList" || hit.mediaType?.toUpperCase() !== "TV") {
+  const separateReleaseProvider =
+    hit.provider === "AniList" || hit.provider === "Kitsu";
+  if (!separateReleaseProvider || hit.mediaType?.toUpperCase() !== "TV") {
     return hit.title;
   }
 
-  return (
-    hit.title
-      .replace(/\s+Season\s+\d+\b.*$/i, "")
-      .replace(/\s+\d+(?:st|nd|rd|th)\s+Season\b.*$/i, "")
-      .trim() || hit.title
-  );
+  return kitsuBaseTitle(hit.title) || hit.title;
 }
 
 type ImportedEvidence = {
@@ -553,9 +560,7 @@ export default function App() {
 
   const showFontInputError = Boolean(fontUrl.trim()) && !validFontInput;
   const [addedFonts, setAddedFonts] = useState<string[]>([]);
-  const [customNaming, setCustomNaming] = useState(
-    DEFAULT_CUSTOM_TEMPLATE,
-  );
+  const [customNaming, setCustomNaming] = useState(DEFAULT_CUSTOM_TEMPLATE);
 
   const [status, setStatus] = useState("Ready. Add a folder to begin.");
   const [valid, setValid] = useState<Record<string, string>>({});
@@ -586,6 +591,9 @@ export default function App() {
   const [pendingHit, setPendingHit] = useState<Hit | null>(null);
   const [metadataQuery, setMetadataQuery] = useState("");
   const [metadataSearching, setMetadataSearching] = useState(false);
+  const [metadataApplying, setMetadataApplying] = useState(false);
+  const [sidebarMetadataApplying, setSidebarMetadataApplying] =
+    useState<Hit | null>(null);
   const [hits, setHits] = useState<Hit[]>([]);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [detectedSeasons, setDetectedSeasons] = useState<number[]>([1]);
@@ -596,6 +604,8 @@ export default function App() {
   const previewRequestRef = useRef(0);
   const episodeLoadRequestRef = useRef(0);
   const importedEpisodeTitlesRef = useRef<Map<string, string>>(new Map());
+  const folderRefreshPendingRef = useRef(false);
+  const folderRefreshRunningRef = useRef(false);
 
   const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(
     providers.map((item) => ({
@@ -642,6 +652,56 @@ export default function App() {
     return () => OnFileDropOff();
   }, [format, customNaming, quotes]);
 
+  const folderRefreshBlocked =
+    busy ||
+    metadataApplying ||
+    Boolean(sidebarMetadataApplying) ||
+    mismatchOpen ||
+    renameConfirmOpen;
+
+  useEffect(() => {
+    const cancelFolderListener = EventsOn(
+      "folder:changed",
+      () => {
+        folderRefreshPendingRef.current = true;
+
+        if (!folderRefreshBlocked) {
+          void refreshWatchedFolder();
+        }
+      },
+    );
+
+    return () => cancelFolderListener();
+  }, [
+    folderRefreshBlocked,
+    rows,
+    title,
+    season,
+    first,
+    format,
+    customNaming,
+    quotes,
+  ]);
+
+  useEffect(() => {
+    if (
+      !folderRefreshBlocked &&
+      folderRefreshPendingRef.current &&
+      !folderRefreshRunningRef.current
+    ) {
+      void refreshWatchedFolder();
+    }
+  }, [
+    folderRefreshBlocked,
+    rows,
+    title,
+    season,
+    first,
+    format,
+    customNaming,
+    quotes,
+  ]);
+
   useEffect(() => {
     const load = async () => {
       try {
@@ -667,8 +727,7 @@ export default function App() {
       JSON.parse(localStorage.getItem("aniloom-added-fonts") || "[]"),
     );
     setCustomNaming(
-      localStorage.getItem("aniloom-custom-naming") ||
-        DEFAULT_CUSTOM_TEMPLATE,
+      localStorage.getItem("aniloom-custom-naming") || DEFAULT_CUSTOM_TEMPLATE,
     );
     setFormat(
       localStorage.getItem("aniloom-filename-format") || formats[0].value,
@@ -764,21 +823,27 @@ export default function App() {
   }, [hits, importedEvidence, seasonDetails, selectedHit]);
 
   const mismatchImportedMetadata = useMemo(() => {
-    if (!mismatchVerification || !mismatchEvidence || !mismatchHit) {
-      return importedMetadataHit;
+    if (!mismatchEvidence) return importedMetadataHit;
+
+    const referenceHit = selectedHit ?? mismatchHit;
+    if (referenceHit?.provider === "Kitsu") {
+      const importedRelease = findKitsuReleaseForSeason(
+        hits,
+        referenceHit.title,
+        mismatchEvidence.season,
+      );
+      if (importedRelease) return importedRelease;
     }
 
-    const detectedDetail = seasonDetails.find(
-      (item) => item.season === mismatchEvidence.season,
-    );
-    return buildSeasonMetadata(mismatchHit, detectedDetail);
-  }, [
-    importedMetadataHit,
-    mismatchEvidence,
-    mismatchHit,
-    mismatchVerification,
-    seasonDetails,
-  ]);
+    if (
+      selectedHit &&
+      metadataSeasonFromTitle(selectedHit) === mismatchEvidence.season
+    ) {
+      return selectedHit;
+    }
+
+    return importedMetadataHit;
+  }, [hits, importedMetadataHit, mismatchEvidence, mismatchHit, selectedHit]);
 
   const ready = useMemo(
     () => rows.filter((row) => row.included).length,
@@ -853,8 +918,7 @@ export default function App() {
     const savedFonts = localStorage.getItem("aniloom-added-fonts") || "[]";
 
     const savedNaming =
-      localStorage.getItem("aniloom-custom-naming") ||
-      DEFAULT_CUSTOM_TEMPLATE;
+      localStorage.getItem("aniloom-custom-naming") || DEFAULT_CUSTOM_TEMPLATE;
 
     return (
       JSON.stringify(draft) !== JSON.stringify(settings) ||
@@ -975,6 +1039,109 @@ export default function App() {
     }
   }
 
+  async function refreshWatchedFolder() {
+    if (folderRefreshRunningRef.current) {
+      folderRefreshPendingRef.current = true;
+      return;
+    }
+
+    if (folderRefreshBlocked) {
+      folderRefreshPendingRef.current = true;
+      return;
+    }
+
+    folderRefreshPendingRef.current = false;
+    folderRefreshRunningRef.current = true;
+
+    try {
+      const result = await api.refreshCurrentFolder();
+      if (!result || !Array.isArray(result.rows)) return;
+
+      const scannedRows: FilenameRow[] = result.rows.map(
+        (row: FilenameRow) => ({
+          ...row,
+          episodeTitle: importedEpisodeTitle(row),
+        }),
+      );
+
+      const mergedRows = mergeFolderRows(rows, scannedRows);
+
+      if (!mergedRows.length) {
+        importedEpisodeTitlesRef.current = new Map();
+        setRows([]);
+        setCanUndo(false);
+        setRowsBeforeRename(null);
+        setStatus(
+          "The selected folder no longer contains MKV files. Waiting for new files.",
+        );
+        return;
+      }
+
+      let finalRows = mergedRows;
+
+      try {
+        const preview = await api.preview(
+          mergedRows,
+          title || result.title,
+          season,
+          first,
+          format === "custom" ? customNaming : format,
+          quotes,
+        );
+
+        if (Array.isArray(preview)) {
+          const titlesByPath = new Map(
+            mergedRows.map((row) => [
+              row.fullPath,
+              row.episodeTitle,
+            ]),
+          );
+
+          finalRows = preview.map((row: FilenameRow) => ({
+            ...row,
+            episodeTitle:
+              titlesByPath.get(row.fullPath) ||
+              row.episodeTitle ||
+              `Episode ${row.episode}`,
+          }));
+        }
+      } catch {
+        finalRows = mergedRows;
+      }
+
+      importedEpisodeTitlesRef.current = new Map(
+        finalRows.map((row) => [
+          row.fullPath,
+          row.episodeTitle || `Episode ${row.episode}`,
+        ]),
+      );
+
+      setRows(finalRows);
+      setCanUndo(false);
+      setRowsBeforeRename(null);
+      setStatus(
+        `Folder updated automatically: ${finalRows.length} MKV file${
+          finalRows.length === 1 ? "" : "s"
+        }.`,
+      );
+    } catch (error) {
+      setStatus(
+        `Folder auto-refresh failed: ${cleanStatusError(error)}`,
+      );
+    } finally {
+      folderRefreshRunningRef.current = false;
+
+      if (
+        folderRefreshPendingRef.current &&
+        !folderRefreshBlocked
+      ) {
+        window.setTimeout(() => {
+          void refreshWatchedFolder();
+        }, 0);
+      }
+    }
+  }
+
   async function rebuild(
     source = rows,
     quotesOverride = quotes,
@@ -1019,6 +1186,10 @@ export default function App() {
   }
 
   function clearList() {
+    folderRefreshPendingRef.current = false;
+    folderRefreshRunningRef.current = false;
+    void api.stopFolderWatch();
+
     const table = document.querySelector<HTMLElement>(
       "[data-filename-table-scroll]",
     );
@@ -1048,6 +1219,7 @@ export default function App() {
     if (
       provider.name !== "TVmaze" &&
       provider.name !== "AniList" &&
+      provider.name !== "Kitsu" &&
       provider.name !== "TheMovieDB" &&
       provider.name !== "TheTVDB" &&
       provider.name !== "OMDb"
@@ -1111,6 +1283,34 @@ export default function App() {
         episode.title.trim() && !/^episode\s+\d+$/i.test(episode.title.trim()),
     ).length;
     if (comparableCount < 4) return null;
+    if (nextHit.provider === "Kitsu") {
+      const relatedResult = await api.search(
+        "Kitsu",
+        kitsuBaseTitle(nextHit.title) || nextHit.title,
+        "",
+      );
+      const releases = relatedKitsuReleases(
+        Array.isArray(relatedResult) ? relatedResult : [],
+        nextHit.title,
+      );
+      const settledReleases = await Promise.allSettled(
+        releases
+          .filter(({ hit }) => (hit.episodeCount ?? 0) > 0)
+          .map(async ({ season, hit }) => ({
+            season,
+            episodes: await api.episodes("Kitsu", hit.id, season),
+          })),
+      );
+      const seasonEpisodes = settledReleases.flatMap((result) =>
+        result.status === "fulfilled" && result.value.episodes.length
+          ? [result.value]
+          : [],
+      );
+      return seasonEpisodes.length
+        ? verifySeasonTitles(imported, seasonEpisodes)
+        : null;
+    }
+
     const seasonEpisodes = await Promise.all(
       details
         .filter((item) => item.season > 0)
@@ -1131,6 +1331,17 @@ export default function App() {
     preserveEpisodeTitles = false,
     bypassMismatch = false,
   ) {
+    if (
+      selectedHit?.provider === nextHit.provider &&
+      selectedHit.id === nextHit.id
+    ) {
+      setMetadataDialogOpen(false);
+      setStatus(
+        `Selected ${nextHit.title}${nextHit.year ? ` (${nextHit.year})` : ""}.`,
+      );
+      return;
+    }
+
     const filenameTitle = useFullMetadataTitle
       ? nextHit.title
       : filenameTitleForMetadata(nextHit);
@@ -1161,17 +1372,25 @@ export default function App() {
         : undefined;
       const preferredSeasonDetail = importedSeasonDetail ?? nextDetails[0];
       const nextSeason = Math.max(1, preferredSeasonDetail?.season || 1);
-      const resolvedHit: Hit = preferredSeasonDetail?.episodes
-        ? {
-            ...nextHit,
-            episodeCount: preferredSeasonDetail.episodes,
-          }
-        : nextHit;
+      const resolvedHit: Hit = {
+        ...nextHit,
+        poster: nextHit.poster || preferredSeasonDetail?.poster || "",
+        episodeCount:
+          preferredSeasonDetail?.episodes || nextHit.episodeCount || 0,
+      };
 
       const nextMismatchKey = `${nextHit.provider}:${nextHit.id}:${nextSeason}`;
-      const verification = evidence
-        ? null
-        : await verifyAmbiguousImportedSeason(nextHit, nextDetails);
+      let verification: SeasonVerificationResult | null = null;
+      if (!evidence) {
+        try {
+          verification = await verifyAmbiguousImportedSeason(
+            nextHit,
+            nextDetails,
+          );
+        } catch {
+          verification = null;
+        }
+      }
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
       if (
         !bypassMismatch &&
@@ -1180,25 +1399,17 @@ export default function App() {
         verification.recommendedSeason !== nextSeason
       ) {
         const includedRows = rows.filter((row) => row.included);
-        const validDetails = nextDetails
-          .filter((item: SeasonDetail) => item.season >= 1)
-          .map((item: SeasonDetail) => ({
-            ...item,
-            season: Math.max(1, item.season || 1),
-          }));
-        setSeasonDetails(
-          validDetails.length
-            ? validDetails
-            : [{ season: nextSeason, episodes: 0 }],
-        );
-        setDetectedSeasons(
-          validDetails.length
-            ? validDetails.map((item: SeasonDetail) => item.season)
-            : [nextSeason],
-        );
         setMismatchVerification(verification);
+        const detectedRelease =
+          nextHit.provider === "Kitsu"
+            ? findKitsuReleaseForSeason(
+                hits,
+                nextHit.title,
+                verification.recommendedSeason,
+              )
+            : null;
         setMismatchEvidence({
-          title: filenameTitleForMetadata(nextHit),
+          title: filenameTitleForMetadata(detectedRelease ?? nextHit),
           season: verification.recommendedSeason,
           firstEpisode: Math.min(...includedRows.map((row) => row.episode)),
           lastEpisode: Math.max(...includedRows.map((row) => row.episode)),
@@ -1233,9 +1444,25 @@ export default function App() {
         return;
       }
 
+      let finalRows = resetRows;
+      try {
+        const preview = await api.preview(
+          resetRows,
+          filenameTitle,
+          nextSeason,
+          first,
+          format === "custom" ? customNaming : format,
+          quotes,
+        );
+        if (selectionRequest !== metadataSelectionRequestRef.current) return;
+        finalRows = Array.isArray(preview) ? preview : resetRows;
+      } catch {
+        finalRows = resetRows;
+      }
+
       setMismatchOpen(false);
       flushSync(() => {
-        setRows(resetRows);
+        setRows(finalRows);
         setSearchResult(nextHit.id);
         setSelectedHit(resolvedHit);
         setTitle(filenameTitle);
@@ -1262,22 +1489,25 @@ export default function App() {
         setMetadataDialogOpen(false);
       });
 
-      await rebuild(resetRows, quotes, filenameTitle, nextSeason);
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
       setStatus(
         `Selected ${nextHit.title}${nextHit.year ? ` (${nextHit.year})` : ""}.`,
       );
     } catch (error) {
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
-      setRows(resetRows);
       setStatus(`Metadata selection failed: ${String(error)}`);
       playErrorSound();
     }
   }
 
   async function useMetadataHit() {
-    if (!pendingHit) return;
-    await selectMetadataHit(pendingHit);
+    if (!pendingHit || metadataApplying) return;
+    setMetadataApplying(true);
+    try {
+      await selectMetadataHit(pendingHit);
+    } finally {
+      setMetadataApplying(false);
+    }
   }
 
   async function loadTitles() {
@@ -1304,6 +1534,7 @@ export default function App() {
       if (
         episodeProvider !== "TVmaze" &&
         episodeProvider !== "AniList" &&
+        episodeProvider !== "Kitsu" &&
         episodeProvider !== "TheMovieDB" &&
         episodeProvider !== "TheTVDB" &&
         episodeProvider !== "OMDb"
@@ -1551,8 +1782,7 @@ export default function App() {
       JSON.parse(localStorage.getItem("aniloom-added-fonts") || "[]"),
     );
     setCustomNaming(
-      localStorage.getItem("aniloom-custom-naming") ||
-        DEFAULT_CUSTOM_TEMPLATE,
+      localStorage.getItem("aniloom-custom-naming") || DEFAULT_CUSTOM_TEMPLATE,
     );
     setFormat(
       localStorage.getItem("aniloom-filename-format") || formats[0].value,
@@ -1910,6 +2140,7 @@ export default function App() {
                 hits={hits}
                 searchResult={searchResult}
                 selectedHit={selectedHit}
+                applyingHit={sidebarMetadataApplying}
                 hasRows={rows.length > 0}
                 onTitleChange={setTitle}
                 onTitleBlur={() => void rebuild()}
@@ -1920,11 +2151,19 @@ export default function App() {
                 onSearch={() => void search()}
                 onOpenProviderSettings={() => openSettings("providers")}
                 onSelectedMetadataChange={(nextValue) => {
+                  if (sidebarMetadataApplying) return;
+
                   const hit =
                     hits.find((item) => item.id === nextValue) ?? null;
-                  if (hit) {
-                    void selectMetadataHit(hit);
-                  }
+                  if (!hit) return;
+
+                  setSidebarMetadataApplying(hit);
+
+                  void selectMetadataHit(hit).finally(() => {
+                    setSidebarMetadataApplying((current) =>
+                      current?.id === hit.id ? null : current,
+                    );
+                  });
                 }}
                 onLoadTitles={() => void loadTitles()}
                 onNextEpisode={() => api.nextEpisode(title)}
@@ -1957,7 +2196,9 @@ export default function App() {
                 selectedShow={selectedHit}
                 firstEpisode={first}
                 maxFirstEpisode={maxFirstEpisode}
-                disabled={!rows.length}
+                disabled={
+                  !rows.length || Boolean(sidebarMetadataApplying)
+                }
                 onSeasonChange={(requestedSeason) => {
                   const nextSeason = Math.max(1, requestedSeason || 1);
                   const nextDetail = seasonDetails.find(
@@ -2021,14 +2262,7 @@ export default function App() {
                 useFullMetadataTitle={useFullMetadataTitle}
                 onFormatChange={(nextValue) => {
                   setFormat(nextValue);
-                  void rebuild(
-                    rows,
-                    quotes,
-                    title,
-                    season,
-                    false,
-                    nextValue,
-                  );
+                  void rebuild(rows, quotes, title, season, false, nextValue);
                 }}
                 onCustomNamingChange={setCustomNaming}
                 onCustomNamingBlur={() => {
@@ -2043,14 +2277,7 @@ export default function App() {
                 onResetCustomNaming={() => {
                   setCustomNaming(DEFAULT_CUSTOM_TEMPLATE);
                   setFormat("custom");
-                  void rebuild(
-                    rows,
-                    quotes,
-                    title,
-                    season,
-                    false,
-                    "custom",
-                  );
+                  void rebuild(rows, quotes, title, season, false, "custom");
                 }}
                 onQuotesChange={(checked) => {
                   setQuotes(checked);
@@ -2138,9 +2365,12 @@ export default function App() {
           open={metadataDialogOpen}
           query={metadataQuery}
           searching={metadataSearching}
+          applying={metadataApplying}
           hits={hits}
           pendingHit={pendingHit}
-          onOpenChange={setMetadataDialogOpen}
+          onOpenChange={(open) => {
+            if (!metadataApplying) setMetadataDialogOpen(open);
+          }}
           onQueryChange={setMetadataQuery}
           onSearch={(query) => void search(query)}
           onPendingHitChange={setPendingHit}
@@ -2167,22 +2397,41 @@ export default function App() {
             }
 
             if (mismatchVerification && mismatchHit) {
-              const detectedTitle = filenameTitleForMetadata(mismatchHit);
+              const detectedHit =
+                mismatchHit.provider === "Kitsu"
+                  ? (findKitsuReleaseForSeason(
+                      hits,
+                      mismatchHit.title,
+                      importedSeason,
+                    ) ?? mismatchHit)
+                  : mismatchHit;
+              const detectedTitle = filenameTitleForMetadata(detectedHit);
               const preservedRows = rows.map((row) => ({
                 ...row,
-                episodeTitle:
-                  importedEpisodeTitlesRef.current.get(row.fullPath) ||
-                  row.episodeTitle ||
-                  `Episode ${row.episode}`,
+                episodeTitle: `Episode ${row.episode}`,
+                newName: row.original,
               }));
+
+              const detectedSeasonDetail: SeasonDetail = {
+                season: importedSeason,
+                name: `Season ${importedSeason}`,
+                episodes: detectedHit.episodeCount || 0,
+                year: detectedHit.year,
+                premiered: detectedHit.premiered,
+                ended: detectedHit.ended,
+                poster: detectedHit.poster,
+                summary: detectedHit.summary,
+              };
 
               setMismatchOpen(false);
               setMismatchVerification(null);
               setMismatchOverrideKey("");
-              setSearchResult(mismatchHit.id);
-              setSelectedHit(mismatchHit);
+              setSearchResult(detectedHit.id);
+              setSelectedHit(detectedHit);
               setTitle(detectedTitle);
               setSeason(importedSeason);
+              setSeasonDetails([detectedSeasonDetail]);
+              setDetectedSeasons([importedSeason]);
               setMetadataDialogOpen(false);
 
               void rebuild(
@@ -2271,7 +2520,7 @@ export default function App() {
               // Prepare the final placeholder-based filenames while the dialog
               // still covers the table. Commit the complete result once so the
               // Renamed column does not render an intermediate S01 frame.
-              void (async () => {
+              return (async () => {
                 let finalRows = placeholderRows;
 
                 try {
@@ -2291,12 +2540,25 @@ export default function App() {
                   finalRows = placeholderRows;
                 }
 
+                const approvedSeasonDetail: SeasonDetail = {
+                  season: mismatchSeason,
+                  name: `Season ${mismatchSeason}`,
+                  episodes: mismatchHit.episodeCount || 0,
+                  year: mismatchHit.year,
+                  premiered: mismatchHit.premiered,
+                  ended: mismatchHit.ended,
+                  poster: mismatchHit.poster,
+                  summary: mismatchHit.summary,
+                };
+
                 flushSync(() => {
                   setMismatchVerification(null);
                   setSearchResult(mismatchHit.id);
                   setSelectedHit(mismatchHit);
                   setTitle(selectedTitle);
                   setSeason(mismatchSeason);
+                  setSeasonDetails([approvedSeasonDetail]);
+                  setDetectedSeasons([mismatchSeason]);
                   setMetadataDialogOpen(false);
                   setRows(finalRows);
                 });
@@ -2361,14 +2623,7 @@ export default function App() {
           onFormatChange={(nextFormat) => {
             setFormat(nextFormat);
             if (nextFormat !== "custom") {
-              void rebuild(
-                rows,
-                quotes,
-                title,
-                season,
-                false,
-                nextFormat,
-              );
+              void rebuild(rows, quotes, title, season, false, nextFormat);
             }
           }}
           onCustomNamingChange={(value) => {

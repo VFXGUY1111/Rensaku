@@ -14,6 +14,7 @@ type SidebarMetadataControlsProps = {
   hits: Hit[];
   searchResult: string;
   selectedHit: Hit | null;
+  applyingHit: Hit | null;
   hasRows: boolean;
   onTitleChange: (title: string) => void;
   onTitleBlur: () => void;
@@ -39,6 +40,7 @@ export function SidebarMetadataControls({
   hits,
   searchResult,
   selectedHit,
+  applyingHit,
   hasRows,
   onTitleChange,
   onTitleBlur,
@@ -90,15 +92,16 @@ export function SidebarMetadataControls({
       </div>
       <SelectedMetadataPreview
         hits={hits}
-        disabled={!hits.length}
+        disabled={!hits.length || Boolean(applyingHit)}
         value={searchResult}
         selectedHit={selectedHit}
+        applyingHit={applyingHit}
         onChange={onSelectedMetadataChange}
       />
       <div className="flex w-full min-w-0 items-stretch gap-[7px]">
         <button
           className={`${primaryClass} min-w-0! flex-1! whitespace-nowrap! px-[8px]! text-[11.5px]!`}
-          disabled={!selectedHit || !hasRows}
+          disabled={!selectedHit || !hasRows || Boolean(applyingHit)}
           onClick={onLoadTitles}
         >
           Load episode titles

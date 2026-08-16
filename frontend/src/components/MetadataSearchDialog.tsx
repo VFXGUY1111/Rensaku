@@ -1,11 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Search, X } from "lucide-react";
+import { Check, LoaderCircle, Search, X } from "lucide-react";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
 
 type MetadataSearchDialogProps = {
   open: boolean;
   query: string;
   searching: boolean;
+  applying: boolean;
   hits: Hit[];
   pendingHit: Hit | null;
   onOpenChange: (open: boolean) => void;
@@ -27,6 +28,7 @@ export function MetadataSearchDialog({
   open,
   query,
   searching,
+  applying,
   hits,
   pendingHit,
   onOpenChange,
@@ -54,6 +56,7 @@ export function MetadataSearchDialog({
             <Dialog.Close asChild>
               <button
                 type="button"
+                disabled={applying}
                 className="inline-grid! h-[30px]! min-h-[30px]! w-[30px]! min-w-[30px]! shrink-0! place-items-center! rounded-[5px]! border-transparent! bg-transparent! p-0! text-[var(--muted)]! hover:border-[var(--border)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! [&_svg]:h-[15px]! [&_svg]:w-[15px]!"
                 aria-label="Close metadata search"
               >
@@ -67,6 +70,7 @@ export function MetadataSearchDialog({
               className={searchInputClass}
               value={query}
               aria-label="Metadata search query"
+              disabled={applying}
               onChange={(event) => onQueryChange(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -77,18 +81,45 @@ export function MetadataSearchDialog({
             <button
               type="button"
               className={`${primaryButtonClass} whitespace-nowrap! px-[14px]! [&_svg]:h-[18px]! [&_svg]:w-[18px]! [&_svg]:shrink-0! [&_svg]:stroke-[2.4]!`}
-              disabled={searching}
+              disabled={searching || applying}
               onClick={() => onSearch(query)}
             >
-              <Search />
+              {searching ? (
+                <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+              ) : (
+                <Search />
+              )}
               {searching ? "Searching..." : "Search again"}
             </button>
           </div>
 
           <div className="flex! h-full! min-h-0! flex-col! items-stretch! gap-[10px]! overflow-x-hidden! overflow-y-auto! py-[2px]! pr-2! pb-2! [scrollbar-gutter:stable]!">
             {searching ? (
-              <div className="grid! min-h-[220px]! place-items-center! text-[var(--muted)]!">
-                Searching metadata...
+              <div
+                className="grid! min-h-[220px]! content-center! justify-items-center! gap-4! px-4! text-[var(--muted)]!"
+                role="status"
+                aria-live="polite"
+                aria-label="Searching metadata"
+              >
+                <LoaderCircle className="h-7! w-7! animate-spin! text-[var(--accent)]! motion-reduce:animate-none!" />
+                <span className="text-[12.5px]!">Searching metadata...</span>
+                <div
+                  className="grid! w-full! max-w-[560px]! gap-2.5!"
+                  aria-hidden="true"
+                >
+                  {[0, 1, 2].map((item) => (
+                    <div
+                      key={item}
+                      className="grid! h-[54px]! grid-cols-[42px_minmax(0,1fr)]! gap-3! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! p-1.5! opacity-70! animate-pulse! motion-reduce:animate-none!"
+                    >
+                      <span className="rounded-md! bg-[var(--surface-2)]!" />
+                      <span className="grid! content-center! gap-2!">
+                        <span className="h-2.5! w-2/5! rounded-full! bg-[var(--surface-2)]!" />
+                        <span className="h-2! w-3/5! rounded-full! bg-[var(--surface-2)]!" />
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             ) : hits.length ? (
               hits.map((hit) => {
@@ -105,6 +136,7 @@ export function MetadataSearchDialog({
                         ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]!"
                         : "border-[var(--border)]! bg-[var(--surface)]! hover:border-[color-mix(in_srgb,var(--accent)_65%,var(--border))]! hover:bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))]!"
                     }`}
+                    disabled={applying}
                     onClick={() => onPendingHitChange(hit)}
                   >
                     <div className="grid! h-[152px]! w-[96px]! min-w-[96px]! place-items-center! overflow-hidden! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface-2)]! text-[11px]! text-[var(--muted)]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!">
@@ -183,17 +215,21 @@ export function MetadataSearchDialog({
 
           <footer className="flex! items-center! justify-end! gap-[10px]! border-t! border-[var(--border)]! pt-4!">
             <Dialog.Close asChild>
-              <button type="button" className={neutralButtonClass}>
+              <button
+                type="button"
+                className={neutralButtonClass}
+                disabled={applying}
+              >
                 Cancel
               </button>
             </Dialog.Close>
             <button
               type="button"
               className={primaryButtonClass}
-              disabled={!pendingHit}
+              disabled={!pendingHit || applying}
               onClick={onUseSelected}
             >
-              Use this show
+              {applying ? "Applying..." : "Use this show"}
             </button>
           </footer>
         </Dialog.Content>

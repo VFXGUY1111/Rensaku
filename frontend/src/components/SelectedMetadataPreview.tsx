@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import * as Select from "@radix-ui/react-select";
-import { Check, ChevronDown, Info } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Info,
+  LoaderCircle,
+} from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
 
@@ -10,6 +15,7 @@ type Props = {
   hits: Hit[];
   value: string;
   selectedHit: Hit | null;
+  applyingHit?: Hit | null;
   onChange: (id: string) => void;
 };
 const OPEN_DELAY = 300;
@@ -39,6 +45,7 @@ export function SelectedMetadataPreview({
   hits,
   value,
   selectedHit,
+  applyingHit = null,
   onChange,
   disabled = false,
 }: Props) {
@@ -61,6 +68,15 @@ export function SelectedMetadataPreview({
       setPreviewPinned(false);
     }
   }, [selectedHit]);
+
+  useEffect(() => {
+    if (disabled || applyingHit) {
+      setSelectOpen(false);
+      setPreviewOpen(false);
+      setPreviewPinned(false);
+      clearTimers();
+    }
+  }, [disabled, applyingHit]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -126,9 +142,16 @@ export function SelectedMetadataPreview({
       }}
     >
       <Select.Root
+        open={selectOpen}
         disabled={disabled}
         value={value || undefined}
-        onValueChange={onChange}
+        onValueChange={(nextValue) => {
+          setSelectOpen(false);
+          setPreviewOpen(false);
+          setPreviewPinned(false);
+          clearTimers();
+          onChange(nextValue);
+        }}
         onOpenChange={(open) => {
           setSelectOpen(open);
           clearTimers();
@@ -162,7 +185,19 @@ export function SelectedMetadataPreview({
                 </strong>
 
                 <small className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-[14px] text-[var(--muted)]">
-                  {metadataSubtitle(selectedHit)}
+                  {applyingHit ? (
+                    <span className="flex! min-w-0! items-center! gap-1.5!">
+                      <LoaderCircle className="h-3! w-3! shrink-0! animate-spin! text-[var(--accent)]! motion-reduce:animate-none!" />
+                      <span
+                        className="min-w-0! overflow-hidden! text-ellipsis! whitespace-nowrap!"
+                        title={`Applying ${applyingHit.title}`}
+                      >
+                        Applying {applyingHit.title}...
+                      </span>
+                    </span>
+                  ) : (
+                    metadataSubtitle(selectedHit)
+                  )}
                 </small>
               </span>
             </>
@@ -220,6 +255,7 @@ export function SelectedMetadataPreview({
         <button
           type="button"
           className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
+          disabled={disabled || Boolean(applyingHit)}
           aria-label={`Show details for ${selectedHit.title}`}
           aria-pressed={previewPinned}
           title="Show details"
@@ -238,6 +274,7 @@ export function SelectedMetadataPreview({
       {previewOpen &&
         selectedHit &&
         !selectOpen &&
+        !applyingHit &&
         createPortal(
           <aside
             className="pointer-events-auto fixed z-[45000] box-border grid w-[350px]! grid-cols-[76px_minmax(0,1fr)]! gap-[15px] rounded-[11px] border border-[var(--border)] bg-[var(--panel)] p-[14px] text-[var(--text)] shadow-[0_20px_55px_rgb(0_0_0_/_55%),inset_0_1px_rgb(255_255_255_/_4%)] max-[900px]:hidden!"

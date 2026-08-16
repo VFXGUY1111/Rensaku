@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"aniloom/internal/folderwatch"
 	"aniloom/internal/metadata"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -29,6 +30,9 @@ type App struct {
 	undo     []RenamePair
 	client   *http.Client
 	metadata *metadata.Service
+
+	watcherMu sync.Mutex
+	watcher   *folderwatch.Watcher
 }
 type FileRow struct {
 	Original        string `json:"original"`
@@ -79,9 +83,35 @@ type SourceStatus struct {
 
 func NewApp() *App {
 	client := &http.Client{Timeout: 25 * time.Second}
-	return &App{client: client, metadata: metadata.NewService(client)}
+
+	app := &App{
+		client:   client,
+		metadata: metadata.NewService(client),
+	}
+
+	app.watcher = folderwatch.New(
+		450*time.Millisecond,
+		func(path string) {
+			if app.ctx == nil {
+				return
+			}
+
+			runtime.EventsEmit(
+				app.ctx,
+				"folder:changed",
+				path,
+			)
+		},
+	)
+
+	return app
 }
-func (a *App) Startup(ctx context.Context)  { a.ctx = ctx }
+
+func (a *App) Startup(ctx context.Context) { a.ctx = ctx }
+
+func (a *App) Shutdown(context.Context) {
+	a.stopFolderWatcher()
+}
 func (a *App) DomReady(ctx context.Context) { runtime.WindowShow(ctx) }
 func (a *App) WindowMinimise()              { runtime.WindowMinimise(a.ctx) }
 func (a *App) WindowToggleMaximise() {
@@ -190,7 +220,7 @@ func (a *App) PickFolder() (ScanResult, error) {
 	if err != nil || dir == "" {
 		return ScanResult{}, err
 	}
-	return a.scanFolder(dir)
+	return a.loadFolder(dir)
 }
 
 func (a *App) ScanFolder(path string) (ScanResult, error) {
@@ -205,11 +235,83 @@ func (a *App) ScanFolder(path string) (ScanResult, error) {
 	if !info.IsDir() {
 		return ScanResult{}, errors.New("drop a folder, not an individual file")
 	}
-	return a.scanFolder(path)
+	return a.loadFolder(path)
 }
 
-func (a *App) scanFolder(dir string) (ScanResult, error) {
-	a.folder = dir
+func (a *App) loadFolder(dir string) (ScanResult, error) {
+	result, err := scanFolderContents(dir)
+	if err != nil {
+		return ScanResult{}, err
+	}
+
+	if err := a.startFolderWatcher(dir); err != nil {
+		return ScanResult{}, fmt.Errorf(
+			"watch selected folder: %w",
+			err,
+		)
+	}
+
+	a.folder = filepath.Clean(dir)
+
+	return result, nil
+}
+
+func (a *App) RefreshCurrentFolder() (ScanResult, error) {
+	if strings.TrimSpace(a.folder) == "" {
+		return ScanResult{}, errors.New(
+			"there is no selected folder to refresh",
+		)
+	}
+
+	result, err := scanFolderContents(a.folder)
+	if err != nil &&
+		err.Error() == "the selected folder does not contain MKV files" {
+		return ScanResult{
+			Rows:           []FileRow{},
+			Title:          filepath.Base(a.folder),
+			Seasons:        []int{1},
+			SelectedSeason: 1,
+		}, nil
+	}
+
+	return result, err
+}
+
+func (a *App) StopFolderWatch() {
+	a.stopFolderWatcher()
+	a.folder = ""
+}
+
+func (a *App) startFolderWatcher(dir string) error {
+	a.watcherMu.Lock()
+	defer a.watcherMu.Unlock()
+
+	if a.watcher == nil {
+		return errors.New("folder watcher is unavailable")
+	}
+
+	return a.watcher.Start(dir)
+}
+
+func (a *App) stopFolderWatcher() {
+	a.watcherMu.Lock()
+	defer a.watcherMu.Unlock()
+
+	if a.watcher != nil {
+		a.watcher.Stop()
+	}
+}
+
+func (a *App) suppressFolderWatcher() {
+	a.watcherMu.Lock()
+	defer a.watcherMu.Unlock()
+
+	if a.watcher != nil {
+		a.watcher.Suppress(1500 * time.Millisecond)
+	}
+}
+
+func scanFolderContents(dir string) (ScanResult, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ScanResult{}, err
@@ -553,6 +655,8 @@ func (a *App) Rename(rows []FileRow) (int, error) {
 		return 0, nil
 	}
 
+	a.suppressFolderWatcher()
+
 	temporaryPairs := make(
 		[]RenamePair,
 		0,
@@ -607,6 +711,8 @@ func (a *App) Undo() error {
 	if len(a.undo) == 0 {
 		return errors.New("there is no rename to undo")
 	}
+
+	a.suppressFolderWatcher()
 
 	for index := len(a.undo) - 1; index >= 0; index-- {
 		pair := a.undo[index]

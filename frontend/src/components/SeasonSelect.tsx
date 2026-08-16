@@ -69,6 +69,15 @@ export function SeasonSelect({
   }, [hasRealMetadata]);
 
   useEffect(() => {
+    if (disabled) {
+      setSelectOpen(false);
+      setPreviewOpen(false);
+      setPreviewPinned(false);
+      clearTimers();
+    }
+  }, [disabled]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setPreviewOpen(false);
@@ -134,9 +143,16 @@ export function SeasonSelect({
       }}
     >
       <Select.Root
+        open={selectOpen}
         disabled={disabled}
         value={String(value)}
-        onValueChange={(next) => onChange(Number(next))}
+        onValueChange={(next) => {
+          setSelectOpen(false);
+          setPreviewOpen(false);
+          setPreviewPinned(false);
+          clearTimers();
+          onChange(Number(next));
+        }}
         onOpenChange={(open) => {
           setSelectOpen(open);
           clearTimers();
@@ -266,6 +282,7 @@ export function SeasonSelect({
         <button
           type="button"
           className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
+          disabled={disabled}
           aria-label={`Show details for season ${selected.season}`}
           aria-pressed={previewPinned}
           title="Show season details"
@@ -283,6 +300,7 @@ export function SeasonSelect({
 
       {previewOpen &&
         !selectOpen &&
+        !disabled &&
         hasRealMetadata &&
         selected &&
         show &&
