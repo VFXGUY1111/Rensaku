@@ -11,6 +11,8 @@ func Resolve(name string, client *Client) (Provider, error) {
 	switch normalizeProviderName(name) {
 	case "tvmaze":
 		return NewTVmaze(client), nil
+	case "myanimelist":
+		return NewMyAnimeList(client), nil
 	case "anilist":
 		return NewAniList(client), nil
 	case "kitsu":
@@ -30,8 +32,7 @@ func Resolve(name string, client *Client) (Provider, error) {
 	}
 }
 
-// Descriptors returns the providers known to the staged metadata architecture.
-// Phase 1 exposes TVmaze; later phases add each provider implementation here.
+// Descriptors returns the metadata providers available to the frontend.
 func Descriptors() []ProviderDescriptor {
 	return []ProviderDescriptor{
 		{
@@ -43,6 +44,17 @@ func Descriptors() []ProviderDescriptor {
 				SeasonDetails: true,
 				EpisodeList:   true,
 				EpisodeTitles: true,
+			},
+		},
+		{
+			Name:        "MyAnimeList",
+			Description: "Official anime search and metadata",
+			Credential:  "mal",
+			Capabilities: Capabilities{
+				Search:             true,
+				Seasons:            true,
+				SeasonDetails:      true,
+				RequiresCredential: true,
 			},
 		},
 		{

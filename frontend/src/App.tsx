@@ -59,10 +59,11 @@ type Config = {
   tmdb: string;
   tvdb: string;
   omdb: string;
+  mal: string;
   anidb: string;
 };
 
-type CredentialKey = "tmdb" | "tvdb" | "omdb" | "anidb";
+type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
 type SettingsTab = "general" | "naming" | "providers" | "status";
 
 type SourceStatus = {
@@ -97,9 +98,10 @@ const providers: Provider[] = [
     logo: "/provider-logos/tvmaze.png",
   },
   {
-    name: "Jikan / MyAnimeList",
-    note: "Availability check only",
+    name: "MyAnimeList",
+    note: "Official anime search and metadata",
     logo: "/provider-logos/myanimelist.png",
+    credential: "mal",
   },
   {
     name: "AniList",
@@ -146,6 +148,7 @@ const defaults: Config = {
   tmdb: "",
   tvdb: "",
   omdb: "",
+  mal: "",
   anidb: "",
 };
 
@@ -339,6 +342,11 @@ const credentialItems: Array<{
     key: "omdb",
     name: "OMDb",
     placeholder: "API key",
+  },
+  {
+    key: "mal",
+    name: "MyAnimeList",
+    placeholder: "Client ID",
   },
   {
     key: "anidb",
@@ -626,6 +634,7 @@ export default function App() {
   const [pendingHit, setPendingHit] = useState<Hit | null>(null);
   const [metadataQuery, setMetadataQuery] = useState("");
   const [metadataSearching, setMetadataSearching] = useState(false);
+  const [metadataSearchError, setMetadataSearchError] = useState("");
   const [metadataApplying, setMetadataApplying] = useState(false);
   const [sidebarMetadataApplying, setSidebarMetadataApplying] =
     useState<Hit | null>(null);
@@ -1403,6 +1412,7 @@ export default function App() {
   async function search(queryOverride?: string) {
     if (
       provider.name !== "TVmaze" &&
+      provider.name !== "MyAnimeList" &&
       provider.name !== "AniList" &&
       provider.name !== "Kitsu" &&
       provider.name !== "TheMovieDB" &&
@@ -1416,7 +1426,8 @@ export default function App() {
       return;
     }
     if (provider.credential && !settings[provider.credential].trim()) {
-      setStatus(`${provider.name} requires a configured credential.`);
+      setStatus(`Configure the ${provider.name} credential to search metadata.`);
+      openSettings("providers");
       playErrorSound();
       return;
     }
@@ -1427,6 +1438,7 @@ export default function App() {
       return;
     }
     setMetadataSearching(true);
+    setMetadataSearchError("");
     setMetadataQuery(query);
     setMetadataDialogOpen(true);
     setPendingHit(null);
@@ -1445,7 +1457,19 @@ export default function App() {
       );
     } catch (error) {
       setHits([]);
-      setStatus(`Search failed: ${String(error)}`);
+
+      const rawError = String(error);
+      const normalizedError = rawError.toLowerCase();
+      const timedOut =
+        rawError.includes("HTTP 504") ||
+        normalizedError.includes("deadline exceeded") ||
+        normalizedError.includes("timeout");
+      const searchError = timedOut
+        ? `${provider.name} did not respond in time. Try searching again in a moment.`
+        : `Search could not be completed. ${rawError}`;
+
+      setMetadataSearchError(searchError);
+      setStatus(searchError);
       playErrorSound();
     } finally {
       setMetadataSearching(false);
@@ -1702,6 +1726,14 @@ export default function App() {
       return;
     }
 
+    if (selectedHit.provider === "MyAnimeList") {
+      setStatus(
+        "MyAnimeList provides official metadata but does not expose episode titles through its public API. AniDB episode-title matching is not implemented yet.",
+      );
+      playErrorSound();
+      return;
+    }
+
     const episodeLoadRequest = ++episodeLoadRequestRef.current;
     setRows((currentRows) =>
       currentRows.map((row) => ({
@@ -1710,32 +1742,21 @@ export default function App() {
       })),
     );
     try {
-      let episodeProvider = provider.name;
-      let episodeShowId = selectedHit.id;
+      const episodeProvider = selectedHit.provider;
+      const episodeShowId = selectedHit.id;
+      const supportedEpisodeProviders = new Set([
+        "TVmaze",
+        "AniList",
+        "Kitsu",
+        "TheMovieDB",
+        "TheTVDB",
+        "OMDb",
+      ]);
 
-      // TVmaze is AniLoom's normalized episode-title source. If the selected
-      // metadata provider does not expose episodes yet, resolve the same show
-      // through TVmaze instead of leaving the button non-functional.
-      if (
-        episodeProvider !== "TVmaze" &&
-        episodeProvider !== "AniList" &&
-        episodeProvider !== "Kitsu" &&
-        episodeProvider !== "TheMovieDB" &&
-        episodeProvider !== "TheTVDB" &&
-        episodeProvider !== "OMDb"
-      ) {
-        const tvmazeHits = await api.search(
-          "TVmaze",
-          selectedHit.title || title,
-          "",
+      if (!supportedEpisodeProviders.has(episodeProvider)) {
+        throw new Error(
+          `${episodeProvider} does not provide episode titles through AniLoom yet.`,
         );
-        if (!Array.isArray(tvmazeHits) || !tvmazeHits.length) {
-          throw new Error(
-            "No matching TVmaze show was found for episode titles.",
-          );
-        }
-        episodeProvider = "TVmaze";
-        episodeShowId = tvmazeHits[0].id;
       }
 
       const episodes = await api.episodes(
@@ -2557,6 +2578,7 @@ export default function App() {
           open={metadataDialogOpen}
           query={metadataQuery}
           searching={metadataSearching}
+          searchError={metadataSearchError}
           applying={metadataApplying}
           hits={hits}
           pendingHit={pendingHit}

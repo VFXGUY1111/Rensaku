@@ -7,6 +7,7 @@ type MetadataSearchDialogProps = {
   open: boolean;
   query: string;
   searching: boolean;
+  searchError: string;
   applying: boolean;
   hits: Hit[];
   pendingHit: Hit | null;
@@ -42,6 +43,7 @@ export function MetadataSearchDialog({
   open,
   query,
   searching,
+  searchError,
   applying,
   hits,
   pendingHit,
@@ -166,7 +168,9 @@ export function MetadataSearchDialog({
               <span className="text-[11.5px]! leading-4! text-[var(--muted)]!">
                 {searching
                   ? "Finding matching shows..."
-                  : `${hits.length} matching ${hits.length === 1 ? "show" : "shows"}`}
+                  : searchError
+                    ? "Search unavailable"
+                    : `${hits.length} matching ${hits.length === 1 ? "show" : "shows"}`}
               </span>
               <div
                 className="inline-flex! shrink-0! items-center! gap-1! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! p-[3px]!"
@@ -249,6 +253,24 @@ export function MetadataSearchDialog({
                         <span className="aniloom-skeleton-shape mt-[3px]! h-[18px]! w-[18px]! rounded-full!" />
                       </div>
                     ))}
+                  </div>
+                </div>
+              ) : searchError ? (
+                <div
+                  className="grid! min-h-[220px]! place-items-center! px-6! text-center!"
+                  role="alert"
+                  aria-live="assertive"
+                >
+                  <div className="max-w-[520px]!">
+                    <strong className="block! text-[15px]! font-[650]! text-[var(--danger)]!">
+                      Search could not be completed
+                    </strong>
+                    <p className="mt-2! mb-0! text-[12.5px]! leading-[1.6]! text-[var(--muted)]!">
+                      {searchError}
+                    </p>
+                    <p className="mt-2! mb-0! text-[11.5px]! leading-[1.5]! text-[var(--secondary)]!">
+                      Keep the current title and use Search again to retry.
+                    </p>
                   </div>
                 </div>
               ) : hits.length ? (

@@ -69,6 +69,7 @@ export namespace main {
 	    tmdb: string;
 	    tvdb: string;
 	    omdb: string;
+	    mal: string;
 	    anidb: string;
 	
 	    static createFrom(source: any = {}) {
@@ -85,6 +86,7 @@ export namespace main {
 	        this.tmdb = source["tmdb"];
 	        this.tvdb = source["tvdb"];
 	        this.omdb = source["omdb"];
+	        this.mal = source["mal"];
 	        this.anidb = source["anidb"];
 	    }
 	}

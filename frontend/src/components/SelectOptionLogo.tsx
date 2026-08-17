@@ -9,7 +9,7 @@ type SelectOptionLogoProps = {
 
 const PROVIDER_INITIALS: Record<string, string> = {
   TVmaze: "TV",
-  "Jikan / MyAnimeList": "MAL",
+  MyAnimeList: "MAL",
   AniList: "AL",
   Kitsu: "KI",
   TheMovieDB: "TM",

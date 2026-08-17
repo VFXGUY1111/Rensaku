@@ -57,6 +57,7 @@ type Settings struct {
 	TMDB  string `json:"tmdb"`
 	TVDB  string `json:"tvdb"`
 	OMDB  string `json:"omdb"`
+	MAL   string `json:"mal"`
 	AniDB string `json:"anidb"`
 }
 type ValidationResult struct {
@@ -135,6 +136,7 @@ func defaultSettings() Settings {
 		TMDB:         "",
 		TVDB:         "",
 		OMDB:         "",
+		MAL:          "",
 		AniDB:        "",
 	}
 }
@@ -383,6 +385,8 @@ func (a *App) metadataCredential(providerName string) string {
 		return settings.TVDB
 	case "omdb":
 		return settings.OMDB
+	case "myanimelist":
+		return settings.MAL
 	case "anidb":
 		return settings.AniDB
 	default:
@@ -791,12 +795,6 @@ func (a *App) CheckSources(
 		nil,
 	)
 
-	jikanRequest, jikanErr := makeRequest(
-		http.MethodGet,
-		"https://api.jikan.moe/v4/top/anime?limit=1",
-		nil,
-	)
-
 	anilistRequest, anilistErr := makeRequest(
 		http.MethodPost,
 		"https://graphql.anilist.co",
@@ -826,10 +824,10 @@ func (a *App) CheckSources(
 			requestErr:  tvmazeErr,
 		},
 		{
-			name:        "Jikan / MyAnimeList",
-			description: "Public anime metadata provider",
-			request:     jikanRequest,
-			requestErr:  jikanErr,
+			name:        "MyAnimeList",
+			description: "Official anime metadata provider",
+			credential:  "mal",
+			key:         settings.MAL,
 		},
 		{
 			name:        "AniList",
@@ -1089,6 +1087,16 @@ func (a *App) ValidateProvider(
 				"&i=tt0111161",
 			nil,
 		)
+
+	case "mal":
+		request, err = http.NewRequest(
+			http.MethodGet,
+			"https://api.myanimelist.net/v2/anime?q=Naruto&limit=1",
+			nil,
+		)
+		if err == nil {
+			request.Header.Set("X-MAL-CLIENT-ID", key)
+		}
 
 	case "anidb":
 		request, err = http.NewRequest(

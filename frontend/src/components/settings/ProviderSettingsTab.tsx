@@ -34,7 +34,7 @@ export function ProviderSettingsTab({
             <label className="grid min-w-0 gap-1.5 text-[11.5px] font-[550] text-[var(--secondary)]">
               <span>{item.name}</span>
               <input
-                type="text"
+                type="password"
                 autoComplete="off"
                 className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! font-mono! text-[11.5px]!"
                 value={draft[item.key]}

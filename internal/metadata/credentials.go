@@ -24,6 +24,9 @@ func CredentialsFromLegacy(providerName, value string) Credentials {
 			credentials.APIKey = ""
 			credentials.AccessToken = value
 		}
+	case "myanimelist":
+		credentials.APIKey = ""
+		credentials.ClientID = value
 	case "anidb":
 		credentials.APIKey = ""
 		credentials.ClientID = value

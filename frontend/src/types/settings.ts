@@ -1,4 +1,4 @@
-export type CredentialKey = "tmdb" | "tvdb" | "omdb" | "anidb";
+export type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
 export type SettingsTab = "general" | "naming" | "providers" | "status";
 export type AppConfig = {
   theme: string;
@@ -9,6 +9,7 @@ export type AppConfig = {
   tmdb: string;
   tvdb: string;
   omdb: string;
+  mal: string;
   anidb: string;
 };
 export type AccentChoice = { value: string; label: string; color: string };
