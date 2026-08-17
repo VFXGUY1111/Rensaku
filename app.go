@@ -1101,7 +1101,7 @@ func (a *App) ValidateProvider(
 	case "anidb":
 		request, err = http.NewRequest(
 			http.MethodGet,
-			"https://api.anidb.net:9001/httpapi"+
+			"http://api.anidb.net:9001/httpapi"+
 				"?request=anime"+
 				"&client="+
 				url.QueryEscape(key)+
