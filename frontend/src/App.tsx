@@ -562,7 +562,42 @@ export default function App() {
   const [addedFonts, setAddedFonts] = useState<string[]>([]);
   const [customNaming, setCustomNaming] = useState(DEFAULT_CUSTOM_TEMPLATE);
 
-  const [status, setStatus] = useState("Ready. Add a folder to begin.");
+  const [status, setStatusState] = useState(
+    "Ready. Add a folder to begin.",
+  );
+  const statusTimerRef = useRef<number | null>(null);
+  const statusVersionRef = useRef(0);
+
+  function setStatus(message: string) {
+    statusVersionRef.current += 1;
+
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+
+    setStatusState(message);
+  }
+
+  function setTemporaryStatus(
+    message: string,
+    restoreMessage: string,
+    duration = 2500,
+  ) {
+    setStatus(message);
+
+    const version = statusVersionRef.current;
+
+    statusTimerRef.current = window.setTimeout(() => {
+      statusTimerRef.current = null;
+
+      if (statusVersionRef.current !== version) return;
+
+      statusVersionRef.current += 1;
+      setStatusState(restoreMessage);
+    }, duration);
+  }
+
   const [valid, setValid] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
@@ -606,6 +641,10 @@ export default function App() {
   const importedEpisodeTitlesRef = useRef<Map<string, string>>(new Map());
   const folderRefreshPendingRef = useRef(false);
   const folderRefreshRunningRef = useRef(false);
+  const windowBlurredRef = useRef(false);
+  const [folderWatchActive, setFolderWatchActive] = useState(false);
+  const [manualFolderRefreshing, setManualFolderRefreshing] =
+    useState(false);
 
   const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(
     providers.map((item) => ({
@@ -652,6 +691,14 @@ export default function App() {
     return () => OnFileDropOff();
   }, [format, customNaming, quotes]);
 
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+      }
+    };
+  }, []);
+
   const folderRefreshBlocked =
     busy ||
     metadataApplying ||
@@ -692,6 +739,41 @@ export default function App() {
       void refreshWatchedFolder();
     }
   }, [
+    folderRefreshBlocked,
+    rows,
+    title,
+    season,
+    first,
+    format,
+    customNaming,
+    quotes,
+  ]);
+
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      windowBlurredRef.current = true;
+    };
+
+    const handleWindowFocus = () => {
+      if (!windowBlurredRef.current || !folderWatchActive) return;
+
+      windowBlurredRef.current = false;
+      folderRefreshPendingRef.current = true;
+
+      if (!folderRefreshBlocked) {
+        void refreshWatchedFolder("focus");
+      }
+    };
+
+    window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("focus", handleWindowFocus);
+
+    return () => {
+      window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("focus", handleWindowFocus);
+    };
+  }, [
+    folderWatchActive,
     folderRefreshBlocked,
     rows,
     title,
@@ -942,6 +1024,9 @@ export default function App() {
 
   async function applyFolderResult(result: any) {
     if (!result) return;
+
+    setFolderWatchActive(true);
+
     const enrichedRows: FilenameRow[] = (result.rows || []).map(
       (row: FilenameRow) => ({
         ...row,
@@ -1039,19 +1124,44 @@ export default function App() {
     }
   }
 
-  async function refreshWatchedFolder() {
+  async function refreshWatchedFolder(
+    reason: "automatic" | "focus" | "manual" = "automatic",
+  ) {
+    if (!folderWatchActive) return;
+
     if (folderRefreshRunningRef.current) {
       folderRefreshPendingRef.current = true;
+
+      if (reason === "manual") {
+        setStatus("A folder refresh is already in progress.");
+      }
+
       return;
     }
 
     if (folderRefreshBlocked) {
       folderRefreshPendingRef.current = true;
+
+      if (reason === "manual") {
+        setStatus(
+          "Folder refresh queued until the current operation finishes.",
+        );
+      }
+
       return;
     }
 
     folderRefreshPendingRef.current = false;
     folderRefreshRunningRef.current = true;
+
+    const manualRefreshStartedAt =
+      reason === "manual" ? performance.now() : 0;
+    let manualRefreshSuccessMessage: string | null = null;
+
+    if (reason === "manual") {
+      setManualFolderRefreshing(true);
+      setStatus("Refreshing the selected folder...");
+    }
 
     try {
       const result = await api.refreshCurrentFolder();
@@ -1063,6 +1173,24 @@ export default function App() {
           episodeTitle: importedEpisodeTitle(row),
         }),
       );
+
+      const currentFolderEntries = new Set(
+        rows.map(
+          (row) =>
+            `${row.fullPath.replace(/\\/g, "/").toLowerCase()}::${row.original}`,
+        ),
+      );
+      const scannedFolderEntries = new Set(
+        scannedRows.map(
+          (row) =>
+            `${row.fullPath.replace(/\\/g, "/").toLowerCase()}::${row.original}`,
+        ),
+      );
+      const folderContentsChanged =
+        currentFolderEntries.size !== scannedFolderEntries.size ||
+        [...scannedFolderEntries].some(
+          (entry) => !currentFolderEntries.has(entry),
+        );
 
       const mergedRows = mergeFolderRows(rows, scannedRows);
 
@@ -1119,17 +1247,65 @@ export default function App() {
       setRows(finalRows);
       setCanUndo(false);
       setRowsBeforeRename(null);
-      setStatus(
-        `Folder updated automatically: ${finalRows.length} MKV file${
-          finalRows.length === 1 ? "" : "s"
-        }.`,
-      );
+      if (reason === "manual") {
+        manualRefreshSuccessMessage =
+          `Folder refreshed: ${finalRows.length} MKV file${
+            finalRows.length === 1 ? "" : "s"
+          }.`;
+      } else if (reason === "focus") {
+        if (folderContentsChanged) {
+          setTemporaryStatus(
+            `Folder updated after returning to AniLoom: ${
+              finalRows.length
+            } MKV file${finalRows.length === 1 ? "" : "s"}.`,
+            renameActionMessage,
+          );
+        }
+      } else if (folderContentsChanged) {
+        setTemporaryStatus(
+          `Folder updated automatically: ${finalRows.length} MKV file${
+            finalRows.length === 1 ? "" : "s"
+          }.`,
+          renameActionMessage,
+        );
+      }
     } catch (error) {
       setStatus(
-        `Folder auto-refresh failed: ${cleanStatusError(error)}`,
+        `${
+          reason === "manual"
+            ? "Folder refresh"
+            : reason === "focus"
+              ? "Folder focus check"
+              : "Folder auto-refresh"
+        } failed: ${cleanStatusError(error)}`,
       );
     } finally {
       folderRefreshRunningRef.current = false;
+
+      if (reason === "focus") {
+        folderRefreshPendingRef.current = false;
+      }
+
+      if (reason === "manual") {
+        const elapsed = performance.now() - manualRefreshStartedAt;
+        const remaining = Math.max(0, 450 - elapsed);
+
+        if (remaining > 0) {
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, remaining);
+          });
+        }
+
+        setManualFolderRefreshing(false);
+
+        if (manualRefreshSuccessMessage) {
+          setTemporaryStatus(
+            manualRefreshSuccessMessage,
+            renameActionMessage,
+            4000,
+          );
+        }
+      }
 
       if (
         folderRefreshPendingRef.current &&
@@ -1186,8 +1362,17 @@ export default function App() {
   }
 
   function clearList() {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
+
+    statusVersionRef.current += 1;
     folderRefreshPendingRef.current = false;
     folderRefreshRunningRef.current = false;
+    windowBlurredRef.current = false;
+    setManualFolderRefreshing(false);
+    setFolderWatchActive(false);
     void api.stopFolderWatch();
 
     const table = document.querySelector<HTMLElement>(
@@ -2322,7 +2507,14 @@ export default function App() {
               hasRows={rows.length > 0}
               ready={ready}
               clearDisabled={!rows.length}
+              refreshDisabled={
+                !folderWatchActive ||
+                folderRefreshBlocked ||
+                manualFolderRefreshing
+              }
+              refreshing={manualFolderRefreshing}
               onClear={clearList}
+              onRefresh={() => void refreshWatchedFolder("manual")}
               onAddFolder={chooseFolder}
             />
 
