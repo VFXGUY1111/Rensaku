@@ -188,6 +188,8 @@ export namespace metadata {
 	export class SeasonDetail {
 	    season: number;
 	    name?: string;
+	    title?: string;
+	    mediaType?: string;
 	    episodes: number;
 	    year?: string;
 	    premiered?: string;
@@ -203,6 +205,8 @@ export namespace metadata {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.season = source["season"];
 	        this.name = source["name"];
+	        this.title = source["title"];
+	        this.mediaType = source["mediaType"];
 	        this.episodes = source["episodes"];
 	        this.year = source["year"];
 	        this.premiered = source["premiered"];

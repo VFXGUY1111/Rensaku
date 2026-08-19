@@ -1,11 +1,11 @@
 import { ExternalLink, Search } from "lucide-react";
 import { PolishedSelect, type SelectOption } from "./PolishedSelect";
 import { SelectedMetadataPreview } from "./SelectedMetadataPreview";
+import { ProviderInfoPopover } from "./ProviderInfoPopover";
+import type { ProviderSelectOption } from "../types/providers";
 import type { Hit } from "../types/metadata";
 
-type ProviderOption = SelectOption & {
-  credential?: string;
-};
+type ProviderOption = SelectOption & ProviderSelectOption;
 
 type SidebarMetadataControlsProps = {
   title: string;
@@ -51,6 +51,12 @@ export function SidebarMetadataControls({
   onLoadTitles,
   onNextEpisode,
 }: SidebarMetadataControlsProps) {
+  const episodeTitlesSupported = Boolean(
+    selectedHit &&
+      selectedHit.provider !== "MyAnimeList" &&
+      selectedHit.provider !== "AniDB",
+  );
+
   return (
     <>
       <label className={fieldClass}>
@@ -68,8 +74,15 @@ export function SidebarMetadataControls({
         <PolishedSelect
           value={provider.value}
           className="provider-radix-select"
+          contentClassName="provider-select-content"
           options={providers}
           onChange={onProviderChange}
+          triggerAccessory={
+            <ProviderInfoPopover
+              provider={provider}
+              onConfigure={provider.credential ? onOpenProviderSettings : undefined}
+            />
+          }
         />
       </div>
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-stretch gap-[10px] has-[>button:only-child]:grid-cols-1">
@@ -101,7 +114,16 @@ export function SidebarMetadataControls({
       <div className="flex w-full min-w-0 items-stretch gap-[7px]">
         <button
           className={`${primaryClass} min-w-0! flex-1! whitespace-nowrap! px-[8px]! text-[11.5px]!`}
-          disabled={!selectedHit || !hasRows || Boolean(applyingHit)}
+          disabled={
+            !episodeTitlesSupported || !hasRows || Boolean(applyingHit)
+          }
+          title={
+            selectedHit?.provider === "MyAnimeList"
+              ? "The official MyAnimeList API does not provide episode titles"
+              : selectedHit?.provider === "AniDB"
+                ? "AniDB episode titles require the upcoming UDP integration"
+                : undefined
+          }
           onClick={onLoadTitles}
         >
           Load episode titles

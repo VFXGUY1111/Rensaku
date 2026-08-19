@@ -21,18 +21,22 @@ type Props = {
 const OPEN_DELAY = 300;
 const CLOSE_DELAY = 180;
 
+function metadataTitle(hit: Hit) {
+  const title = hit.title.trim();
+  const year = hit.year?.trim() || "";
+  if (!year || title.endsWith(`(${year})`)) return title;
+  return `${title} (${year})`;
+}
+
 function metadataSubtitle(hit: Hit) {
   const parts = [hit.provider];
   if (hit.year) parts.push(hit.year);
-
-  if (hit.provider === "AniList") {
-    if (hit.mediaType) parts.push(hit.mediaType);
-    if (hit.episodeCount) {
-      if (hit.mediaType?.toLowerCase() === "music") {
-        parts.push(`${hit.episodeCount} video${hit.episodeCount === 1 ? "" : "s"}`);
-      } else {
-        parts.push(`${hit.episodeCount} ep${hit.episodeCount === 1 ? "" : "s"}`);
-      }
+  if (hit.mediaType) parts.push(hit.mediaType);
+  if (hit.episodeCount) {
+    if (hit.mediaType?.toLowerCase() === "music") {
+      parts.push(`${hit.episodeCount} video${hit.episodeCount === 1 ? "" : "s"}`);
+    } else {
+      parts.push(`${hit.episodeCount} ep${hit.episodeCount === 1 ? "" : "s"}`);
     }
   } else if (hit.seasonCount) {
     parts.push(`${hit.seasonCount} season${hit.seasonCount === 1 ? "" : "s"}`);
@@ -232,10 +236,7 @@ export function SelectedMetadataPreview({
                   />
                   <Select.ItemText>
                     <span className="polished-select-copy">
-                      <strong>
-                        {hit.title}
-                        {hit.year ? ` (${hit.year})` : ""}
-                      </strong>
+                      <strong>{metadataTitle(hit)}</strong>
                       <small>
                         {metadataSubtitle(hit)}
                       </small>

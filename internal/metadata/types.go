@@ -30,6 +30,8 @@ type EpisodeInfo struct {
 type SeasonDetail struct {
 	Season    int    `json:"season"`
 	Name      string `json:"name,omitempty"`
+	Title     string `json:"title,omitempty"`
+	MediaType string `json:"mediaType,omitempty"`
 	Episodes  int    `json:"episodes"`
 	Year      string `json:"year,omitempty"`
 	Premiered string `json:"premiered,omitempty"`

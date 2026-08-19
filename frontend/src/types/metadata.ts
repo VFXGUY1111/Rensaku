@@ -20,6 +20,8 @@ export type Hit = {
 export type SeasonDetail = {
   season: number;
   name?: string;
+  title?: string;
+  mediaType?: string;
   episodes: number;
   year?: string;
   premiered?: string;
@@ -56,6 +58,8 @@ export function productionSummary(hit: Hit) {
     details.push(
       `${hit.episodeCount} episode${hit.episodeCount === 1 ? "" : "s"}`,
     );
+  else if (hit.provider === "AniDB" && hit.episodeCount === 0)
+    details.push("Episodes TBC");
   if (hit.runtime) details.push(`${hit.runtime} min`);
   return details.join(" · ");
 }

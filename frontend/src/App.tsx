@@ -28,6 +28,7 @@ import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
 import { SidebarNamingControls } from "./components/SidebarNamingControls";
 import { SidebarActions } from "./components/SidebarActions";
 import { type Hit, type SeasonDetail } from "./types/metadata";
+import { providers, type Provider } from "./data/providers";
 import {
   verifySeasonTitles,
   type SeasonVerificationResult,
@@ -83,61 +84,6 @@ type SourceStatus = {
   latencyMs: number;
   logo?: string;
 };
-
-type Provider = {
-  name: string;
-  note: string;
-  logo: string;
-  credential?: CredentialKey;
-};
-
-const providers: Provider[] = [
-  {
-    name: "TVmaze",
-    note: "Search and episode titles",
-    logo: "/provider-logos/tvmaze.png",
-  },
-  {
-    name: "MyAnimeList",
-    note: "Official anime search and metadata",
-    logo: "/provider-logos/myanimelist.png",
-    credential: "mal",
-  },
-  {
-    name: "AniList",
-    note: "Anime search and metadata",
-    logo: "/provider-logos/anilist.svg",
-  },
-  {
-    name: "Kitsu",
-    note: "Anime search and metadata",
-    logo: "/provider-logos/kitsu.svg",
-  },
-  {
-    name: "TheMovieDB",
-    note: "Search and episode titles",
-    logo: "/provider-logos/tmdb_short.svg",
-    credential: "tmdb",
-  },
-  {
-    name: "TheTVDB",
-    note: "Search and episode titles",
-    logo: "/provider-logos/tvdb.svg",
-    credential: "tvdb",
-  },
-  {
-    name: "OMDb",
-    note: "Search and episode titles",
-    logo: "/provider-logos/omdb.ico",
-    credential: "omdb",
-  },
-  {
-    name: "AniDB",
-    note: "Credential validation only",
-    logo: "/provider-logos/anidb.png",
-    credential: "anidb",
-  },
-];
 
 const defaults: Config = {
   theme: "dark",
@@ -636,6 +582,12 @@ export default function App() {
   const [metadataSearching, setMetadataSearching] = useState(false);
   const [metadataSearchError, setMetadataSearchError] = useState("");
   const [metadataApplying, setMetadataApplying] = useState(false);
+  const [metadataPreviewingHit, setMetadataPreviewingHit] =
+    useState<Hit | null>(null);
+  const [metadataPreviewProgress, setMetadataPreviewProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
   const [sidebarMetadataApplying, setSidebarMetadataApplying] =
     useState<Hit | null>(null);
   const [hits, setHits] = useState<Hit[]>([]);
@@ -645,6 +597,7 @@ export default function App() {
     { season: 1, episodes: 0 },
   ]);
   const metadataSelectionRequestRef = useRef(0);
+  const metadataPreviewRequestRef = useRef(0);
   const previewRequestRef = useRef(0);
   const episodeLoadRequestRef = useRef(0);
   const importedEpisodeTitlesRef = useRef<Map<string, string>>(new Map());
@@ -1417,7 +1370,8 @@ export default function App() {
       provider.name !== "Kitsu" &&
       provider.name !== "TheMovieDB" &&
       provider.name !== "TheTVDB" &&
-      provider.name !== "OMDb"
+      provider.name !== "OMDb" &&
+      provider.name !== "AniDB"
     ) {
       setStatus(
         `${provider.name} search is not implemented yet. Use the Status tab to test connectivity.`,
@@ -1437,6 +1391,9 @@ export default function App() {
       playErrorSound();
       return;
     }
+    metadataPreviewRequestRef.current += 1;
+    setMetadataPreviewingHit(null);
+    setMetadataPreviewProgress(null);
     setMetadataSearching(true);
     setMetadataSearchError("");
     setMetadataQuery(query);
@@ -1455,6 +1412,10 @@ export default function App() {
           ? `Found ${nextHits.length} matching shows. Choose the correct show.`
           : "No matching shows found.",
       );
+
+      if (provider.name === "AniDB" && nextHits.length > 0) {
+        void previewMetadataHit(nextHits[0], nextHits);
+      }
     } catch (error) {
       setHits([]);
 
@@ -1535,6 +1496,123 @@ export default function App() {
     return verifySeasonTitles(imported, seasonEpisodes);
   }
 
+
+  async function previewMetadataHit(nextHit: Hit, resultHits = hits) {
+    setPendingHit(nextHit);
+    setMetadataSearchError("");
+
+    const request = ++metadataPreviewRequestRef.current;
+    const orderedHits = [
+      nextHit,
+      ...resultHits.filter(
+        (hit) => hit.provider !== nextHit.provider || hit.id !== nextHit.id,
+      ),
+    ];
+    const pendingAniDBHits = orderedHits.filter(
+      (hit) =>
+        hit.provider === "AniDB" &&
+        !(
+          hit.poster ||
+          hit.year ||
+          hit.mediaType ||
+          hit.episodeCount ||
+          (hit.summary &&
+            hit.summary !==
+              "Select this result to load AniDB release details." &&
+            !hit.summary.startsWith("Release details could not be loaded."))
+        ),
+    );
+
+    if (nextHit.provider !== "AniDB" || pendingAniDBHits.length === 0) return;
+
+    setMetadataPreviewProgress({ completed: 0, total: pendingAniDBHits.length });
+
+    for (let index = 0; index < pendingAniDBHits.length; index += 1) {
+      if (request !== metadataPreviewRequestRef.current) return;
+      const hit = pendingAniDBHits[index];
+      setMetadataPreviewingHit(hit);
+
+      try {
+        const details = await api.seasonDetails(hit.provider, hit.id);
+        if (request !== metadataPreviewRequestRef.current) return;
+
+        const detail = Array.isArray(details) ? details[0] : undefined;
+        if (!detail) throw new Error("AniDB did not return release details.");
+
+        const enrichedHit: Hit = {
+          ...hit,
+          title: detail.title || hit.title,
+          mediaType: detail.mediaType || hit.mediaType,
+          poster: detail.poster || hit.poster,
+          summary: detail.summary || "",
+          year: detail.year || hit.year,
+          premiered: detail.premiered || hit.premiered,
+          ended: detail.ended || hit.ended,
+          seasonCount: 1,
+          episodeCount: detail.episodes || hit.episodeCount || 0,
+        };
+
+        setHits((currentHits) =>
+          currentHits.map((currentHit) =>
+            currentHit.provider === enrichedHit.provider &&
+            currentHit.id === enrichedHit.id
+              ? enrichedHit
+              : currentHit,
+          ),
+        );
+        setPendingHit((currentHit) =>
+          currentHit?.provider === enrichedHit.provider &&
+          currentHit.id === enrichedHit.id
+            ? enrichedHit
+            : currentHit,
+        );
+      } catch (error) {
+        if (request !== metadataPreviewRequestRef.current) return;
+        const message = String(error).replace(/^Error:\s*/i, "").trim();
+        const blocked =
+          message.toLowerCase().includes("temporarily blocked further requests") ||
+          message.toLowerCase().includes("banned");
+        const failedSummary = blocked
+          ? "AniDB temporarily blocked further requests. Cached metadata remains available. Try again later."
+          : `Release details could not be loaded. ${message}`;
+        setStatus(
+          blocked
+            ? "AniDB temporarily blocked further requests. Using cached metadata only; try again later."
+            : `AniDB release details could not be loaded: ${message}`,
+        );
+        setHits((currentHits) =>
+          currentHits.map((currentHit) =>
+            currentHit.provider === hit.provider && currentHit.id === hit.id
+              ? { ...currentHit, summary: failedSummary }
+              : currentHit,
+          ),
+        );
+        setPendingHit((currentHit) =>
+          currentHit?.provider === hit.provider && currentHit.id === hit.id
+            ? { ...currentHit, summary: failedSummary }
+            : currentHit,
+        );
+        if (blocked) {
+          setMetadataPreviewingHit(null);
+          setMetadataPreviewProgress(null);
+          return;
+        }
+      } finally {
+        if (request === metadataPreviewRequestRef.current) {
+          setMetadataPreviewProgress({
+            completed: index + 1,
+            total: pendingAniDBHits.length,
+          });
+        }
+      }
+    }
+
+    if (request === metadataPreviewRequestRef.current) {
+      setMetadataPreviewingHit(null);
+      setMetadataPreviewProgress(null);
+    }
+  }
+
   async function selectMetadataHit(
     nextHit: Hit,
     preserveEpisodeTitles = false,
@@ -1581,9 +1659,20 @@ export default function App() {
         : undefined;
       const preferredSeasonDetail = importedSeasonDetail ?? nextDetails[0];
       const nextSeason = Math.max(1, preferredSeasonDetail?.season || 1);
+      const detailSummary = preferredSeasonDetail?.summary?.trim() || "";
+      const lightweightAniDBSummary =
+        nextHit.provider === "AniDB" &&
+        nextHit.summary ===
+          "Select this result to load AniDB release details.";
       const resolvedHit: Hit = {
         ...nextHit,
-        poster: nextHit.poster || preferredSeasonDetail?.poster || "",
+        title: preferredSeasonDetail?.title || nextHit.title,
+        mediaType: preferredSeasonDetail?.mediaType || nextHit.mediaType,
+        poster: preferredSeasonDetail?.poster || nextHit.poster || "",
+        summary: detailSummary || (lightweightAniDBSummary ? "" : nextHit.summary),
+        year: preferredSeasonDetail?.year || nextHit.year,
+        premiered: preferredSeasonDetail?.premiered || nextHit.premiered,
+        ended: preferredSeasonDetail?.ended || nextHit.ended,
         episodeCount:
           preferredSeasonDetail?.episodes || nextHit.episodeCount || 0,
       };
@@ -1674,6 +1763,19 @@ export default function App() {
         setRows(finalRows);
         setSearchResult(nextHit.id);
         setSelectedHit(resolvedHit);
+        setHits((currentHits) =>
+          currentHits.map((hit) =>
+            hit.provider === resolvedHit.provider && hit.id === resolvedHit.id
+              ? resolvedHit
+              : hit,
+          ),
+        );
+        setPendingHit((currentHit) =>
+          currentHit?.provider === resolvedHit.provider &&
+          currentHit.id === resolvedHit.id
+            ? resolvedHit
+            : currentHit,
+        );
         setTitle(filenameTitle);
         setSeason(nextSeason);
         if (nextDetails.length) {
@@ -1729,6 +1831,14 @@ export default function App() {
     if (selectedHit.provider === "MyAnimeList") {
       setStatus(
         "MyAnimeList provides official metadata but does not expose episode titles through its public API. AniDB episode-title matching is not implemented yet.",
+      );
+      playErrorSound();
+      return;
+    }
+
+    if (selectedHit.provider === "AniDB") {
+      setStatus(
+        "AniDB episode-title loading requires the UDP integration, which is not implemented yet.",
       );
       playErrorSound();
       return;
@@ -2335,6 +2445,21 @@ export default function App() {
                   detail: provider.note,
                   logo: provider.logo,
                   credential: provider.credential,
+                  bestFor: provider.bestFor,
+                  provides: provider.provides,
+                  limitation: provider.limitation,
+                  website: provider.website,
+                  domain: provider.domain,
+                  category: provider.category,
+                  overview: provider.overview,
+                  aniLoomBehavior: provider.aniLoomBehavior,
+                  capabilities: provider.capabilities,
+                  privacy: provider.privacy,
+                  cachePolicy: provider.cachePolicy,
+                  brandColor: provider.brandColor,
+                  configured:
+                    !provider.credential ||
+                    Boolean(settings[provider.credential].trim()),
                 }}
                 providers={providers.map((item) => ({
                   value: item.name,
@@ -2342,6 +2467,20 @@ export default function App() {
                   detail: item.note,
                   logo: item.logo,
                   credential: item.credential,
+                  bestFor: item.bestFor,
+                  provides: item.provides,
+                  limitation: item.limitation,
+                  website: item.website,
+                  domain: item.domain,
+                  category: item.category,
+                  overview: item.overview,
+                  aniLoomBehavior: item.aniLoomBehavior,
+                  capabilities: item.capabilities,
+                  privacy: item.privacy,
+                  cachePolicy: item.cachePolicy,
+                  brandColor: item.brandColor,
+                  configured:
+                    !item.credential || Boolean(settings[item.credential].trim()),
                 }))}
                 hits={hits}
                 searchResult={searchResult}
@@ -2580,14 +2719,21 @@ export default function App() {
           searching={metadataSearching}
           searchError={metadataSearchError}
           applying={metadataApplying}
+          previewingHit={metadataPreviewingHit}
+          previewProgress={metadataPreviewProgress}
           hits={hits}
           pendingHit={pendingHit}
           onOpenChange={(open) => {
+            if (!open) {
+              metadataPreviewRequestRef.current += 1;
+              setMetadataPreviewingHit(null);
+              setMetadataPreviewProgress(null);
+            }
             if (!metadataApplying) setMetadataDialogOpen(open);
           }}
           onQueryChange={setMetadataQuery}
           onSearch={(query) => void search(query)}
-          onPendingHitChange={setPendingHit}
+          onPendingHitChange={(hit) => void previewMetadataHit(hit, hits)}
           onUseSelected={() => void useMetadataHit()}
         />
         <MetadataMismatchDialog

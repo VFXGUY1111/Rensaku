@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 type SelectOptionLogoProps = {
   src?: string;
   name: string;
-  variant?: "trigger" | "option";
+  variant?: "trigger" | "option" | "details";
   className?: string;
 };
 
@@ -48,9 +48,11 @@ export function SelectOptionLogo({
   }, [name]);
 
   const sizeClasses =
-    variant === "trigger"
-      ? "h-6! min-h-6! max-h-6! w-[26px]! min-w-[26px]! max-w-[26px]! flex-[0_0_26px]!"
-      : "h-[25px]! min-h-[25px]! max-h-[25px]! w-[30px]! min-w-[30px]! max-w-[30px]! flex-[0_0_30px]!";
+    variant === "details"
+      ? "h-[60px]! min-h-[60px]! max-h-[60px]! w-[64px]! min-w-[64px]! max-w-[64px]! flex-[0_0_64px]!"
+      : variant === "trigger"
+        ? "h-6! min-h-6! max-h-6! w-[26px]! min-w-[26px]! max-w-[26px]! flex-[0_0_26px]!"
+        : "h-[25px]! min-h-[25px]! max-h-[25px]! w-[30px]! min-w-[30px]! max-w-[30px]! flex-[0_0_30px]!";
 
   if (!src || failed) {
     return (
@@ -66,7 +68,7 @@ export function SelectOptionLogo({
 
   return (
     <img
-      className={`block! ${sizeClasses} m-0! rounded-[4px]! object-contain! object-center! ${className}`.trim()}
+      className={`block! ${sizeClasses} m-auto! rounded-[4px]! object-contain! object-center! ${className}`.trim()}
       src={src}
       alt=""
       aria-hidden="true"

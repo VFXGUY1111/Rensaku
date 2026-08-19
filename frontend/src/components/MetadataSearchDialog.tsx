@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, Grid2X2, List, LoaderCircle, Search, X } from "lucide-react";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 type MetadataSearchDialogProps = {
   open: boolean;
@@ -9,6 +9,8 @@ type MetadataSearchDialogProps = {
   searching: boolean;
   searchError: string;
   applying: boolean;
+  previewingHit: Hit | null;
+  previewProgress: { completed: number; total: number } | null;
   hits: Hit[];
   pendingHit: Hit | null;
   onOpenChange: (open: boolean) => void;
@@ -27,6 +29,16 @@ const searchInputClass =
   "box-border! h-[38px]! min-h-[38px]! w-full! min-w-0! rounded-[5px]! border! border-[var(--border)]! bg-[var(--surface)]! px-[10px]! py-[4px]! text-[12.5px]! leading-[1.2]! text-[var(--text)]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:outline-none! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_18%,transparent)]!";
 
 type ResultLayout = "list" | "grid";
+type MediaFilter = "all" | "tv" | "movie" | "ova" | "ona" | "special" | "other";
+const mediaFilterOptions: Array<{ value: MediaFilter; label: string }> = [
+  { value: "all", label: "All types" },
+  { value: "tv", label: "TV Series" },
+  { value: "movie", label: "Movie" },
+  { value: "ova", label: "OVA" },
+  { value: "ona", label: "ONA / Web" },
+  { value: "special", label: "TV Special" },
+  { value: "other", label: "Other" },
+];
 const resultLayoutStorageKey = "aniloom.metadataSearch.resultLayout";
 
 function initialResultLayout(): ResultLayout {
@@ -45,6 +57,8 @@ export function MetadataSearchDialog({
   searching,
   searchError,
   applying,
+  previewingHit,
+  previewProgress,
   hits,
   pendingHit,
   onOpenChange,
@@ -55,7 +69,34 @@ export function MetadataSearchDialog({
 }: MetadataSearchDialogProps) {
   const [resultLayout, setResultLayout] =
     useState<ResultLayout>(initialResultLayout);
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("all");
   const gridLayout = resultLayout === "grid";
+  const selectedDetailsFailed = Boolean(
+    pendingHit?.summary?.startsWith("Release details could not be loaded."),
+  );
+  const filteredHits = useMemo(() => {
+    if (mediaFilter === "all") return hits;
+    return hits.filter((hit) => {
+      const type = (hit.mediaType || "").trim().toLowerCase();
+      const pending =
+        !type &&
+        (!hit.summary ||
+          hit.summary === "Select this result to load AniDB release details." ||
+          hit.summary === "Loading AniDB release details...");
+      if (pending) return true;
+      if (mediaFilter === "tv") return type === "tv series" || type === "tv";
+      if (mediaFilter === "movie") return type === "movie";
+      if (mediaFilter === "ova") return type === "ova";
+      if (mediaFilter === "ona") return type === "ona" || type === "web";
+      if (mediaFilter === "special") return type === "tv special" || type === "special";
+      return !["tv series", "tv", "movie", "ova", "ona", "web", "tv special", "special"].includes(type);
+    });
+  }, [hits, mediaFilter]);
+  const selectedVisible = !pendingHit || filteredHits.some((hit) => hit.id === pendingHit.id);
+
+  useEffect(() => {
+    if (searching) setMediaFilter("all");
+  }, [searching, query]);
 
   const selectResultLayout = (layout: ResultLayout) => {
     setResultLayout(layout);
@@ -170,9 +211,23 @@ export function MetadataSearchDialog({
                   ? "Finding matching shows..."
                   : searchError
                     ? "Search unavailable"
-                    : `${hits.length} matching ${hits.length === 1 ? "show" : "shows"}`}
+                    : previewProgress
+                      ? `Loading AniDB details ${previewProgress.completed} of ${previewProgress.total}`
+                      : `${filteredHits.length} matching ${filteredHits.length === 1 ? "show" : "shows"}`}
               </span>
-              <div
+              <div className="flex! shrink-0! items-center! gap-2!">
+                <select
+                  className="h-[34px]! min-w-[126px]! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! px-2! text-[11.5px]! text-[var(--text)]! focus:border-[var(--accent)]! focus:outline-none!"
+                  aria-label="Filter results by media type"
+                  value={mediaFilter}
+                  disabled={searching || applying}
+                  onChange={(event) => setMediaFilter(event.target.value as MediaFilter)}
+                >
+                  {mediaFilterOptions.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                <div
                 className="inline-flex! shrink-0! items-center! gap-1! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! p-[3px]!"
                 role="group"
                 aria-label="Search result layout"
@@ -199,6 +254,7 @@ export function MetadataSearchDialog({
                 >
                   <Grid2X2 />
                 </button>
+                </div>
               </div>
             </div>
             <div className="min-h-0! flex-1! overflow-x-hidden! overflow-y-auto! py-[2px]! pr-2! pb-2! [scrollbar-gutter:stable]!">
@@ -273,12 +329,15 @@ export function MetadataSearchDialog({
                     </p>
                   </div>
                 </div>
-              ) : hits.length ? (
+              ) : filteredHits.length ? (
                 <div
                   className={`grid! min-w-0! gap-[10px]! ${gridLayout ? "grid-cols-2! max-[760px]:grid-cols-1!" : "grid-cols-1!"}`}
                 >
-                  {hits.map((hit) => {
+                  {filteredHits.map((hit) => {
                     const selected = pendingHit?.id === hit.id;
+                    const previewing =
+                      previewingHit?.provider === hit.provider &&
+                      previewingHit.id === hit.id;
                     const release = releaseSummary(hit);
                     const production = productionSummary(hit);
 
@@ -348,8 +407,10 @@ export function MetadataSearchDialog({
                           )}
 
                           <p className="m-0! line-clamp-2! w-full! min-w-0! overflow-hidden! text-[12px]! leading-[17px]! text-[var(--muted)]!">
-                            {hit.summary ||
-                              "No description is available for this result."}
+                            {previewing
+                              ? "Loading AniDB release details..."
+                              : hit.summary ||
+                                "No description is available for this result."}
                           </p>
 
                           <small className="mt-auto! block! w-full! min-w-0! overflow-hidden! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
@@ -361,7 +422,11 @@ export function MetadataSearchDialog({
                         </div>
 
                         <span className="grid! h-6! w-6! place-items-center! self-start! text-[var(--accent)]! [&_svg]:h-[18px]! [&_svg]:w-[18px]! [&_svg]:stroke-[2.5]!">
-                          {selected ? <Check /> : null}
+                          {previewing ? (
+                            <LoaderCircle className="animate-spin! motion-reduce:animate-none!" />
+                          ) : selected ? (
+                            <Check />
+                          ) : null}
                         </span>
                       </button>
                     );
@@ -388,7 +453,14 @@ export function MetadataSearchDialog({
             <button
               type="button"
               className={primaryButtonClass}
-              disabled={!pendingHit || applying}
+              disabled={
+                !pendingHit ||
+                !selectedVisible ||
+                selectedDetailsFailed ||
+                applying ||
+                (previewingHit?.provider === pendingHit?.provider &&
+                  previewingHit.id === pendingHit.id)
+              }
               onClick={onUseSelected}
             >
               {applying ? "Applying..." : "Use this show"}

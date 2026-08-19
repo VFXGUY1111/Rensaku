@@ -1,0 +1,22 @@
+export type ProviderCapability = {
+  label: string;
+  value: string;
+  supported: boolean;
+};
+
+export type ProviderSelectOption = {
+  credential?: string;
+  bestFor: string;
+  provides: string[];
+  limitation?: string;
+  configured: boolean;
+  website: string;
+  domain: string;
+  category: string;
+  overview: string;
+  aniLoomBehavior: string[];
+  capabilities: ProviderCapability[];
+  privacy: string;
+  cachePolicy: string;
+  brandColor: string;
+};

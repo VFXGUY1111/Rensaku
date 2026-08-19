@@ -23,6 +23,8 @@ func Resolve(name string, client *Client) (Provider, error) {
 		return NewTVDB(client), nil
 	case "omdb":
 		return NewOMDb(client), nil
+	case "anidb":
+		return NewAniDB(client), nil
 	default:
 		return nil, &ProviderError{
 			Code:     ErrorUnsupported,
@@ -74,6 +76,12 @@ func Descriptors() []ProviderDescriptor {
 			Description:  "Search and episode titles",
 			Credential:   "omdb",
 			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true},
+		},
+		{
+			Name:         "AniDB",
+			Description:  "Anime search and release metadata",
+			Credential:   "anidb",
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, RequiresCredential: true},
 		},
 		{
 			Name:         "AniList",
