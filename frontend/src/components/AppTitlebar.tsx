@@ -4,6 +4,9 @@ type AppTitlebarProps = {
   onMinimize: () => void;
   onMaximize: () => void;
   onClose: () => void;
+  version: string;
+  hasUpdate: boolean;
+  onVersionClick: () => void;
 };
 
 const captionButtonClass =
@@ -13,6 +16,9 @@ export function AppTitlebar({
   onMinimize,
   onMaximize,
   onClose,
+  version,
+  hasUpdate,
+  onVersionClick,
 }: AppTitlebarProps) {
   return (
     <header className="flex h-full items-center border-b border-[var(--border)] bg-[var(--panel)] text-[var(--text)] select-none">
@@ -23,6 +29,10 @@ export function AppTitlebar({
           alt="AniLoom"
         />
         <span className="font-semibold">AniLoom</span>
+        <button type="button" onClick={onVersionClick} className="relative! inline-flex! h-[20px]! min-h-[20px]! items-center! rounded-full! border! border-[color-mix(in_srgb,var(--accent)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]! px-2! text-[10px]! font-[650]! text-[var(--accent)]! hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]!" title={hasUpdate ? "A newer AniLoom release is available" : "Open AniLoom releases"}>
+          v{version}
+          {hasUpdate ? <span className="absolute! -top-1! -right-1! h-2! w-2! rounded-full! bg-emerald-500! ring-2! ring-[var(--panel)]!" /> : null}
+        </button>
       </div>
 
       <div className="h-full flex-1 [--wails-draggable:drag]" />

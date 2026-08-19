@@ -20,6 +20,9 @@ export const api = {
   setAniDBSessionPassword: (password: string) =>
     app()?.SetAniDBSessionPassword(password),
   settingsPath: () => app()?.SettingsPath(),
+  appVersion: () => app()?.AppVersion(),
+  checkForUpdates: () => app()?.CheckForUpdates(),
+  openAniLoomReleases: () => app()?.OpenAniLoomReleases(),
   nextEpisode: (t: string) => app()?.OpenNextEpisode(t),
   validate: (p: string, k: string) => app()?.ValidateProvider(p, k),
   checkSources: (s: any) => app()?.CheckSources(s),

@@ -1,5 +1,5 @@
 export namespace main {
-	
+
 	export class FileRow {
 	    original: string;
 	    newName: string;
@@ -8,11 +8,11 @@ export namespace main {
 	    episode: number;
 	    detectedEpisode: number;
 	    episodeTitle: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new FileRow(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.original = source["original"];
@@ -29,11 +29,11 @@ export namespace main {
 	    title: string;
 	    seasons: number[];
 	    selectedSeason: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ScanResult(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.rows = this.convertValues(source["rows"], FileRow);
@@ -41,7 +41,7 @@ export namespace main {
 	        this.seasons = source["seasons"];
 	        this.selectedSeason = source["selectedSeason"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -66,17 +66,18 @@ export namespace main {
 	    font: string;
 	    customFont: string;
 	    soundEffects: boolean;
+	    updateNotifications: boolean;
 	    tmdb: string;
 	    tvdb: string;
 	    omdb: string;
 	    mal: string;
 	    anidb: string;
 	    anidbUsername: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.theme = source["theme"];
@@ -84,6 +85,7 @@ export namespace main {
 	        this.font = source["font"];
 	        this.customFont = source["customFont"];
 	        this.soundEffects = source["soundEffects"];
+	        this.updateNotifications = source["updateNotifications"];
 	        this.tmdb = source["tmdb"];
 	        this.tvdb = source["tvdb"];
 	        this.omdb = source["omdb"];
@@ -98,11 +100,11 @@ export namespace main {
 	    status: string;
 	    message: string;
 	    latencyMs: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SourceStatus(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -115,11 +117,11 @@ export namespace main {
 	export class ValidationResult {
 	    ok: boolean;
 	    message: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new ValidationResult(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ok = source["ok"];
@@ -130,15 +132,15 @@ export namespace main {
 }
 
 export namespace metadata {
-	
+
 	export class EpisodeInfo {
 	    number: number;
 	    title: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new EpisodeInfo(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.number = source["number"];
@@ -162,11 +164,11 @@ export namespace metadata {
 	    seasonCount?: number;
 	    episodeCount?: number;
 	    runtime?: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SearchHit(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -198,11 +200,11 @@ export namespace metadata {
 	    ended?: string;
 	    poster?: string;
 	    summary?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SeasonDetail(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.season = source["season"];
@@ -215,6 +217,33 @@ export namespace metadata {
 	        this.ended = source["ended"];
 	        this.poster = source["poster"];
 	        this.summary = source["summary"];
+	    }
+	}
+
+}
+
+export namespace update {
+
+	export class Result {
+	    currentVersion: string;
+	    latestVersion: string;
+	    updateAvailable: boolean;
+	    releaseUrl: string;
+	    releaseNotes: string;
+	    publishedAt: string;
+
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currentVersion = source["currentVersion"];
+	        this.latestVersion = source["latestVersion"];
+	        this.updateAvailable = source["updateAvailable"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.releaseNotes = source["releaseNotes"];
+	        this.publishedAt = source["publishedAt"];
 	    }
 	}
 

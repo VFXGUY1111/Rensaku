@@ -46,7 +46,10 @@ type Props = {
   onTabChange: (tab: SettingsTab) => void;
   onDraftChange: (draft: AppConfig) => void;
   onOpenAddFont: () => void;
-  onTestSound: () => void;
+  version: string;
+  updateState: import("../types/updates").UpdateCheckState;
+  updateMessage: string;
+  onCheckUpdates: () => void;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (value: string) => void;
   onResetCustomNaming: () => void;
@@ -128,7 +131,10 @@ export function SettingsDialog(p: Props) {
                   accents={p.accentChoices}
                   onChange={p.onDraftChange}
                   onAddFont={p.onOpenAddFont}
-                  onTestSound={p.onTestSound}
+                  version={p.version}
+                  updateState={p.updateState}
+                  updateMessage={p.updateMessage}
+                  onCheckUpdates={p.onCheckUpdates}
                   selectCollisionBoundary={dialogBoundaryRef.current}
                 />
               )}
@@ -145,9 +151,7 @@ export function SettingsDialog(p: Props) {
                   onCustomNamingChange={p.onCustomNamingChange}
                   onResetCustomNaming={p.onResetCustomNaming}
                   onQuotesChange={p.onQuotesChange}
-                  onUseFullMetadataTitleChange={
-                    p.onUseFullMetadataTitleChange
-                  }
+                  onUseFullMetadataTitleChange={p.onUseFullMetadataTitleChange}
                 />
               )}
               {p.tab === "providers" && (

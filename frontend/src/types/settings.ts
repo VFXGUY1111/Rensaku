@@ -6,6 +6,7 @@ export type AppConfig = {
   font: string;
   customFont: string;
   soundEffects: boolean;
+  updateNotifications: boolean;
   tmdb: string;
   tvdb: string;
   omdb: string;

@@ -64,6 +64,20 @@ function statusLabel(status: SourceStatusItem["status"]) {
   }
 }
 
+function effectiveStatus(source: SourceStatusItem): SourceStatusItem["status"] {
+  const message = source.message.trim().toLowerCase();
+  const genuineFailure =
+    message.startsWith("connection failed") ||
+    message.startsWith("request failed") ||
+    message.startsWith("validation failed") ||
+    message.includes("timed out") ||
+    message.includes("network error") ||
+    message.includes("http error");
+
+  if (genuineFailure) return "error";
+  return source.status;
+}
+
 function statusColor(status: SourceStatusItem["status"]) {
   switch (status) {
     case "online":
@@ -86,7 +100,7 @@ function statusColor(status: SourceStatusItem["status"]) {
 function messageColor(source: SourceStatusItem, checking: boolean) {
   if (checking) return source.skipDuringCheck ? WARNING : MUTED;
 
-  switch (source.status) {
+  switch (effectiveStatus(source)) {
     case "offline":
     case "error":
       return ERROR;
@@ -102,7 +116,7 @@ function messageColor(source: SourceStatusItem, checking: boolean) {
 function detailColor(source: SourceStatusItem, checking: boolean) {
   if (checking && !source.skipDuringCheck) return MUTED;
 
-  switch (source.status) {
+  switch (effectiveStatus(source)) {
     case "offline":
     case "error":
       return ERROR;
@@ -217,6 +231,7 @@ export function SourceStatusTab({
       <div className="grid w-full min-w-0 grid-cols-2 gap-[10px] pb-0 max-[720px]:grid-cols-1">
         {sources.map((source) => {
           const activelyChecking = checking && !source.skipDuringCheck;
+          const displayedStatus = effectiveStatus(source);
           const message = checking
             ? source.skipDuringCheck
               ? "Skipped, provider key is not configured"
@@ -243,17 +258,17 @@ export function SourceStatusTab({
 
                 <span
                   className={`grid h-6 w-6 min-w-6 flex-[0_0_24px] place-items-center transition-[color,opacity] duration-150 [&_svg]:h-5! [&_svg]:w-5! [&_svg]:stroke-[2]! ${
-                    activelyChecking ? MUTED : statusColor(source.status)
+                    activelyChecking ? MUTED : statusColor(displayedStatus)
                   }`}
                   title={
-                    activelyChecking ? "Checking" : statusLabel(source.status)
+                    activelyChecking ? "Checking" : statusLabel(displayedStatus)
                   }
                   aria-label={
-                    activelyChecking ? "Checking" : statusLabel(source.status)
+                    activelyChecking ? "Checking" : statusLabel(displayedStatus)
                   }
                 >
                   {activelyChecking ? null : (
-                    <StatusIndicator status={source.status} />
+                    <StatusIndicator status={displayedStatus} />
                   )}
                 </span>
               </div>

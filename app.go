@@ -20,6 +20,7 @@ import (
 
 	"aniloom/internal/folderwatch"
 	"aniloom/internal/metadata"
+	appupdate "aniloom/internal/update"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -30,6 +31,8 @@ type App struct {
 	undo     []RenamePair
 	client   *http.Client
 	metadata *metadata.Service
+	updater  *appupdate.Checker
+	version  string
 
 	aniDBPasswordMu sync.RWMutex
 	aniDBPassword   string
@@ -51,11 +54,12 @@ type RenamePair struct {
 	New string `json:"new"`
 }
 type Settings struct {
-	Theme        string `json:"theme"`
-	Accent       string `json:"accent"`
-	Font         string `json:"font"`
-	CustomFont   string `json:"customFont"`
-	SoundEffects bool   `json:"soundEffects"`
+	Theme               string `json:"theme"`
+	Accent              string `json:"accent"`
+	Font                string `json:"font"`
+	CustomFont          string `json:"customFont"`
+	SoundEffects        bool   `json:"soundEffects"`
+	UpdateNotifications bool   `json:"updateNotifications"`
 
 	TMDB          string `json:"tmdb"`
 	TVDB          string `json:"tvdb"`
@@ -86,12 +90,13 @@ type SourceStatus struct {
 	LatencyMS   int64  `json:"latencyMs"`
 }
 
-func NewApp() *App {
+func NewApp(version string) *App {
 	client := &http.Client{Timeout: 25 * time.Second}
 
 	app := &App{
-		client:   client,
-		metadata: metadata.NewService(client),
+		client: client, metadata: metadata.NewService(client),
+		updater: appupdate.New(&http.Client{Timeout: 12 * time.Second}),
+		version: strings.TrimSpace(version),
 	}
 
 	app.watcher = folderwatch.New(
@@ -135,16 +140,17 @@ func appDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d,
 func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
 func defaultSettings() Settings {
 	return Settings{
-		Theme:        "dark",
-		Accent:       "blue",
-		Font:         "Google Sans",
-		CustomFont:   "",
-		SoundEffects: true,
-		TMDB:         "",
-		TVDB:         "",
-		OMDB:         "",
-		MAL:          "",
-		AniDB:        "",
+		Theme:               "dark",
+		Accent:              "blue",
+		Font:                "Google Sans",
+		CustomFont:          "",
+		SoundEffects:        true,
+		UpdateNotifications: true,
+		TMDB:                "",
+		TVDB:                "",
+		OMDB:                "",
+		MAL:                 "",
+		AniDB:               "",
 	}
 }
 func (a *App) LoadSettings() Settings {
@@ -199,6 +205,13 @@ func (a *App) SaveSettings(s Settings) error {
 	)
 }
 func (a *App) SettingsPath() string { return settingsPath() }
+func (a *App) AppVersion() string   { return a.version }
+func (a *App) CheckForUpdates() (appupdate.Result, error) {
+	ctx, cancel := context.WithTimeout(a.metadataContext(), 12*time.Second)
+	defer cancel()
+	return a.updater.Check(ctx, a.version)
+}
+func (a *App) OpenAniLoomReleases() { runtime.BrowserOpenURL(a.ctx, appupdate.ReleasesURL) }
 func (a *App) OpenNextEpisode(title string) {
 	q := strings.TrimSpace(title)
 	if q == "" {

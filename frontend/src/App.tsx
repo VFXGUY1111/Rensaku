@@ -18,6 +18,8 @@ import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
 import { ProviderErrorDialog } from "./components/ProviderErrorDialog";
+import { UpdateDialog } from "./components/UpdateDialog";
+import type { UpdateCheckState, UpdateInfo } from "./types/updates";
 import { providerFailureFromError, type ProviderFailure } from "./types/providerErrors";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { AddFontDialog } from "./components/settings/AddFontDialog";
@@ -59,6 +61,7 @@ type Config = {
   font: string;
   customFont: string;
   soundEffects: boolean;
+  updateNotifications: boolean;
   tmdb: string;
   tvdb: string;
   omdb: string;
@@ -95,6 +98,7 @@ const defaults: Config = {
   font: "Google Sans",
   customFont: "",
   soundEffects: true,
+  updateNotifications: true,
   tmdb: "",
   tvdb: "",
   omdb: "",
@@ -526,6 +530,12 @@ export default function App() {
     "Ready. Add a folder to begin.",
   );
   const [providerFailure, setProviderFailure] = useState<ProviderFailure | null>(null);
+  const [appVersion, setAppVersion] = useState("1.5.1");
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateCheckState>("idle");
+  const [updateMessage, setUpdateMessage] = useState("Not checked");
+  const updateAutoCheckStartedRef = useRef(false);
   const statusTimerRef = useRef<number | null>(null);
   const statusVersionRef = useRef(0);
 
@@ -770,6 +780,12 @@ export default function App() {
 
         setSettings(merged);
         setDraft(merged);
+        const version = await api.appVersion();
+        if (version) setAppVersion(version);
+        if (merged.updateNotifications && !updateAutoCheckStartedRef.current) {
+          updateAutoCheckStartedRef.current = true;
+          window.setTimeout(() => void checkForUpdates(false), 1200);
+        }
       } catch {
         setSettings(defaults);
         setDraft(defaults);
@@ -2035,6 +2051,25 @@ export default function App() {
     }
   }
 
+  async function checkForUpdates(manual = false) {
+    if (updateState === "checking") return;
+    setUpdateState("checking"); setUpdateMessage("Checking for updates...");
+    try {
+      const result = (await api.checkForUpdates()) as UpdateInfo;
+      setUpdateInfo(result);
+      if (result?.updateAvailable) {
+        setUpdateState("available"); setUpdateMessage(`Version ${result.latestVersion} is available`); setUpdateDialogOpen(true);
+      } else if (result?.latestVersion) {
+        setUpdateState("current"); setUpdateMessage(`AniLoom is up to date (v${result.currentVersion})`);
+      } else {
+        setUpdateState("unpublished"); setUpdateMessage("No published AniLoom release is available yet");
+      }
+    } catch (error) {
+      setUpdateState("error"); setUpdateMessage("Could not check for updates");
+      if (manual) setProviderFailure(providerFailureFromError("AniLoom Updates", "Check for updates", error));
+    }
+  }
+
   async function saveSettings() {
     setBusy(true);
 
@@ -2445,6 +2480,9 @@ export default function App() {
     <div className="grid h-screen grid-rows-[38px_minmax(0,1fr)_34px] bg-[var(--bg)] text-[var(--text)] [animation:enter_170ms_cubic-bezier(0.2,0.8,0.2,1)]">
       <Tooltip.Provider delayDuration={350}>
         <AppTitlebar
+          version={appVersion}
+          hasUpdate={Boolean(updateInfo?.updateAvailable)}
+          onVersionClick={() => { if (updateInfo?.updateAvailable) setUpdateDialogOpen(true); else api.openAniLoomReleases(); }}
           onMinimize={api.minimize}
           onMaximize={api.maximize}
           onClose={() => {
@@ -2981,6 +3019,8 @@ export default function App() {
           onConfirm={() => void rename()}
         />
 
+        <UpdateDialog open={updateDialogOpen} info={updateInfo} onOpenChange={setUpdateDialogOpen} />
+
         <SettingsDialog
           open={settingsOpen}
           tab={settingsTab}
@@ -3007,10 +3047,10 @@ export default function App() {
           onTabChange={selectSettingsTab}
           onDraftChange={setDraft}
           onOpenAddFont={() => setFontModalOpen(true)}
-          onTestSound={() => {
-            playTone(720, 0.07, true);
-            window.setTimeout(() => playTone(940, 0.08, true), 70);
-          }}
+          version={appVersion}
+          updateState={updateState}
+          updateMessage={updateMessage}
+          onCheckUpdates={() => void checkForUpdates(true)}
           onFormatChange={(nextFormat) => {
             setFormat(nextFormat);
             if (nextFormat !== "custom") {
