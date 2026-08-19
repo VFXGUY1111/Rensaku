@@ -71,6 +71,7 @@ export namespace main {
 	    omdb: string;
 	    mal: string;
 	    anidb: string;
+	    anidbUsername: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -88,6 +89,7 @@ export namespace main {
 	        this.omdb = source["omdb"];
 	        this.mal = source["mal"];
 	        this.anidb = source["anidb"];
+	        this.anidbUsername = source["anidbUsername"];
 	    }
 	}
 	export class SourceStatus {

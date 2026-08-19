@@ -52,9 +52,7 @@ export function SidebarMetadataControls({
   onNextEpisode,
 }: SidebarMetadataControlsProps) {
   const episodeTitlesSupported = Boolean(
-    selectedHit &&
-      selectedHit.provider !== "MyAnimeList" &&
-      selectedHit.provider !== "AniDB",
+    selectedHit && selectedHit.provider !== "MyAnimeList",
   );
 
   return (
@@ -121,7 +119,7 @@ export function SidebarMetadataControls({
             selectedHit?.provider === "MyAnimeList"
               ? "The official MyAnimeList API does not provide episode titles"
               : selectedHit?.provider === "AniDB"
-                ? "AniDB episode titles require the upcoming UDP integration"
+                ? "AniDB episode titles use authenticated UDP and are cached after the first paced load"
                 : undefined
           }
           onClick={onLoadTitles}

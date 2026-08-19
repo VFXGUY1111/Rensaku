@@ -30,6 +30,8 @@ export function ScanFolder(arg1:string):Promise<main.ScanResult>;
 
 export function SearchMetadata(arg1:string,arg2:string,arg3:string):Promise<Array<metadata.SearchHit>>;
 
+export function SetAniDBSessionPassword(arg1:string):Promise<void>;
+
 export function SettingsPath():Promise<string>;
 
 export function Startup(arg1:context.Context):Promise<void>;

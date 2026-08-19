@@ -3,6 +3,8 @@ import type {
   CredentialItem,
   CredentialKey,
 } from "../../types/settings";
+import { SelectOptionLogo } from "../SelectOptionLogo";
+import { providers } from "../../data/providers";
 export function ProviderSettingsTab({
   draft,
   items,
@@ -26,39 +28,103 @@ export function ProviderSettingsTab({
         </p>
       </header>
       <div className="grid gap-2">
-        {items.map((item) => (
+        {items.map((item) => {
+          const isAniDB = item.key === "anidb";
+          const providerInfo = providers.find(
+            (provider) => provider.credential === item.key,
+          );
+          const aniDBUsernameReady = Boolean(draft.anidbUsername.trim());
+          const aniDBPasswordReady = Boolean(draft.anidbPassword);
+          const aniDBUDPReady = aniDBUsernameReady && aniDBPasswordReady;
+          const validationMessage = valid[item.key] || "";
+          const validationChecking = validationMessage.startsWith("Checking");
+          const validationSucceeded = validationMessage.startsWith("✓");
+          const validationColorClass = validationChecking
+            ? "text-[var(--accent)]"
+            : validationSucceeded
+              ? "text-[var(--success)]"
+              : validationMessage
+                ? "text-[var(--danger)]"
+                : "text-[var(--muted)]";
+
+          return (
           <div
             key={item.key}
             className="grid grid-cols-[minmax(0,1fr)_88px] items-end gap-x-[9px] gap-y-[5px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
           >
             <label className="grid min-w-0 gap-1.5 text-[11.5px] font-[550] text-[var(--secondary)]">
-              <span>{item.name}</span>
-              <input
-                type="password"
-                autoComplete="off"
-                className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! font-mono! text-[11.5px]!"
-                value={draft[item.key]}
-                placeholder={item.placeholder}
-                onChange={(e) =>
-                  onChange({ ...draft, [item.key]: e.target.value })
-                }
-              />
+              <span className="flex min-w-0 items-center gap-2">
+                {providerInfo?.logo ? (
+                  <span className="grid h-[26px] w-9 shrink-0 place-items-center overflow-visible rounded-[5px] border border-[var(--border)] bg-[var(--surface2)] px-0.5">
+                    <SelectOptionLogo
+                      src={providerInfo.logo}
+                      name={providerInfo.name}
+                      variant="trigger"
+                      className="h-5! min-h-5! max-h-5! w-[30px]! min-w-[30px]! max-w-[30px]! object-contain! object-center!"
+                    />
+                  </span>
+                ) : null}
+                <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                  {item.name}
+                </span>
+              </span>
+              {item.key === "anidb" ? (
+                <span className="grid gap-1.5 md:col-span-2">
+                  <input type="text" autoComplete="off" className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! font-mono! text-[11.5px]!" value={draft.anidb} placeholder="Client identifier" onChange={(e) => onChange({ ...draft, anidb: e.target.value })} />
+                  <input type="text" autoComplete="username" className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! text-[11.5px]!" value={draft.anidbUsername} placeholder="AniDB username" onChange={(e) => onChange({ ...draft, anidbUsername: e.target.value })} />
+                  <input type="password" autoComplete="current-password" className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! font-mono! text-[11.5px]!" value={draft.anidbPassword} placeholder="Session password (not saved)" onChange={(e) => onChange({ ...draft, anidbPassword: e.target.value })} />
+                  <small className="font-normal text-[var(--muted)]">The password stays in memory only and must be re-entered after restarting AniLoom. Validation currently confirms HTTP metadata access; UDP status is reported when episode titles are loaded.</small>
+                </span>
+              ) : (
+                <input
+                  type="password"
+                  autoComplete="off"
+                  className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! font-mono! text-[11.5px]!"
+                  value={draft[item.key]}
+                  placeholder={item.placeholder}
+                  onChange={(e) => onChange({ ...draft, [item.key]: e.target.value })}
+                />
+              )}
             </label>
             <button
               type="button"
-              className="h-8! min-h-8! w-[88px]! rounded-md! border! border-[var(--border)]! text-xs!"
-              disabled={valid[item.key] === "Checking…"}
+              className={`${isAniDB ? "col-span-full mt-1 w-full!" : "w-[88px]!"} h-8! min-h-8! rounded-md! border! border-[var(--border)]! text-xs!`}
+              disabled={validationChecking}
               onClick={() => onValidate(item.key)}
             >
-              {valid[item.key] === "Checking…" ? "Checking..." : "Validate"}
+              {validationChecking
+                ? "Checking..."
+                : isAniDB
+                  ? "Validate AniDB HTTP metadata"
+                  : "Validate"}
             </button>
-            <small
-              className={`col-span-full min-h-3 text-[11px] ${valid[item.key]?.startsWith("✓") ? "text-[var(--success)]" : valid[item.key] ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}
-            >
-              {valid[item.key] || " "}
-            </small>
+            {isAniDB ? (
+              <div className="col-span-full grid gap-1 text-[11px] leading-4">
+                <span className={validationColorClass}>
+                  HTTP metadata: {validationMessage
+                    ? validationMessage.replace(/^✓\s*/, "")
+                    : "Not checked"}
+                </span>
+                <span className={aniDBUDPReady ? "text-[var(--success)]" : "text-amber-400"}>
+                  UDP episode titles: {aniDBUDPReady
+                    ? "Username and session password entered; access is checked when episode titles are loaded"
+                    : !aniDBUsernameReady && !aniDBPasswordReady
+                      ? "Username and session password required"
+                      : !aniDBUsernameReady
+                        ? "Username required"
+                        : "Session password required"}
+                </span>
+              </div>
+            ) : (
+              <small
+                className={`col-span-full min-h-3 text-[11px] ${validationColorClass}`}
+              >
+                {validationMessage || " "}
+              </small>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

@@ -81,7 +81,7 @@ func Descriptors() []ProviderDescriptor {
 			Name:         "AniDB",
 			Description:  "Anime search and release metadata",
 			Credential:   "anidb",
-			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, RequiresCredential: true},
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true},
 		},
 		{
 			Name:         "AniList",

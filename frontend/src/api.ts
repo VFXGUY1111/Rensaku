@@ -17,6 +17,8 @@ export const api = {
   undo: () => app()?.Undo(),
   loadSettings: () => app()?.LoadSettings(),
   saveSettings: (s: any) => app()?.SaveSettings(s),
+  setAniDBSessionPassword: (password: string) =>
+    app()?.SetAniDBSessionPassword(password),
   settingsPath: () => app()?.SettingsPath(),
   nextEpisode: (t: string) => app()?.OpenNextEpisode(t),
   validate: (p: string, k: string) => app()?.ValidateProvider(p, k),

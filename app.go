@@ -31,6 +31,9 @@ type App struct {
 	client   *http.Client
 	metadata *metadata.Service
 
+	aniDBPasswordMu sync.RWMutex
+	aniDBPassword   string
+
 	watcherMu sync.Mutex
 	watcher   *folderwatch.Watcher
 }
@@ -54,11 +57,12 @@ type Settings struct {
 	CustomFont   string `json:"customFont"`
 	SoundEffects bool   `json:"soundEffects"`
 
-	TMDB  string `json:"tmdb"`
-	TVDB  string `json:"tvdb"`
-	OMDB  string `json:"omdb"`
-	MAL   string `json:"mal"`
-	AniDB string `json:"anidb"`
+	TMDB          string `json:"tmdb"`
+	TVDB          string `json:"tvdb"`
+	OMDB          string `json:"omdb"`
+	MAL           string `json:"mal"`
+	AniDB         string `json:"anidb"`
+	AniDBUsername string `json:"anidbUsername"`
 }
 type ValidationResult struct {
 	OK      bool   `json:"ok"`
@@ -112,6 +116,9 @@ func (a *App) Startup(ctx context.Context) { a.ctx = ctx }
 
 func (a *App) Shutdown(context.Context) {
 	a.stopFolderWatcher()
+	a.aniDBPasswordMu.Lock()
+	a.aniDBPassword = ""
+	a.aniDBPasswordMu.Unlock()
 }
 func (a *App) DomReady(ctx context.Context) { runtime.WindowShow(ctx) }
 func (a *App) WindowMinimise()              { runtime.WindowMinimise(a.ctx) }
@@ -399,7 +406,23 @@ func (a *App) SearchMetadata(providerName, query, key string) ([]SearchHit, erro
 }
 
 func (a *App) LoadEpisodes(providerName, id string, season int) ([]EpisodeInfo, error) {
+	if strings.EqualFold(strings.TrimSpace(providerName), "AniDB") {
+		settings := a.LoadSettings()
+		a.aniDBPasswordMu.RLock()
+		password := a.aniDBPassword
+		a.aniDBPasswordMu.RUnlock()
+		credentials := metadata.CredentialsFromLegacy(providerName, settings.AniDB)
+		credentials.Username = strings.TrimSpace(settings.AniDBUsername)
+		credentials.Password = password
+		return a.metadata.LoadEpisodesWithCredentials(a.metadataContext(), providerName, id, season, credentials)
+	}
 	return a.metadata.LoadEpisodes(a.metadataContext(), providerName, id, season, a.metadataCredential(providerName))
+}
+
+func (a *App) SetAniDBSessionPassword(password string) {
+	a.aniDBPasswordMu.Lock()
+	a.aniDBPassword = password
+	a.aniDBPasswordMu.Unlock()
 }
 
 func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {

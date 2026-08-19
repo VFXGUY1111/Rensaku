@@ -54,3 +54,11 @@ func (s *Service) LoadEpisodes(ctx context.Context, providerName, id string, sea
 	}
 	return provider.LoadEpisodes(ctx, id, season, CredentialsFromLegacy(providerName, legacyCredential))
 }
+
+func (s *Service) LoadEpisodesWithCredentials(ctx context.Context, providerName, id string, season int, credentials Credentials) ([]EpisodeInfo, error) {
+	provider, err := Resolve(providerName, s.client)
+	if err != nil {
+		return nil, err
+	}
+	return provider.LoadEpisodes(ctx, id, season, credentials)
+}

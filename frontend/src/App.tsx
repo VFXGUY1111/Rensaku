@@ -17,6 +17,8 @@ import { AppFooter } from "./components/AppFooter";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
+import { ProviderErrorDialog } from "./components/ProviderErrorDialog";
+import { providerFailureFromError, type ProviderFailure } from "./types/providerErrors";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { AddFontDialog } from "./components/settings/AddFontDialog";
 import { FilenameTable } from "./components/FilenameTable";
@@ -62,6 +64,8 @@ type Config = {
   omdb: string;
   mal: string;
   anidb: string;
+  anidbUsername: string;
+  anidbPassword: string;
 };
 
 type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
@@ -96,6 +100,8 @@ const defaults: Config = {
   omdb: "",
   mal: "",
   anidb: "",
+  anidbUsername: "",
+  anidbPassword: "",
 };
 
 const accentChoices = [
@@ -519,6 +525,7 @@ export default function App() {
   const [status, setStatusState] = useState(
     "Ready. Add a folder to begin.",
   );
+  const [providerFailure, setProviderFailure] = useState<ProviderFailure | null>(null);
   const statusTimerRef = useRef<number | null>(null);
   const statusVersionRef = useRef(0);
 
@@ -619,6 +626,8 @@ export default function App() {
     })),
   );
   const [checkingSources, setCheckingSources] = useState(false);
+  const sourceStatusAutoCheckStartedRef = useRef(false);
+  const sourceStatusCheckRunningRef = useRef(false);
   const displaySourceStatuses = useMemo(
     () =>
       sourceStatuses.map((source) => {
@@ -1830,15 +1839,7 @@ export default function App() {
 
     if (selectedHit.provider === "MyAnimeList") {
       setStatus(
-        "MyAnimeList provides official metadata but does not expose episode titles through its public API. AniDB episode-title matching is not implemented yet.",
-      );
-      playErrorSound();
-      return;
-    }
-
-    if (selectedHit.provider === "AniDB") {
-      setStatus(
-        "AniDB episode-title loading requires the UDP integration, which is not implemented yet.",
+        "MyAnimeList provides official metadata but does not expose episode titles through its public API.",
       );
       playErrorSound();
       return;
@@ -1861,6 +1862,7 @@ export default function App() {
         "TheMovieDB",
         "TheTVDB",
         "OMDb",
+        "AniDB",
       ]);
 
       if (!supportedEpisodeProviders.has(episodeProvider)) {
@@ -1930,7 +1932,13 @@ export default function App() {
           renamed: row.original,
         })),
       );
-      setStatus(`Episode loading failed: ${String(error)}`);
+      const failure = providerFailureFromError(
+        selectedHit.provider,
+        "Load episode titles",
+        error,
+      );
+      setStatus(`Episode loading failed: ${failure.message}`);
+      setProviderFailure(failure);
       playErrorSound();
     }
   }
@@ -2037,6 +2045,7 @@ export default function App() {
     };
 
     try {
+      await api.setAniDBSessionPassword(nextSettings.anidbPassword);
       await api.saveSettings(nextSettings);
       localStorage.setItem("aniloom-added-fonts", JSON.stringify(addedFonts));
       localStorage.setItem("aniloom-custom-naming", customNaming);
@@ -2322,6 +2331,9 @@ export default function App() {
   }
 
   async function checkAllSources() {
+    if (sourceStatusCheckRunningRef.current) return;
+
+    sourceStatusCheckRunningRef.current = true;
     setCheckingSources(true);
 
     try {
@@ -2377,7 +2389,21 @@ export default function App() {
       );
       playErrorSound();
     } finally {
+      sourceStatusCheckRunningRef.current = false;
       setCheckingSources(false);
+    }
+  }
+
+  function selectSettingsTab(tab: SettingsTab) {
+    setSettingsTab(tab);
+
+    if (
+      tab === "status" &&
+      !sourceStatusAutoCheckStartedRef.current &&
+      !sourceStatusCheckRunningRef.current
+    ) {
+      sourceStatusAutoCheckStartedRef.current = true;
+      void checkAllSources();
     }
   }
 
@@ -2386,7 +2412,7 @@ export default function App() {
       ...defaults,
       ...settings,
     });
-    setSettingsTab(tab);
+    selectSettingsTab(tab);
     setFontOpen(false);
     setAccentOpen(false);
     setSettingsOpen(true);
@@ -2713,6 +2739,11 @@ export default function App() {
         </main>
 
         <AppFooter status={status} />
+        <ProviderErrorDialog
+          open={providerFailure !== null}
+          failure={providerFailure}
+          onClosed={() => setProviderFailure(null)}
+        />
         <MetadataSearchDialog
           open={metadataDialogOpen}
           query={metadataQuery}
@@ -2973,7 +3004,7 @@ export default function App() {
           onOpenChange={(open) => {
             if (!open) cancelSettings();
           }}
-          onTabChange={setSettingsTab}
+          onTabChange={selectSettingsTab}
           onDraftChange={setDraft}
           onOpenAddFont={() => setFontModalOpen(true)}
           onTestSound={() => {

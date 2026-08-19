@@ -187,8 +187,21 @@ func (p *AniDB) LoadSeasonDetails(ctx context.Context, id string, c Credentials)
 		Summary:   normalizeAniDBDescription(item.Description),
 	}}, nil
 }
-func (p *AniDB) LoadEpisodes(context.Context, string, int, Credentials) ([]EpisodeInfo, error) {
-	return nil, &ProviderError{Code: ErrorTitlesUnavailable, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("AniDB UDP episode access is not configured yet")}
+func (p *AniDB) LoadEpisodes(ctx context.Context, id string, season int, credentials Credentials) ([]EpisodeInfo, error) {
+	if season != 1 {
+		return nil, &ProviderError{Code: ErrorNoEpisodes, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("selected AniDB entry represents one release")}
+	}
+	aid, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || aid <= 0 {
+		return nil, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("invalid AniDB ID")}
+	}
+	item, err := p.loadAnime(ctx, id, credentials, "load episodes")
+	if err != nil {
+		return nil, err
+	}
+	client := newAniDBUDPClient()
+	defer client.close()
+	return client.loadEpisodes(ctx, aid, item.EpisodeCount, credentials, p.cacheDir)
 }
 
 func validateAniDBCredentials(provider, operation string, c Credentials) error {

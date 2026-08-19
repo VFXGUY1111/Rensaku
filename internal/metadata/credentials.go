@@ -10,6 +10,8 @@ type Credentials struct {
 	PIN         string `json:"pin,omitempty"`
 	ClientID    string `json:"clientId,omitempty"`
 	ClientVer   int    `json:"clientVersion,omitempty"`
+	Username    string `json:"username,omitempty"`
+	Password    string `json:"-"`
 }
 
 // CredentialsFromLegacy converts the current single-string setting without

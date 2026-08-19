@@ -11,6 +11,8 @@ export type AppConfig = {
   omdb: string;
   mal: string;
   anidb: string;
+  anidbUsername: string;
+  anidbPassword: string;
 };
 export type AccentChoice = { value: string; label: string; color: string };
 export type FormatChoice = { value: string; label: string };
