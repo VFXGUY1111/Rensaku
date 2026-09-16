@@ -1,0 +1,2 @@
+# Wails v2 generates whitespace-only blank lines in this generated binding.
+frontend/src/wailsjs/wailsjs/go/models.ts whitespace=-blank-at-eol
