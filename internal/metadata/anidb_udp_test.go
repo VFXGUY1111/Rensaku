@@ -124,3 +124,31 @@ func TestAniDBUDPClientBanStopsFurtherRequests(t *testing.T) {
 		t.Fatalf("requests after block = %d, want %d", len(conn.requests), requests)
 	}
 }
+func TestAniDBUDPLogoutUsesCommandPacing(t *testing.T) {
+	conn := &udpScriptConn{responses: []string{"203 LOGGED OUT\n"}}
+	client := newAniDBUDPClient()
+	client.conn = conn
+	client.session = "SESSION123"
+	client.delay = 4100 * time.Millisecond
+	client.timeout = time.Second
+
+	current := time.Unix(100, 0)
+	client.now = func() time.Time { return current }
+	client.lastRequest = current
+
+	var waited time.Duration
+	client.sleep = func(_ context.Context, delay time.Duration) error {
+		waited = delay
+		current = current.Add(delay)
+		return nil
+	}
+
+	client.close()
+
+	if waited != 4100*time.Millisecond {
+		t.Fatalf("logout wait = %v, want %v", waited, 4100*time.Millisecond)
+	}
+	if len(conn.requests) != 1 || conn.requests[0] != "LOGOUT s=SESSION123" {
+		t.Fatalf("logout requests = %#v", conn.requests)
+	}
+}

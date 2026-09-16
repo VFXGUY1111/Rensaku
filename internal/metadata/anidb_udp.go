@@ -45,7 +45,7 @@ func aniDBUDPBlockedError(operation string) error {
 		Code:      ErrorUnavailable,
 		Provider:  "AniDB",
 		Operation: operation,
-		Err:       fmt.Errorf("AniDB temporarily blocked this UDP client; episode-title requests are stopped for this AniLoom session. Wait before trying again and verify that the client identifier is registered for UDP use"),
+		Err:       fmt.Errorf("AniDB rejected or temporarily blocked this UDP client; episode-title requests are stopped for this AniLoom session. Wait before trying again and verify that the client identifier is registered and accepted for UDP use"),
 	}
 }
 
@@ -96,7 +96,9 @@ func (c *aniDBUDPClient) close() {
 	defer c.mu.Unlock()
 	if c.conn != nil {
 		if c.session != "" {
-			_, _ = c.conn.Write([]byte("LOGOUT s=" + url.QueryEscape(c.session)))
+			timeoutContext, cancel := context.WithTimeout(context.Background(), c.delay+c.timeout)
+			_, _ = c.command(timeoutContext, "LOGOUT s="+url.QueryEscape(c.session))
+			cancel()
 		}
 		_ = c.conn.Close()
 	}
