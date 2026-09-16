@@ -904,12 +904,6 @@ export default function App() {
       if (importedRelease) return importedRelease;
     }
 
-    if (
-      selectedHit &&
-      metadataSeasonFromTitle(selectedHit) === mismatchEvidence.season
-    ) {
-      return selectedHit;
-    }
 
     return importedMetadataHit;
   }, [hits, importedMetadataHit, mismatchEvidence, mismatchHit, selectedHit]);
@@ -1693,7 +1687,7 @@ export default function App() {
         ...nextHit,
         title: preferredSeasonDetail?.title || nextHit.title,
         mediaType: preferredSeasonDetail?.mediaType || nextHit.mediaType,
-        poster: preferredSeasonDetail?.poster || nextHit.poster || "",
+        poster: nextHit.poster || "",
         summary: detailSummary || (lightweightAniDBSummary ? "" : nextHit.summary),
         year: preferredSeasonDetail?.year || nextHit.year,
         premiered: preferredSeasonDetail?.premiered || nextHit.premiered,
