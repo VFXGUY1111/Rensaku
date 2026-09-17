@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	aniDBUDPAddress = "api.anidb.net:9000"
-	aniDBUDPDelay   = 4100 * time.Millisecond
-	aniDBUDPTimeout = 12 * time.Second
+	aniDBUDPAddress       = "api.anidb.net:9000"
+	aniDBUDPClientID      = "aniloomudp"
+	aniDBUDPClientVersion = 1
+	aniDBUDPDelay         = 4100 * time.Millisecond
+	aniDBUDPTimeout       = 12 * time.Second
 )
 
 var aniDBUDPBlockState struct {
@@ -47,6 +49,14 @@ func aniDBUDPBlockedError(operation string) error {
 		Operation: operation,
 		Err:       fmt.Errorf("AniDB rejected or temporarily blocked this UDP client; episode-title requests are stopped for this AniLoom session. Wait before trying again and verify that the client identifier is registered and accepted for UDP use"),
 	}
+}
+
+func handleAniDBUDPResponseCode(code int, operation string) error {
+	if code != 504 {
+		return nil
+	}
+	markAniDBUDPBlocked()
+	return aniDBUDPBlockedError(operation)
 }
 
 type aniDBUDPClient struct {
@@ -116,8 +126,8 @@ func (c *aniDBUDPClient) loadEpisodes(ctx context.Context, aid, count int, crede
 	if aniDBUDPRequestsBlocked() {
 		return nil, aniDBUDPBlockedError("load episodes")
 	}
-	if strings.TrimSpace(credentials.ClientID) == "" || credentials.ClientVer <= 0 || strings.TrimSpace(credentials.Username) == "" || credentials.Password == "" {
-		return nil, &ProviderError{Code: ErrorMissingCredentials, Provider: "AniDB", Operation: "UDP authentication", Err: fmt.Errorf("client identifier, username, and session password are required")}
+	if strings.TrimSpace(credentials.Username) == "" || credentials.Password == "" {
+		return nil, &ProviderError{Code: ErrorMissingCredentials, Provider: "AniDB", Operation: "UDP authentication", Err: fmt.Errorf("username and session password are required")}
 	}
 
 	c.mu.Lock()
@@ -141,6 +151,9 @@ func (c *aniDBUDPClient) loadEpisodes(ctx context.Context, aid, count int, crede
 		if err != nil {
 			return nil, err
 		}
+		if err := handleAniDBUDPResponseCode(code, "load episodes"); err != nil {
+			return nil, err
+		}
 		if code == 501 || code == 506 {
 			c.session = ""
 			if err := c.authenticate(ctx, credentials); err != nil {
@@ -152,6 +165,9 @@ func (c *aniDBUDPClient) loadEpisodes(ctx context.Context, aid, count int, crede
 			}
 			code, _, lines, err = parseAniDBUDPResponse(response)
 			if err != nil {
+				return nil, err
+			}
+			if err := handleAniDBUDPResponseCode(code, "load episodes"); err != nil {
 				return nil, err
 			}
 		}
@@ -204,12 +220,15 @@ func (c *aniDBUDPClient) ensureConnection(ctx context.Context) error {
 	return nil
 }
 
-func (c *aniDBUDPClient) authenticate(ctx context.Context, credentials Credentials) error {
-	command := "AUTH user=" + url.QueryEscape(strings.TrimSpace(credentials.Username)) +
+func buildAniDBUDPAuthCommand(credentials Credentials) string {
+	return "AUTH user=" + url.QueryEscape(strings.TrimSpace(credentials.Username)) +
 		"&pass=" + url.QueryEscape(credentials.Password) +
-		"&protover=3&client=" + url.QueryEscape(strings.ToLower(strings.TrimSpace(credentials.ClientID))) +
-		"&clientver=" + strconv.Itoa(credentials.ClientVer) + "&enc=UTF-8"
-	response, err := c.command(ctx, command)
+		"&protover=3&client=" + aniDBUDPClientID +
+		"&clientver=" + strconv.Itoa(aniDBUDPClientVersion) + "&enc=UTF-8"
+}
+
+func (c *aniDBUDPClient) authenticate(ctx context.Context, credentials Credentials) error {
+	response, err := c.command(ctx, buildAniDBUDPAuthCommand(credentials))
 	if err != nil {
 		return err
 	}
@@ -217,9 +236,8 @@ func (c *aniDBUDPClient) authenticate(ctx context.Context, credentials Credentia
 	if err != nil {
 		return err
 	}
-	if code == 504 {
-		markAniDBUDPBlocked()
-		return aniDBUDPBlockedError("UDP authentication")
+	if err := handleAniDBUDPResponseCode(code, "UDP authentication"); err != nil {
+		return err
 	}
 	if code == 500 {
 		return &ProviderError{Code: ErrorInvalidCredentials, Provider: "AniDB", Operation: "UDP authentication", Err: fmt.Errorf("AniDB username or password was rejected")}

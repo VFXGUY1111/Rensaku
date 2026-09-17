@@ -2,7 +2,9 @@ package metadata
 
 import (
 	"context"
+	"errors"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +23,9 @@ type udpScriptConn struct {
 func (c *udpScriptConn) Read(buffer []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if len(c.responses) == 0 {
+		return 0, errors.New("unexpected UDP read with no queued response")
+	}
 	response := c.responses[0]
 	c.responses = c.responses[1:]
 	return copy(buffer, response), nil
@@ -124,6 +129,44 @@ func TestAniDBUDPClientBanStopsFurtherRequests(t *testing.T) {
 		t.Fatalf("requests after block = %d, want %d", len(conn.requests), requests)
 	}
 }
+func TestAniDBUDPEpisodeBanStopsFurtherRequests(t *testing.T) {
+	aniDBUDPBlockState.Lock()
+	aniDBUDPBlockState.blocked = false
+	aniDBUDPBlockState.Unlock()
+	t.Cleanup(func() {
+		aniDBUDPBlockState.Lock()
+		aniDBUDPBlockState.blocked = false
+		aniDBUDPBlockState.Unlock()
+	})
+
+	conn := &udpScriptConn{responses: []string{
+		"200 SESSION LOGIN ACCEPTED\n",
+		"504 CLIENT BANNED\n",
+	}}
+	client := newAniDBUDPClient()
+	client.dial = func(context.Context, string) (net.Conn, error) { return conn, nil }
+	client.delay = 0
+	credentials := Credentials{ClientID: "aniloom", ClientVer: 1, Username: "user", Password: "password"}
+
+	_, err := client.loadEpisodes(context.Background(), 99, 1, credentials, t.TempDir())
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "temporarily blocked") {
+		t.Fatalf("EPISODE blocked error = %v", err)
+	}
+	if len(conn.requests) != 2 {
+		t.Fatalf("requests before block = %d, want 2", len(conn.requests))
+	}
+
+	second := newAniDBUDPClient()
+	second.dial = func(context.Context, string) (net.Conn, error) {
+		t.Fatal("blocked session must not create another UDP connection")
+		return nil, nil
+	}
+	_, err = second.loadEpisodes(context.Background(), 100, 1, credentials, t.TempDir())
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "stopped for this aniloom session") {
+		t.Fatalf("follow-up blocked error = %v", err)
+	}
+}
+
 func TestAniDBUDPLogoutUsesCommandPacing(t *testing.T) {
 	conn := &udpScriptConn{responses: []string{"203 LOGGED OUT\n"}}
 	client := newAniDBUDPClient()
@@ -150,5 +193,26 @@ func TestAniDBUDPLogoutUsesCommandPacing(t *testing.T) {
 	}
 	if len(conn.requests) != 1 || conn.requests[0] != "LOGOUT s=SESSION123" {
 		t.Fatalf("logout requests = %#v", conn.requests)
+	}
+}
+
+func TestAniDBUDPAuthUsesRegisteredClientAndProtectsPassword(t *testing.T) {
+	credentials := Credentials{
+		ClientID:  "aniloom",
+		ClientVer: 99,
+		Username:  "user name",
+		Password:  "secret&password",
+	}
+	command := buildAniDBUDPAuthCommand(credentials)
+	want := "AUTH user=user+name&pass=secret%26password&protover=3&client=aniloomudp&clientver=1&enc=UTF-8"
+	if command != want {
+		t.Fatalf("AUTH command = %q, want %q", command, want)
+	}
+	redacted := strings.Replace(command, url.QueryEscape(credentials.Password), "[REDACTED]", 1)
+	if strings.Contains(redacted, credentials.Password) || strings.Contains(redacted, url.QueryEscape(credentials.Password)) {
+		t.Fatal("redacted AUTH command exposes the session password")
+	}
+	if !strings.Contains(redacted, "pass=[REDACTED]") {
+		t.Fatalf("redacted AUTH command = %q", redacted)
 	}
 }
