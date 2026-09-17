@@ -54,15 +54,15 @@ func TestMyAnimeListWorkflow(t *testing.T) {
 func TestMyAnimeListCredentialsCapabilitiesAndErrors(t *testing.T) {
 	provider := NewMyAnimeList(NewClient(nil))
 	capabilities := provider.Capabilities()
-	if !capabilities.Search || !capabilities.Seasons || !capabilities.SeasonDetails || capabilities.EpisodeList || capabilities.EpisodeTitles || !capabilities.RequiresCredential {
+	if !capabilities.Search || !capabilities.Seasons || !capabilities.SeasonDetails || !capabilities.EpisodeList || !capabilities.EpisodeTitles || !capabilities.RequiresCredential {
 		t.Fatalf("capabilities = %+v", capabilities)
 	}
 	if _, err := provider.Search(context.Background(), "Test", Credentials{}); err == nil {
 		t.Fatal("expected missing credential error")
 	}
-	_, err := provider.LoadEpisodes(context.Background(), "1", 1, Credentials{ClientID: "x"})
+	_, err := provider.LoadEpisodes(context.Background(), "bad-id", 1, Credentials{ClientID: "x"})
 	var pe *ProviderError
-	if !errors.As(err, &pe) || pe.Code != ErrorTitlesUnavailable {
+	if !errors.As(err, &pe) || pe.Code != ErrorBadResponse {
 		t.Fatalf("episode error = %#v", err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "forbidden", http.StatusForbidden) }))
@@ -97,5 +97,54 @@ func TestMyAnimeListNoResultsAndSeasonParsing(t *testing.T) {
 	}
 	if !strings.Contains((&ProviderError{Code: ErrorTitlesUnavailable, Provider: "MyAnimeList", Operation: "load episodes"}).Error(), "MyAnimeList") {
 		t.Fatal("provider error should identify MyAnimeList")
+	}
+}
+
+func TestMyAnimeListUsesVerifiedTVmazeEpisodeFallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/anime/40748":
+			if r.Header.Get("X-MAL-CLIENT-ID") != "client-id" {
+				t.Fatalf("client id = %q", r.Header.Get("X-MAL-CLIENT-ID"))
+			}
+			_, _ = w.Write([]byte(`{"id":40748,"title":"Jujutsu Kaisen","alternative_titles":{"en":"Jujutsu Kaisen"},"start_date":"2020-10-03","media_type":"tv","num_episodes":2,"start_season":{"year":2020,"season":"fall"}}`))
+		case "/search/shows":
+			_, _ = w.Write([]byte(`[{"show":{"id":42,"name":"Jujutsu Kaisen","premiered":"2020-10-03","type":"Animation"}}]`))
+		case "/shows/42/episodes":
+			_, _ = w.Write([]byte(`[{"season":1,"number":1,"name":"Ryomen Sukuna","airdate":"2020-10-03"},{"season":1,"number":2,"name":"For Myself","airdate":"2020-10-10"}]`))
+		case "/shows/42/seasons":
+			_, _ = w.Write([]byte(`[{"number":1,"name":"Season 1","premiereDate":"2020-10-03"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.Client())
+	provider := newMyAnimeListWithBaseURL(client, server.URL)
+	provider.tvmaze = newTVmazeWithBaseURL(client, server.URL)
+
+	episodes, err := provider.LoadEpisodes(context.Background(), "40748", 1, Credentials{ClientID: "client-id"})
+	if err != nil {
+		t.Fatalf("LoadEpisodes() error = %v", err)
+	}
+	if len(episodes) != 2 || episodes[0].Title != "Ryomen Sukuna" || episodes[1].Title != "For Myself" {
+		t.Fatalf("episodes = %+v", episodes)
+	}
+}
+
+func TestMyAnimeListFallbackRejectsWrongSelectedSeason(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":1,"title":"Example","start_date":"2020-01-01","media_type":"tv","num_episodes":12}`))
+	}))
+	defer server.Close()
+
+	provider := newMyAnimeListWithBaseURL(NewClient(server.Client()), server.URL)
+	_, err := provider.LoadEpisodes(context.Background(), "1", 2, Credentials{ClientID: "client-id"})
+	var pe *ProviderError
+	if !errors.As(err, &pe) || pe.Code != ErrorTitlesUnavailable {
+		t.Fatalf("error = %#v", err)
 	}
 }

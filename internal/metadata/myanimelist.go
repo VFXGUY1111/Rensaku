@@ -15,13 +15,14 @@ const myAnimeListAPIBaseURL = "https://api.myanimelist.net/v2"
 type MyAnimeList struct {
 	client  *Client
 	baseURL string
+	tvmaze  *TVmaze
 }
 
 func NewMyAnimeList(client *Client) *MyAnimeList {
 	if client == nil {
 		client = NewClient(nil)
 	}
-	return &MyAnimeList{client: client, baseURL: myAnimeListAPIBaseURL}
+	return &MyAnimeList{client: client, baseURL: myAnimeListAPIBaseURL, tvmaze: NewTVmaze(client)}
 }
 func newMyAnimeListWithBaseURL(client *Client, baseURL string) *MyAnimeList {
 	p := NewMyAnimeList(client)
@@ -30,7 +31,7 @@ func newMyAnimeListWithBaseURL(client *Client, baseURL string) *MyAnimeList {
 }
 func (p *MyAnimeList) Name() string { return "MyAnimeList" }
 func (p *MyAnimeList) Capabilities() Capabilities {
-	return Capabilities{Search: true, Seasons: true, SeasonDetails: true, RequiresCredential: true}
+	return Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true}
 }
 func (p *MyAnimeList) Validate(ctx context.Context, c Credentials) error {
 	if strings.TrimSpace(c.ClientID) == "" {
@@ -87,8 +88,61 @@ func (p *MyAnimeList) LoadSeasonDetails(ctx context.Context, id string, c Creden
 	season := malSeasonNumber(item)
 	return []SeasonDetail{{Season: season, Name: fmt.Sprintf("Season %d", season), Episodes: item.NumEpisodes, Year: malYear(item.StartDate), Premiered: item.StartDate, Ended: item.EndDate, Poster: item.MainPicture.best(), Summary: strings.TrimSpace(item.Synopsis)}}, nil
 }
-func (p *MyAnimeList) LoadEpisodes(context.Context, string, int, Credentials) ([]EpisodeInfo, error) {
-	return nil, &ProviderError{Code: ErrorTitlesUnavailable, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("the official public API does not provide episode titles")}
+func (p *MyAnimeList) LoadEpisodes(ctx context.Context, id string, season int, credentials Credentials) ([]EpisodeInfo, error) {
+	item, err := p.loadAnime(ctx, id, credentials, "load episode-title fallback")
+	if err != nil {
+		return nil, err
+	}
+	if season != malSeasonNumber(item) {
+		return nil, &ProviderError{Code: ErrorTitlesUnavailable, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("selected season does not match the MyAnimeList release")}
+	}
+	return p.loadVerifiedTVmazeEpisodes(ctx, item)
+}
+
+func (p *MyAnimeList) loadVerifiedTVmazeEpisodes(ctx context.Context, item malAnime) ([]EpisodeInfo, error) {
+	titles := append([]string{item.Title, item.AlternativeTitles.English, item.AlternativeTitles.Japanese}, item.AlternativeTitles.Synonyms...)
+	uniqueQueries := make(map[string]string)
+	for _, title := range titles {
+		if normalized := normalizeEpisodeFallbackTitle(title); normalized != "" {
+			uniqueQueries[normalized] = strings.TrimSpace(title)
+		}
+	}
+	allHits := make([]SearchHit, 0)
+	for _, query := range uniqueQueries {
+		hits, searchErr := p.tvmaze.Search(ctx, query, Credentials{})
+		if searchErr == nil {
+			allHits = append(allHits, hits...)
+		}
+	}
+
+	seasonsByShow := make(map[string][]SeasonDetail)
+	seenShows := make(map[string]struct{})
+	for _, hit := range allHits {
+		if _, seen := seenShows[hit.ID]; seen {
+			continue
+		}
+		seenShows[hit.ID] = struct{}{}
+		details, detailErr := p.tvmaze.LoadSeasonDetails(ctx, hit.ID, Credentials{})
+		if detailErr == nil {
+			seasonsByShow[hit.ID] = details
+		}
+	}
+
+	match, err := resolveVerifiedTVmazeFallback(episodeTitleFallbackRequest{
+		Titles: titles, Year: malAnimeYear(item), EpisodeCount: item.NumEpisodes,
+	}, allHits, seasonsByShow)
+	if err != nil {
+		return nil, &ProviderError{Code: ErrorTitlesUnavailable, Provider: p.Name(), Operation: "load episodes", Err: err}
+	}
+
+	episodes, err := p.tvmaze.LoadEpisodes(ctx, match.Hit.ID, match.Season.Season, Credentials{})
+	if err != nil {
+		return nil, &ProviderError{Code: ErrorTitlesUnavailable, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("TVmaze fallback failed: %w", err)}
+	}
+	if err := validateCompleteEpisodeTitles(episodes, item.NumEpisodes); err != nil {
+		return nil, &ProviderError{Code: ErrorTitlesUnavailable, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("TVmaze fallback was incomplete: %w", err)}
+	}
+	return episodes, nil
 }
 func (p *MyAnimeList) loadAnime(ctx context.Context, id string, c Credentials, operation string) (malAnime, error) {
 	if strings.TrimSpace(c.ClientID) == "" {

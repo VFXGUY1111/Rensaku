@@ -50,12 +50,14 @@ func Descriptors() []ProviderDescriptor {
 		},
 		{
 			Name:        "MyAnimeList",
-			Description: "Official anime search and metadata",
+			Description: "Official anime metadata with verified TVmaze episode-title fallback",
 			Credential:  "mal",
 			Capabilities: Capabilities{
 				Search:             true,
 				Seasons:            true,
 				SeasonDetails:      true,
+				EpisodeList:        true,
+				EpisodeTitles:      true,
 				RequiresCredential: true,
 			},
 		},

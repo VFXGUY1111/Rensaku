@@ -1,4 +1,4 @@
-import { ExternalLink, Search } from "lucide-react";
+import { ExternalLink, LoaderCircle, Search } from "lucide-react";
 import { PolishedSelect, type SelectOption } from "./PolishedSelect";
 import { SelectedMetadataPreview } from "./SelectedMetadataPreview";
 import { ProviderInfoPopover } from "./ProviderInfoPopover";
@@ -15,6 +15,7 @@ type SidebarMetadataControlsProps = {
   searchResult: string;
   selectedHit: Hit | null;
   applyingHit: Hit | null;
+  loadingTitles: boolean;
   hasRows: boolean;
   onTitleChange: (title: string) => void;
   onTitleBlur: () => void;
@@ -41,6 +42,7 @@ export function SidebarMetadataControls({
   searchResult,
   selectedHit,
   applyingHit,
+  loadingTitles,
   hasRows,
   onTitleChange,
   onTitleBlur,
@@ -52,7 +54,7 @@ export function SidebarMetadataControls({
   onNextEpisode,
 }: SidebarMetadataControlsProps) {
   const episodeTitlesSupported = Boolean(
-    selectedHit && selectedHit.provider !== "MyAnimeList",
+    selectedHit && selectedHit.mediaType?.toLowerCase() !== "movie",
   );
 
   return (
@@ -113,18 +115,28 @@ export function SidebarMetadataControls({
         <button
           className={`${primaryClass} min-w-0! flex-1! whitespace-nowrap! px-[8px]! text-[11.5px]!`}
           disabled={
-            !episodeTitlesSupported || !hasRows || Boolean(applyingHit)
+            !episodeTitlesSupported ||
+            !hasRows ||
+            Boolean(applyingHit) ||
+            loadingTitles
           }
           title={
             selectedHit?.provider === "MyAnimeList"
-              ? "The official MyAnimeList API does not provide episode titles"
+              ? "Uses a verified TVmaze fallback because the official MyAnimeList API does not provide episode titles"
               : selectedHit?.provider === "AniDB"
                 ? "AniDB episode titles use authenticated UDP and are cached after the first paced load"
                 : undefined
           }
           onClick={onLoadTitles}
         >
-          Load episode titles
+          {loadingTitles ? (
+            <>
+              <LoaderCircle className="animate-spin" />
+              Loading titles...
+            </>
+          ) : (
+            "Load episode titles"
+          )}
         </button>
         <button
           className={`${buttonClass} min-w-0! flex-1!`}

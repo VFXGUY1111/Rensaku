@@ -607,6 +607,7 @@ export default function App() {
   } | null>(null);
   const [sidebarMetadataApplying, setSidebarMetadataApplying] =
     useState<Hit | null>(null);
+  const [episodeTitlesLoading, setEpisodeTitlesLoading] = useState(false);
   const [hits, setHits] = useState<Hit[]>([]);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [detectedSeasons, setDetectedSeasons] = useState<number[]>([1]);
@@ -684,6 +685,7 @@ export default function App() {
     busy ||
     metadataApplying ||
     Boolean(sidebarMetadataApplying) ||
+    episodeTitlesLoading ||
     mismatchOpen ||
     renameConfirmOpen;
 
@@ -1841,31 +1843,27 @@ export default function App() {
   }
 
   async function loadTitles() {
+    if (episodeTitlesLoading) return;
     if (!selectedHit) {
       setStatus("Select a search result first.");
       playErrorSound();
       return;
     }
 
-    if (selectedHit.provider === "MyAnimeList") {
-      setStatus(
-        "MyAnimeList provides official metadata but does not expose episode titles through its public API.",
-      );
-      playErrorSound();
-      return;
-    }
 
     const episodeLoadRequest = ++episodeLoadRequestRef.current;
-    setRows((currentRows) =>
-      currentRows.map((row) => ({
-        ...row,
-        episodeTitle: `Episode ${row.episode}`,
-      })),
+    const rowsBeforeEpisodeLoad = rows.map((row) => ({ ...row }));
+    setEpisodeTitlesLoading(true);
+    setStatus(
+      selectedHit.provider === "MyAnimeList"
+        ? "Finding a verified TVmaze match and loading episode titles..."
+        : `Loading episode titles from ${selectedHit.provider}...`,
     );
     try {
       const episodeProvider = selectedHit.provider;
       const episodeShowId = selectedHit.id;
       const supportedEpisodeProviders = new Set([
+        "MyAnimeList",
         "TVmaze",
         "AniList",
         "Kitsu",
@@ -1928,20 +1926,16 @@ export default function App() {
       const matchedCount = updated.filter((row) =>
         titleMap.has(row.episode),
       ).length;
+      const episodeTitleSource =
+        episodeProvider === "MyAnimeList" ? "TVmaze fallback" : episodeProvider;
       setStatus(
-        `Loaded ${episodes.length} episode titles; matched ${matchedCount} selected file${matchedCount === 1 ? "" : "s"}.`,
+        `Loaded ${episodes.length} episode titles from ${episodeTitleSource}; matched ${matchedCount} selected file${matchedCount === 1 ? "" : "s"}.`,
       );
       playSuccessSound();
     } catch (error) {
       if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
       previewRequestRef.current += 1;
-      setRows((currentRows) =>
-        currentRows.map((row) => ({
-          ...row,
-          episodeTitle: `Episode ${row.episode}`,
-          renamed: row.original,
-        })),
-      );
+      setRows(rowsBeforeEpisodeLoad);
       const failure = providerFailureFromError(
         selectedHit.provider,
         "Load episode titles",
@@ -1950,6 +1944,10 @@ export default function App() {
       setStatus(`Episode loading failed: ${failure.message}`);
       setProviderFailure(failure);
       playErrorSound();
+    } finally {
+      if (episodeLoadRequest === episodeLoadRequestRef.current) {
+        setEpisodeTitlesLoading(false);
+      }
     }
   }
 
@@ -2544,6 +2542,7 @@ export default function App() {
                 searchResult={searchResult}
                 selectedHit={selectedHit}
                 applyingHit={sidebarMetadataApplying}
+                loadingTitles={episodeTitlesLoading}
                 hasRows={rows.length > 0}
                 onTitleChange={setTitle}
                 onTitleBlur={() => void rebuild()}
