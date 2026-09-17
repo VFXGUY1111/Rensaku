@@ -100,6 +100,8 @@ export namespace main {
 	    status: string;
 	    message: string;
 	    latencyMs: number;
+	    udpStatus?: string;
+	    udpMessage?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SourceStatus(source);
@@ -112,6 +114,8 @@ export namespace main {
 	        this.status = source["status"];
 	        this.message = source["message"];
 	        this.latencyMs = source["latencyMs"];
+	        this.udpStatus = source["udpStatus"];
+	        this.udpMessage = source["udpMessage"];
 	    }
 	}
 	export class ValidationResult {

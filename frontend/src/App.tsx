@@ -90,6 +90,8 @@ type SourceStatus = {
     | "not-checked";
   message: string;
   latencyMs: number;
+  udpStatus?: SourceStatus["status"];
+  udpMessage?: string;
   logo?: string;
 };
 

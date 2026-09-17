@@ -36,6 +36,9 @@ type App struct {
 
 	aniDBPasswordMu sync.RWMutex
 	aniDBPassword   string
+	aniDBStatusMu   sync.RWMutex
+	aniDBUDPStatus  string
+	aniDBUDPMessage string
 
 	watcherMu sync.Mutex
 	watcher   *folderwatch.Watcher
@@ -88,6 +91,8 @@ type SourceStatus struct {
 	Status      string `json:"status"`
 	Message     string `json:"message"`
 	LatencyMS   int64  `json:"latencyMs"`
+	UDPStatus   string `json:"udpStatus,omitempty"`
+	UDPMessage  string `json:"udpMessage,omitempty"`
 }
 
 func NewApp(version string) *App {
@@ -95,8 +100,10 @@ func NewApp(version string) *App {
 
 	app := &App{
 		client: client, metadata: metadata.NewService(client),
-		updater: appupdate.New(&http.Client{Timeout: 12 * time.Second}),
-		version: strings.TrimSpace(version),
+		aniDBUDPStatus:  "not-configured",
+		aniDBUDPMessage: "Username and session password required",
+		updater:         appupdate.New(&http.Client{Timeout: 12 * time.Second}),
+		version:         strings.TrimSpace(version),
 	}
 
 	app.watcher = folderwatch.New(
@@ -427,7 +434,14 @@ func (a *App) LoadEpisodes(providerName, id string, season int) ([]EpisodeInfo, 
 		credentials := metadata.CredentialsFromLegacy(providerName, settings.AniDB)
 		credentials.Username = strings.TrimSpace(settings.AniDBUsername)
 		credentials.Password = password
-		return a.metadata.LoadEpisodesWithCredentials(a.metadataContext(), providerName, id, season, credentials)
+		episodes, err := a.metadata.LoadEpisodesWithCredentials(a.metadataContext(), providerName, id, season, credentials)
+		if err != nil {
+			udpStatus, udpMessage := classifyAniDBUDPError(err)
+			a.updateAniDBUDPStatus(udpStatus, udpMessage)
+			return nil, err
+		}
+		a.updateAniDBUDPStatus("online", "UDP authentication succeeded; episode titles are available")
+		return episodes, nil
 	}
 	return a.metadata.LoadEpisodes(a.metadataContext(), providerName, id, season, a.metadataCredential(providerName))
 }
@@ -436,6 +450,33 @@ func (a *App) SetAniDBSessionPassword(password string) {
 	a.aniDBPasswordMu.Lock()
 	a.aniDBPassword = password
 	a.aniDBPasswordMu.Unlock()
+	settings := a.LoadSettings()
+	if strings.TrimSpace(settings.AniDBUsername) == "" || password == "" {
+		a.updateAniDBUDPStatus("not-configured", "Username and session password required")
+	} else {
+		a.updateAniDBUDPStatus("not-checked", "Configured, but UDP access has not been tested in this session")
+	}
+}
+func (a *App) updateAniDBUDPStatus(status, message string) {
+	a.aniDBStatusMu.Lock()
+	a.aniDBUDPStatus, a.aniDBUDPMessage = status, message
+	a.aniDBStatusMu.Unlock()
+}
+func (a *App) aniDBUDPSourceStatus() (string, string) {
+	a.aniDBStatusMu.RLock()
+	defer a.aniDBStatusMu.RUnlock()
+	return a.aniDBUDPStatus, a.aniDBUDPMessage
+}
+func classifyAniDBUDPError(err error) (string, string) {
+	message := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "blocked") || strings.Contains(lower, "banned") {
+		return "error", "UDP requests are blocked for this AniLoom session"
+	}
+	if strings.Contains(lower, "credential") || strings.Contains(lower, "username") || strings.Contains(lower, "password") {
+		return "credentials", "UDP credentials were rejected or are incomplete"
+	}
+	return "error", message
 }
 
 func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {
@@ -950,6 +991,9 @@ func (a *App) CheckSources(
 				if validation.OK {
 					result.Status = "configured"
 					result.Message = "Credential is valid"
+					if check.name == "AniDB" {
+						result.Message = "HTTP metadata credential is valid"
+					}
 				} else {
 					result.Status = "credentials"
 					result.Message = validation.Message
@@ -1036,6 +1080,15 @@ func (a *App) CheckSources(
 	}
 
 	waitGroup.Wait()
+
+	udpStatus, udpMessage := a.aniDBUDPSourceStatus()
+	for index := range results {
+		if results[index].Name == "AniDB" {
+			results[index].UDPStatus = udpStatus
+			results[index].UDPMessage = udpMessage
+			break
+		}
+	}
 
 	return results
 }
