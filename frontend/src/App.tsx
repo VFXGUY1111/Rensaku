@@ -33,6 +33,7 @@ import { SidebarNamingControls } from "./components/SidebarNamingControls";
 import { SidebarActions } from "./components/SidebarActions";
 import { type Hit, type SeasonDetail } from "./types/metadata";
 import { providers, type Provider } from "./data/providers";
+import { supportsEpisodeTitles } from "./types/providers";
 import {
   verifySeasonTitles,
   type SeasonVerificationResult,
@@ -1862,20 +1863,18 @@ export default function App() {
     try {
       const episodeProvider = selectedHit.provider;
       const episodeShowId = selectedHit.id;
-      const supportedEpisodeProviders = new Set([
-        "MyAnimeList",
-        "TVmaze",
-        "AniList",
-        "Kitsu",
-        "TheMovieDB",
-        "TheTVDB",
-        "OMDb",
-        "AniDB",
-      ]);
-
-      if (!supportedEpisodeProviders.has(episodeProvider)) {
+      const episodeProviderInfo = providers.find(
+        (item) => item.name === episodeProvider,
+      );
+      if (
+        !episodeProviderInfo ||
+        !supportsEpisodeTitles(
+          episodeProviderInfo.capabilities,
+          selectedHit.mediaType,
+        )
+      ) {
         throw new Error(
-          `${episodeProvider} does not provide episode titles through AniLoom yet.`,
+          `${episodeProvider} does not provide episode titles for this release through AniLoom.`,
         );
       }
 

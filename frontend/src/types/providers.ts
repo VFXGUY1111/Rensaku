@@ -20,3 +20,14 @@ export type ProviderSelectOption = {
   cachePolicy: string;
   brandColor: string;
 };
+
+export function supportsEpisodeTitles(
+  capabilities: ProviderCapability[],
+  mediaType?: string,
+) {
+  if (mediaType?.trim().toLowerCase() === "movie") return false;
+  return capabilities.some(
+    (capability) =>
+      capability.label === "Episode titles" && capability.supported,
+  );
+}

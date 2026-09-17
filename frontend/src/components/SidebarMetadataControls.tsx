@@ -2,7 +2,10 @@ import { ExternalLink, LoaderCircle, Search } from "lucide-react";
 import { PolishedSelect, type SelectOption } from "./PolishedSelect";
 import { SelectedMetadataPreview } from "./SelectedMetadataPreview";
 import { ProviderInfoPopover } from "./ProviderInfoPopover";
-import type { ProviderSelectOption } from "../types/providers";
+import {
+  supportsEpisodeTitles,
+  type ProviderSelectOption,
+} from "../types/providers";
 import type { Hit } from "../types/metadata";
 
 type ProviderOption = SelectOption & ProviderSelectOption;
@@ -54,7 +57,8 @@ export function SidebarMetadataControls({
   onNextEpisode,
 }: SidebarMetadataControlsProps) {
   const episodeTitlesSupported = Boolean(
-    selectedHit && selectedHit.mediaType?.toLowerCase() !== "movie",
+    selectedHit &&
+      supportsEpisodeTitles(provider.capabilities, selectedHit.mediaType),
   );
 
   return (
