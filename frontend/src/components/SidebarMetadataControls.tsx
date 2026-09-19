@@ -1,11 +1,15 @@
-import { ExternalLink, Search } from "lucide-react";
+import { ExternalLink, LoaderCircle, Search } from "lucide-react";
 import { PolishedSelect, type SelectOption } from "./PolishedSelect";
 import { SelectedMetadataPreview } from "./SelectedMetadataPreview";
+import { ProviderInfoPopover } from "./ProviderInfoPopover";
+import {
+  supportsEpisodeTitles,
+  type ProviderSelectOption,
+} from "../types/providers";
 import type { Hit } from "../types/metadata";
+import { formatElapsedDuration } from "../utils/duration";
 
-type ProviderOption = SelectOption & {
-  credential?: string;
-};
+type ProviderOption = SelectOption & ProviderSelectOption;
 
 type SidebarMetadataControlsProps = {
   title: string;
@@ -14,6 +18,9 @@ type SidebarMetadataControlsProps = {
   hits: Hit[];
   searchResult: string;
   selectedHit: Hit | null;
+  applyingHit: Hit | null;
+  loadingTitles: boolean;
+  loadingElapsedSeconds: number;
   hasRows: boolean;
   onTitleChange: (title: string) => void;
   onTitleBlur: () => void;
@@ -39,6 +46,9 @@ export function SidebarMetadataControls({
   hits,
   searchResult,
   selectedHit,
+  applyingHit,
+  loadingTitles,
+  loadingElapsedSeconds,
   hasRows,
   onTitleChange,
   onTitleBlur,
@@ -49,6 +59,11 @@ export function SidebarMetadataControls({
   onLoadTitles,
   onNextEpisode,
 }: SidebarMetadataControlsProps) {
+  const episodeTitlesSupported = Boolean(
+    selectedHit &&
+      supportsEpisodeTitles(provider.capabilities, selectedHit.mediaType),
+  );
+
   return (
     <>
       <label className={fieldClass}>
@@ -66,8 +81,15 @@ export function SidebarMetadataControls({
         <PolishedSelect
           value={provider.value}
           className="provider-radix-select"
+          contentClassName="provider-select-content"
           options={providers}
           onChange={onProviderChange}
+          triggerAccessory={
+            <ProviderInfoPopover
+              provider={provider}
+              onConfigure={provider.credential ? onOpenProviderSettings : undefined}
+            />
+          }
         />
       </div>
       <div className="grid w-full min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-stretch gap-[10px] has-[>button:only-child]:grid-cols-1">
@@ -90,18 +112,38 @@ export function SidebarMetadataControls({
       </div>
       <SelectedMetadataPreview
         hits={hits}
-        disabled={!hits.length}
+        disabled={!hits.length || Boolean(applyingHit)}
         value={searchResult}
         selectedHit={selectedHit}
+        applyingHit={applyingHit}
         onChange={onSelectedMetadataChange}
       />
       <div className="flex w-full min-w-0 items-stretch gap-[7px]">
         <button
           className={`${primaryClass} min-w-0! flex-1! whitespace-nowrap! px-[8px]! text-[11.5px]!`}
-          disabled={!selectedHit || !hasRows}
+          disabled={
+            !episodeTitlesSupported ||
+            !hasRows ||
+            Boolean(applyingHit) ||
+            loadingTitles
+          }
+          title={
+            selectedHit?.provider === "MyAnimeList"
+              ? "Uses a verified TVmaze fallback because the official MyAnimeList API does not provide episode titles"
+              : selectedHit?.provider === "AniDB"
+                ? "AniDB episode titles use authenticated UDP and are cached after the first paced load"
+                : undefined
+          }
           onClick={onLoadTitles}
         >
-          Load episode titles
+          {loadingTitles ? (
+            <>
+              <LoaderCircle className="animate-spin" />
+              {`Loading... ${formatElapsedDuration(loadingElapsedSeconds)}`}
+            </>
+          ) : (
+            "Load episode titles"
+          )}
         </button>
         <button
           className={`${buttonClass} min-w-0! flex-1!`}

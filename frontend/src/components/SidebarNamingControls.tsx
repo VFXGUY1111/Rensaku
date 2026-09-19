@@ -7,11 +7,15 @@ type SidebarNamingControlsProps = {
   formatOptions: SelectOption[];
   customNaming: string;
   templatePreview: string;
+  customTemplateValid: boolean;
   quotes: boolean;
+  useFullMetadataTitle: boolean;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (format: string) => void;
   onCustomNamingBlur: () => void;
+  onResetCustomNaming: () => void;
   onQuotesChange: (checked: boolean) => void;
+  onUseFullMetadataTitleChange: (checked: boolean) => void;
   onOpenSettings: () => void;
 };
 
@@ -27,16 +31,20 @@ export function SidebarNamingControls({
   formatOptions,
   customNaming,
   templatePreview,
+  customTemplateValid,
   quotes,
+  useFullMetadataTitle,
   onFormatChange,
   onCustomNamingChange,
   onCustomNamingBlur,
+  onResetCustomNaming,
   onQuotesChange,
+  onUseFullMetadataTitleChange,
   onOpenSettings,
 }: SidebarNamingControlsProps) {
   return (
     <>
-      <label className={fieldClass}>
+      <div className={fieldClass}>
         <span className="text-[var(--secondary)]">Filename format</span>
         <PolishedSelect
           value={format}
@@ -44,15 +52,39 @@ export function SidebarNamingControls({
           onChange={onFormatChange}
         />
         {format === "custom" && (
-          <input
-            className={`${controlClass} mt-[6px]!`}
-            value={customNaming}
-            onChange={(event) => onCustomNamingChange(event.target.value)}
-            onBlur={onCustomNamingBlur}
-            placeholder="{title} S{season} E{episode} - {episodeTitle}"
-          />
+          <div className="mt-[2px]! grid gap-[5px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--muted)]">
+                Custom template
+              </span>
+              <button
+                type="button"
+                className="border-0! bg-transparent! p-0! text-[11px]! font-[600]! text-[var(--muted)]! hover:text-[var(--accent)]! hover:underline!"
+                onClick={onResetCustomNaming}
+              >
+                Reset
+              </button>
+            </div>
+            <input
+              className={`${controlClass} ${
+                customTemplateValid
+                  ? ""
+                  : "border-[var(--danger)]! focus-visible:border-[var(--danger)]!"
+              }`}
+              value={customNaming}
+              aria-invalid={!customTemplateValid || undefined}
+              onChange={(event) => onCustomNamingChange(event.target.value)}
+              onBlur={onCustomNamingBlur}
+              placeholder="{title} S{season} E{episode} - {episodeTitle}"
+            />
+            {!customTemplateValid ? (
+              <span className="text-[11px] leading-4 text-[var(--danger)]">
+                Enter a filename template or reset to the default.
+              </span>
+            ) : null}
+          </div>
         )}
-      </label>
+      </div>
       <div
         className="flex min-h-[36px] w-full min-w-0 items-center overflow-hidden text-ellipsis whitespace-nowrap rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-[13px] py-[6px] text-[12px] text-[var(--muted)]"
         title={templatePreview}
@@ -66,6 +98,14 @@ export function SidebarNamingControls({
           onCheckedChange={onQuotesChange}
         />
         <span>Put episode title in quotes</span>
+      </label>
+      <label className="flex h-[28px] w-full min-w-0 items-center gap-[7px] text-[12px] font-[500] text-[var(--text)]">
+        <AppCheckbox
+          checked={useFullMetadataTitle}
+          label="Use full metadata title in filenames"
+          onCheckedChange={onUseFullMetadataTitleChange}
+        />
+        <span>Use full metadata title in filenames</span>
       </label>
       <div className="box-border w-full min-w-0 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[11.5px] leading-[1.45] whitespace-normal text-[var(--muted)] [overflow-wrap:break-word]">
         Only the outer filename changes. MKV video, audio, embedded subtitles,

@@ -1,5 +1,6 @@
 import * as Select from "@radix-ui/react-select";
 import { Check, ChevronDown } from "lucide-react";
+import type { ReactNode } from "react";
 import { SelectOptionLogo } from "./SelectOptionLogo";
 
 export type SelectOption = {
@@ -18,6 +19,8 @@ type PolishedSelectProps = {
   placeholder?: string;
   className?: string;
   collisionBoundary?: HTMLElement | null;
+  triggerAccessory?: ReactNode;
+  contentClassName?: string;
 };
 
 export function PolishedSelect({
@@ -27,15 +30,17 @@ export function PolishedSelect({
   placeholder = "Select an option",
   className = "",
   collisionBoundary,
+  triggerAccessory,
+  contentClassName = "",
 }: PolishedSelectProps) {
   const selectedOption =
     options.find((option) => option.value === value) ?? null;
 
   return (
     <Select.Root value={value || undefined} onValueChange={onChange}>
-      <div className={`w-full min-w-0 ${className}`.trim()}>
+      <div className={`relative w-full min-w-0 ${className}`.trim()}>
         <Select.Trigger
-          className="polished-select-trigger"
+          className={`polished-select-trigger ${triggerAccessory ? "pr-[58px]!" : ""}`.trim()}
           aria-label={placeholder}
         >
           <span className="flex min-w-0 items-center gap-[9px] overflow-hidden">
@@ -60,15 +65,31 @@ export function PolishedSelect({
             </span>
           </span>
 
-          <Select.Icon asChild>
+          <Select.Icon
+            className={
+              triggerAccessory
+                ? "absolute! top-1/2! right-[12px]! -translate-y-1/2!"
+                : undefined
+            }
+            asChild
+          >
             <ChevronDown />
           </Select.Icon>
         </Select.Trigger>
+        {triggerAccessory ? (
+          <span
+            className="absolute top-1/2 right-[40px] z-10 -translate-y-1/2"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {triggerAccessory}
+          </span>
+        ) : null}
       </div>
 
       <Select.Portal>
         <Select.Content
-          className="polished-select-content"
+          className={`polished-select-content ${contentClassName}`.trim()}
           position="popper"
           sideOffset={6}
           collisionBoundary={collisionBoundary ?? undefined}
@@ -86,16 +107,18 @@ export function PolishedSelect({
                 value={option.value}
                 className={`polished-select-item ${
                   option.logo
-                    ? "min-h-11! gap-[10px]! py-[7px]! pr-8! pl-2!"
+                    ? "polished-select-item-with-logo min-h-11! py-[7px]! px-2!"
                     : ""
                 }`}
               >
                 {option.logo ? (
-                  <SelectOptionLogo
-                    src={option.logo}
-                    name={option.label}
-                    variant="option"
-                  />
+                  <span className="polished-select-logo-cell">
+                    <SelectOptionLogo
+                      src={option.logo}
+                      name={option.label}
+                      variant="option"
+                    />
+                  </span>
                 ) : null}
 
                 {option.color && (

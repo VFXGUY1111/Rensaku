@@ -13,6 +13,7 @@ type Props = {
   show: Hit | null;
   onChange: (season: number) => void;
 };
+
 const OPEN_DELAY = 300;
 const CLOSE_DELAY = 180;
 
@@ -68,6 +69,15 @@ export function SeasonSelect({
   }, [hasRealMetadata]);
 
   useEffect(() => {
+    if (disabled) {
+      setSelectOpen(false);
+      setPreviewOpen(false);
+      setPreviewPinned(false);
+      clearTimers();
+    }
+  }, [disabled]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setPreviewOpen(false);
@@ -104,11 +114,13 @@ export function SeasonSelect({
     setPreviewOpen(true);
     setPreviewPinned(pinned);
   };
+
   const scheduleOpen = () => {
     if (!hasRealMetadata || selectOpen || previewPinned) return;
     clearTimers();
     openTimer.current = window.setTimeout(() => showPreview(false), OPEN_DELAY);
   };
+
   const scheduleClose = () => {
     if (previewPinned) return;
     clearTimers();
@@ -131,9 +143,16 @@ export function SeasonSelect({
       }}
     >
       <Select.Root
+        open={selectOpen}
         disabled={disabled}
         value={String(value)}
-        onValueChange={(next) => onChange(Number(next))}
+        onValueChange={(next) => {
+          setSelectOpen(false);
+          setPreviewOpen(false);
+          setPreviewPinned(false);
+          clearTimers();
+          onChange(Number(next));
+        }}
         onOpenChange={(open) => {
           setSelectOpen(open);
           clearTimers();
@@ -158,10 +177,10 @@ export function SeasonSelect({
                 className="h-[43px]! w-[27px]!"
               />
               <span className="grid w-full min-w-0 gap-0.5!">
-                <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]! leading-[14px]!">
+                <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-[12px]! leading-[14px]!">
                   S{String(selected.season).padStart(2, "0")}
                 </strong>
-                <small className="max-w-none! overflow-visible! whitespace-nowrap text-[9px]! leading-[12px]! text-[var(--muted)]! [text-overflow:clip]!">
+                <small className="max-w-none! overflow-visible! whitespace-nowrap text-[11px]! leading-[14px]! text-[var(--muted)]! [text-overflow:clip]!">
                   {[selected.year, `${selected.episodes} eps`]
                     .filter(Boolean)
                     .join(" · ")}
@@ -222,7 +241,7 @@ export function SeasonSelect({
                     <Select.ItemText>
                       <span className="polished-select-copy min-w-0!">
                         <strong
-                          className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[10.5px]!"
+                          className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[12px]!"
                           title={compactSeasonName(
                             item.name,
                             show?.title,
@@ -235,7 +254,7 @@ export function SeasonSelect({
                             item.season,
                           )}
                         </strong>
-                        <small className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[9px]!">
+                        <small className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[11px]! leading-[14px]!">
                           {richItem
                             ? [
                                 `Season ${item.season}`,
@@ -263,6 +282,7 @@ export function SeasonSelect({
         <button
           type="button"
           className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
+          disabled={disabled}
           aria-label={`Show details for season ${selected.season}`}
           aria-pressed={previewPinned}
           title="Show season details"
@@ -280,6 +300,7 @@ export function SeasonSelect({
 
       {previewOpen &&
         !selectOpen &&
+        !disabled &&
         hasRealMetadata &&
         selected &&
         show &&

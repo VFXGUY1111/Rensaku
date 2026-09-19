@@ -18,16 +18,30 @@ import (
 	"time"
 	"unicode"
 
+	"aniloom/internal/folderwatch"
 	"aniloom/internal/metadata"
+	appupdate "aniloom/internal/update"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 type App struct {
-	ctx    context.Context
-	folder string
-	undo   []RenamePair
-	client *http.Client
+	ctx      context.Context
+	folder   string
+	undo     []RenamePair
+	client   *http.Client
+	metadata *metadata.Service
+	updater  *appupdate.Checker
+	version  string
+
+	aniDBPasswordMu sync.RWMutex
+	aniDBPassword   string
+	aniDBStatusMu   sync.RWMutex
+	aniDBUDPStatus  string
+	aniDBUDPMessage string
+
+	watcherMu sync.Mutex
+	watcher   *folderwatch.Watcher
 }
 type FileRow struct {
 	Original        string `json:"original"`
@@ -43,16 +57,19 @@ type RenamePair struct {
 	New string `json:"new"`
 }
 type Settings struct {
-	Theme        string `json:"theme"`
-	Accent       string `json:"accent"`
-	Font         string `json:"font"`
-	CustomFont   string `json:"customFont"`
-	SoundEffects bool   `json:"soundEffects"`
+	Theme               string `json:"theme"`
+	Accent              string `json:"accent"`
+	Font                string `json:"font"`
+	CustomFont          string `json:"customFont"`
+	SoundEffects        bool   `json:"soundEffects"`
+	UpdateNotifications bool   `json:"updateNotifications"`
 
-	TMDB  string `json:"tmdb"`
-	TVDB  string `json:"tvdb"`
-	OMDB  string `json:"omdb"`
-	AniDB string `json:"anidb"`
+	TMDB          string `json:"tmdb"`
+	TVDB          string `json:"tvdb"`
+	OMDB          string `json:"omdb"`
+	MAL           string `json:"mal"`
+	AniDB         string `json:"anidb"`
+	AniDBUsername string `json:"anidbUsername"`
 }
 type ValidationResult struct {
 	OK      bool   `json:"ok"`
@@ -74,10 +91,47 @@ type SourceStatus struct {
 	Status      string `json:"status"`
 	Message     string `json:"message"`
 	LatencyMS   int64  `json:"latencyMs"`
+	UDPStatus   string `json:"udpStatus,omitempty"`
+	UDPMessage  string `json:"udpMessage,omitempty"`
 }
 
-func NewApp() *App                          { return &App{client: &http.Client{Timeout: 25 * time.Second}} }
-func (a *App) Startup(ctx context.Context)  { a.ctx = ctx }
+func NewApp(version string) *App {
+	client := &http.Client{Timeout: 25 * time.Second}
+
+	app := &App{
+		client: client, metadata: metadata.NewService(client),
+		aniDBUDPStatus:  "not-configured",
+		aniDBUDPMessage: "Username and session password required",
+		updater:         appupdate.New(&http.Client{Timeout: 12 * time.Second}),
+		version:         strings.TrimSpace(version),
+	}
+
+	app.watcher = folderwatch.New(
+		450*time.Millisecond,
+		func(path string) {
+			if app.ctx == nil {
+				return
+			}
+
+			runtime.EventsEmit(
+				app.ctx,
+				"folder:changed",
+				path,
+			)
+		},
+	)
+
+	return app
+}
+
+func (a *App) Startup(ctx context.Context) { a.ctx = ctx }
+
+func (a *App) Shutdown(context.Context) {
+	a.stopFolderWatcher()
+	a.aniDBPasswordMu.Lock()
+	a.aniDBPassword = ""
+	a.aniDBPasswordMu.Unlock()
+}
 func (a *App) DomReady(ctx context.Context) { runtime.WindowShow(ctx) }
 func (a *App) WindowMinimise()              { runtime.WindowMinimise(a.ctx) }
 func (a *App) WindowToggleMaximise() {
@@ -93,15 +147,17 @@ func appDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d,
 func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
 func defaultSettings() Settings {
 	return Settings{
-		Theme:        "dark",
-		Accent:       "blue",
-		Font:         "Google Sans",
-		CustomFont:   "",
-		SoundEffects: true,
-		TMDB:         "",
-		TVDB:         "",
-		OMDB:         "",
-		AniDB:        "",
+		Theme:               "dark",
+		Accent:              "blue",
+		Font:                "Google Sans",
+		CustomFont:          "",
+		SoundEffects:        true,
+		UpdateNotifications: true,
+		TMDB:                "",
+		TVDB:                "",
+		OMDB:                "",
+		MAL:                 "",
+		AniDB:               "",
 	}
 }
 func (a *App) LoadSettings() Settings {
@@ -156,6 +212,13 @@ func (a *App) SaveSettings(s Settings) error {
 	)
 }
 func (a *App) SettingsPath() string { return settingsPath() }
+func (a *App) AppVersion() string   { return a.version }
+func (a *App) CheckForUpdates() (appupdate.Result, error) {
+	ctx, cancel := context.WithTimeout(a.metadataContext(), 12*time.Second)
+	defer cancel()
+	return a.updater.Check(ctx, a.version)
+}
+func (a *App) OpenAniLoomReleases() { runtime.BrowserOpenURL(a.ctx, appupdate.ReleasesURL) }
 func (a *App) OpenNextEpisode(title string) {
 	q := strings.TrimSpace(title)
 	if q == "" {
@@ -186,16 +249,110 @@ func (a *App) PickFolder() (ScanResult, error) {
 	if err != nil || dir == "" {
 		return ScanResult{}, err
 	}
-	a.folder = dir
+	return a.loadFolder(dir)
+}
+
+func (a *App) ScanFolder(path string) (ScanResult, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ScanResult{}, errors.New("drop a folder containing MKV files")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return ScanResult{}, err
+	}
+	if !info.IsDir() {
+		return ScanResult{}, errors.New("drop a folder, not an individual file")
+	}
+	return a.loadFolder(path)
+}
+
+func (a *App) loadFolder(dir string) (ScanResult, error) {
+	result, err := scanFolderContents(dir)
+	if err != nil {
+		return ScanResult{}, err
+	}
+
+	if err := a.startFolderWatcher(dir); err != nil {
+		return ScanResult{}, fmt.Errorf(
+			"watch selected folder: %w",
+			err,
+		)
+	}
+
+	a.folder = filepath.Clean(dir)
+
+	return result, nil
+}
+
+func (a *App) RefreshCurrentFolder() (ScanResult, error) {
+	if strings.TrimSpace(a.folder) == "" {
+		return ScanResult{}, errors.New(
+			"there is no selected folder to refresh",
+		)
+	}
+
+	result, err := scanFolderContents(a.folder)
+	if err != nil &&
+		err.Error() == "the selected folder does not contain MKV files" {
+		return ScanResult{
+			Rows:           []FileRow{},
+			Title:          filepath.Base(a.folder),
+			Seasons:        []int{1},
+			SelectedSeason: 1,
+		}, nil
+	}
+
+	return result, err
+}
+
+func (a *App) StopFolderWatch() {
+	a.stopFolderWatcher()
+	a.folder = ""
+}
+
+func (a *App) startFolderWatcher(dir string) error {
+	a.watcherMu.Lock()
+	defer a.watcherMu.Unlock()
+
+	if a.watcher == nil {
+		return errors.New("folder watcher is unavailable")
+	}
+
+	return a.watcher.Start(dir)
+}
+
+func (a *App) stopFolderWatcher() {
+	a.watcherMu.Lock()
+	defer a.watcherMu.Unlock()
+
+	if a.watcher != nil {
+		a.watcher.Stop()
+	}
+}
+
+func (a *App) suppressFolderWatcher() {
+	a.watcherMu.Lock()
+	defer a.watcherMu.Unlock()
+
+	if a.watcher != nil {
+		a.watcher.Suppress(1500 * time.Millisecond)
+	}
+}
+
+func scanFolderContents(dir string) (ScanResult, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ScanResult{}, err
 	}
 	var names []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".mkv") {
-			names = append(names, e.Name())
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.EqualFold(filepath.Ext(entry.Name()), ".mkv") {
+			names = append(names, entry.Name())
 		}
+	}
+	if len(names) == 0 {
+		return ScanResult{}, errors.New("the selected folder does not contain MKV files")
 	}
 	sort.Strings(names)
 	rows := make([]FileRow, 0, len(names))
@@ -203,35 +360,35 @@ func (a *App) PickFolder() (ScanResult, error) {
 	detectedTitle := ""
 	selectedSeason := 1
 	rx := regexp.MustCompile(`(?i)^(.+?)[ ._-]+S(\d{1,2})[ ._-]*(?:E|EP)(\d{1,3})`)
-	for i, n := range names {
-		ep := i + 1
-		if m := rx.FindStringSubmatch(strings.TrimSuffix(n, filepath.Ext(n))); len(m) > 0 {
+	for index, name := range names {
+		episode := index + 1
+		if match := rx.FindStringSubmatch(strings.TrimSuffix(name, filepath.Ext(name))); len(match) > 0 {
 			if detectedTitle == "" {
-				detectedTitle = strings.TrimSpace(regexp.MustCompile(`[._]+`).ReplaceAllString(m[1], " "))
+				detectedTitle = strings.TrimSpace(regexp.MustCompile(`[._]+`).ReplaceAllString(match[1], " "))
 			}
-			if s, e := strconv.Atoi(m[2]); e == nil {
-				seasonsSet[s] = true
-				selectedSeason = s
+			if season, parseErr := strconv.Atoi(match[2]); parseErr == nil {
+				seasonsSet[season] = true
+				selectedSeason = season
 			}
-			if x, e := strconv.Atoi(m[3]); e == nil {
-				ep = x
+			if detected, parseErr := strconv.Atoi(match[3]); parseErr == nil {
+				episode = detected
 			}
 		}
 		rows = append(rows, FileRow{
-			Original:        n,
-			NewName:         n,
-			FullPath:        filepath.Join(dir, n),
+			Original:        name,
+			NewName:         name,
+			FullPath:        filepath.Join(dir, name),
 			Included:        true,
-			Episode:         ep,
-			DetectedEpisode: ep,
+			Episode:         episode,
+			DetectedEpisode: episode,
 		})
 	}
 	if detectedTitle == "" {
 		detectedTitle = filepath.Base(dir)
 	}
 	var seasons []int
-	for s := range seasonsSet {
-		seasons = append(seasons, s)
+	for season := range seasonsSet {
+		seasons = append(seasons, season)
 	}
 	if len(seasons) == 0 {
 		seasons = []int{1}
@@ -246,41 +403,88 @@ func (a *App) metadataContext() context.Context {
 	return context.Background()
 }
 
+func (a *App) metadataCredential(providerName string) string {
+	settings := a.LoadSettings()
+	switch strings.ToLower(strings.TrimSpace(providerName)) {
+	case "themoviedb":
+		return settings.TMDB
+	case "thetvdb":
+		return settings.TVDB
+	case "omdb":
+		return settings.OMDB
+	case "myanimelist":
+		return settings.MAL
+	case "anidb":
+		return settings.AniDB
+	default:
+		return ""
+	}
+}
+
 func (a *App) SearchMetadata(providerName, query, key string) ([]SearchHit, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
-		return nil, errors.New("enter a title")
-	}
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		// Preserve the existing search behavior until this provider is migrated.
-		return []SearchHit{}, nil
-	}
-	return provider.Search(a.metadataContext(), query, key)
+	return a.metadata.Search(a.metadataContext(), providerName, query, key)
 }
 
 func (a *App) LoadEpisodes(providerName, id string, season int) ([]EpisodeInfo, error) {
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		return nil, errors.New("episode loading for this provider is not migrated yet")
+	if strings.EqualFold(strings.TrimSpace(providerName), "AniDB") {
+		settings := a.LoadSettings()
+		a.aniDBPasswordMu.RLock()
+		password := a.aniDBPassword
+		a.aniDBPasswordMu.RUnlock()
+		credentials := metadata.CredentialsFromLegacy(providerName, settings.AniDB)
+		credentials.Username = strings.TrimSpace(settings.AniDBUsername)
+		credentials.Password = password
+		episodes, err := a.metadata.LoadEpisodesWithCredentials(a.metadataContext(), providerName, id, season, credentials)
+		if err != nil {
+			udpStatus, udpMessage := classifyAniDBUDPError(err)
+			a.updateAniDBUDPStatus(udpStatus, udpMessage)
+			return nil, err
+		}
+		a.updateAniDBUDPStatus("online", "UDP authentication succeeded; episode titles are available")
+		return episodes, nil
 	}
-	return provider.LoadEpisodes(a.metadataContext(), id, season, "")
+	return a.metadata.LoadEpisodes(a.metadataContext(), providerName, id, season, a.metadataCredential(providerName))
+}
+
+func (a *App) SetAniDBSessionPassword(password string) {
+	a.aniDBPasswordMu.Lock()
+	a.aniDBPassword = password
+	a.aniDBPasswordMu.Unlock()
+	settings := a.LoadSettings()
+	if strings.TrimSpace(settings.AniDBUsername) == "" || password == "" {
+		a.updateAniDBUDPStatus("not-configured", "Username and session password required")
+	} else {
+		a.updateAniDBUDPStatus("not-checked", "Configured, but UDP access has not been tested in this session")
+	}
+}
+func (a *App) updateAniDBUDPStatus(status, message string) {
+	a.aniDBStatusMu.Lock()
+	a.aniDBUDPStatus, a.aniDBUDPMessage = status, message
+	a.aniDBStatusMu.Unlock()
+}
+func (a *App) aniDBUDPSourceStatus() (string, string) {
+	a.aniDBStatusMu.RLock()
+	defer a.aniDBStatusMu.RUnlock()
+	return a.aniDBUDPStatus, a.aniDBUDPMessage
+}
+func classifyAniDBUDPError(err error) (string, string) {
+	message := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "blocked") || strings.Contains(lower, "banned") {
+		return "error", "UDP requests are blocked for this AniLoom session"
+	}
+	if strings.Contains(lower, "credential") || strings.Contains(lower, "username") || strings.Contains(lower, "password") {
+		return "credentials", "UDP credentials were rejected or are incomplete"
+	}
+	return "error", message
 }
 
 func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		return nil, errors.New("season loading for this provider is not migrated yet")
-	}
-	return provider.LoadSeasonDetails(a.metadataContext(), id, "")
+	return a.metadata.LoadSeasonDetails(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
 }
 
 func (a *App) LoadSeasons(providerName, id string) ([]int, error) {
-	provider, err := metadata.Resolve(providerName, a.client)
-	if err != nil {
-		return nil, errors.New("season loading for this provider is not migrated yet")
-	}
-	return provider.LoadSeasons(a.metadataContext(), id, "")
+	return a.metadata.LoadSeasons(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
 }
 
 func sanitize(v string) string {
@@ -288,6 +492,13 @@ func sanitize(v string) string {
 	v = bad.ReplaceAllString(v, "")
 	v = regexp.MustCompile(`\s+`).ReplaceAllString(v, " ")
 	return strings.Trim(v, " .-")
+}
+
+func dottedFilenamePart(v string) string {
+	v = sanitize(v)
+	v = regexp.MustCompile(`[^\p{L}\p{N}]+`).ReplaceAllString(v, ".")
+	v = regexp.MustCompile(`\.{2,}`).ReplaceAllString(v, ".")
+	return strings.Trim(v, ".")
 }
 func (a *App) BuildPreview(
 	rows []FileRow,
@@ -308,7 +519,19 @@ func (a *App) BuildPreview(
 		first = 9999
 	}
 
+	format = strings.TrimSpace(format)
+	if format == "" {
+		for index := range rows {
+			rows[index].NewName = rows[index].Original
+		}
+		return rows
+	}
+
+	dottedFormat := format == "{title}.S{season}E{episode}.{episodeTitle}"
 	title = sanitize(title)
+	if dottedFormat {
+		title = dottedFilenamePart(title)
+	}
 
 	if len(rows) == 0 {
 		return rows
@@ -399,9 +622,21 @@ func (a *App) BuildPreview(
 			strings.TrimRight(episodeTitle, "-–— "),
 		)
 
+		// Normalize a decorative trailing part marker such as "-II-", "-II",
+		// "- 2 -", or "- 2" to a filename-friendly "II" or "2".
+		episodeTitle = regexp.MustCompile(
+			`\s*-\s*([IVXLCDM]+|\d+)$`,
+		).ReplaceAllString(
+			episodeTitle,
+			" $1",
+		)
+
 		rows[index].EpisodeTitle = episodeTitle
 
 		formattedEpisodeTitle := episodeTitle
+		if dottedFormat {
+			formattedEpisodeTitle = dottedFilenamePart(formattedEpisodeTitle)
+		}
 
 		if quotes && formattedEpisodeTitle != "" {
 			formattedEpisodeTitle =
@@ -501,6 +736,8 @@ func (a *App) Rename(rows []FileRow) (int, error) {
 		return 0, nil
 	}
 
+	a.suppressFolderWatcher()
+
 	temporaryPairs := make(
 		[]RenamePair,
 		0,
@@ -555,6 +792,8 @@ func (a *App) Undo() error {
 	if len(a.undo) == 0 {
 		return errors.New("there is no rename to undo")
 	}
+
+	a.suppressFolderWatcher()
 
 	for index := len(a.undo) - 1; index >= 0; index-- {
 		pair := a.undo[index]
@@ -633,12 +872,6 @@ func (a *App) CheckSources(
 		nil,
 	)
 
-	jikanRequest, jikanErr := makeRequest(
-		http.MethodGet,
-		"https://api.jikan.moe/v4/top/anime?limit=1",
-		nil,
-	)
-
 	anilistRequest, anilistErr := makeRequest(
 		http.MethodPost,
 		"https://graphql.anilist.co",
@@ -668,10 +901,10 @@ func (a *App) CheckSources(
 			requestErr:  tvmazeErr,
 		},
 		{
-			name:        "Jikan / MyAnimeList",
-			description: "Public anime metadata provider",
-			request:     jikanRequest,
-			requestErr:  jikanErr,
+			name:        "MyAnimeList",
+			description: "Official anime metadata provider",
+			credential:  "mal",
+			key:         settings.MAL,
 		},
 		{
 			name:        "AniList",
@@ -758,6 +991,9 @@ func (a *App) CheckSources(
 				if validation.OK {
 					result.Status = "configured"
 					result.Message = "Credential is valid"
+					if check.name == "AniDB" {
+						result.Message = "HTTP metadata credential is valid"
+					}
 				} else {
 					result.Status = "credentials"
 					result.Message = validation.Message
@@ -844,6 +1080,15 @@ func (a *App) CheckSources(
 	}
 
 	waitGroup.Wait()
+
+	udpStatus, udpMessage := a.aniDBUDPSourceStatus()
+	for index := range results {
+		if results[index].Name == "AniDB" {
+			results[index].UDPStatus = udpStatus
+			results[index].UDPMessage = udpMessage
+			break
+		}
+	}
 
 	return results
 }
@@ -932,10 +1177,20 @@ func (a *App) ValidateProvider(
 			nil,
 		)
 
+	case "mal":
+		request, err = http.NewRequest(
+			http.MethodGet,
+			"https://api.myanimelist.net/v2/anime?q=Naruto&limit=1",
+			nil,
+		)
+		if err == nil {
+			request.Header.Set("X-MAL-CLIENT-ID", key)
+		}
+
 	case "anidb":
 		request, err = http.NewRequest(
 			http.MethodGet,
-			"https://api.anidb.net:9001/httpapi"+
+			"http://api.anidb.net:9001/httpapi"+
 				"?request=anime"+
 				"&client="+
 				url.QueryEscape(key)+

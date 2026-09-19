@@ -66,10 +66,13 @@ export namespace main {
 	    font: string;
 	    customFont: string;
 	    soundEffects: boolean;
+	    updateNotifications: boolean;
 	    tmdb: string;
 	    tvdb: string;
 	    omdb: string;
+	    mal: string;
 	    anidb: string;
+	    anidbUsername: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -82,10 +85,13 @@ export namespace main {
 	        this.font = source["font"];
 	        this.customFont = source["customFont"];
 	        this.soundEffects = source["soundEffects"];
+	        this.updateNotifications = source["updateNotifications"];
 	        this.tmdb = source["tmdb"];
 	        this.tvdb = source["tvdb"];
 	        this.omdb = source["omdb"];
+	        this.mal = source["mal"];
 	        this.anidb = source["anidb"];
+	        this.anidbUsername = source["anidbUsername"];
 	    }
 	}
 	export class SourceStatus {
@@ -94,6 +100,8 @@ export namespace main {
 	    status: string;
 	    message: string;
 	    latencyMs: number;
+	    udpStatus?: string;
+	    udpMessage?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SourceStatus(source);
@@ -106,6 +114,8 @@ export namespace main {
 	        this.status = source["status"];
 	        this.message = source["message"];
 	        this.latencyMs = source["latencyMs"];
+	        this.udpStatus = source["udpStatus"];
+	        this.udpMessage = source["udpMessage"];
 	    }
 	}
 	export class ValidationResult {
@@ -186,6 +196,8 @@ export namespace metadata {
 	export class SeasonDetail {
 	    season: number;
 	    name?: string;
+	    title?: string;
+	    mediaType?: string;
 	    episodes: number;
 	    year?: string;
 	    premiered?: string;
@@ -201,12 +213,41 @@ export namespace metadata {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.season = source["season"];
 	        this.name = source["name"];
+	        this.title = source["title"];
+	        this.mediaType = source["mediaType"];
 	        this.episodes = source["episodes"];
 	        this.year = source["year"];
 	        this.premiered = source["premiered"];
 	        this.ended = source["ended"];
 	        this.poster = source["poster"];
 	        this.summary = source["summary"];
+	    }
+	}
+
+}
+
+export namespace update {
+	
+	export class Result {
+	    currentVersion: string;
+	    latestVersion: string;
+	    updateAvailable: boolean;
+	    releaseUrl: string;
+	    releaseNotes: string;
+	    publishedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currentVersion = source["currentVersion"];
+	        this.latestVersion = source["latestVersion"];
+	        this.updateAvailable = source["updateAvailable"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.releaseNotes = source["releaseNotes"];
+	        this.publishedAt = source["publishedAt"];
 	    }
 	}
 

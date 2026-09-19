@@ -25,6 +25,8 @@ export type SourceStatusItem = {
     | "not-checked";
   message: string;
   latencyMs: number;
+  udpStatus?: SourceStatusItem["status"];
+  udpMessage?: string;
   logo?: string;
   skipDuringCheck?: boolean;
 };
@@ -64,6 +66,20 @@ function statusLabel(status: SourceStatusItem["status"]) {
   }
 }
 
+function effectiveStatus(source: SourceStatusItem): SourceStatusItem["status"] {
+  const message = source.message.trim().toLowerCase();
+  const genuineFailure =
+    message.startsWith("connection failed") ||
+    message.startsWith("request failed") ||
+    message.startsWith("validation failed") ||
+    message.includes("timed out") ||
+    message.includes("network error") ||
+    message.includes("http error");
+
+  if (genuineFailure) return "error";
+  return source.status;
+}
+
 function statusColor(status: SourceStatusItem["status"]) {
   switch (status) {
     case "online":
@@ -86,7 +102,7 @@ function statusColor(status: SourceStatusItem["status"]) {
 function messageColor(source: SourceStatusItem, checking: boolean) {
   if (checking) return source.skipDuringCheck ? WARNING : MUTED;
 
-  switch (source.status) {
+  switch (effectiveStatus(source)) {
     case "offline":
     case "error":
       return ERROR;
@@ -102,7 +118,7 @@ function messageColor(source: SourceStatusItem, checking: boolean) {
 function detailColor(source: SourceStatusItem, checking: boolean) {
   if (checking && !source.skipDuringCheck) return MUTED;
 
-  switch (source.status) {
+  switch (effectiveStatus(source)) {
     case "offline":
     case "error":
       return ERROR;
@@ -217,6 +233,7 @@ export function SourceStatusTab({
       <div className="grid w-full min-w-0 grid-cols-2 gap-[10px] pb-0 max-[720px]:grid-cols-1">
         {sources.map((source) => {
           const activelyChecking = checking && !source.skipDuringCheck;
+          const displayedStatus = effectiveStatus(source);
           const message = checking
             ? source.skipDuringCheck
               ? "Skipped, provider key is not configured"
@@ -243,17 +260,17 @@ export function SourceStatusTab({
 
                 <span
                   className={`grid h-6 w-6 min-w-6 flex-[0_0_24px] place-items-center transition-[color,opacity] duration-150 [&_svg]:h-5! [&_svg]:w-5! [&_svg]:stroke-[2]! ${
-                    activelyChecking ? MUTED : statusColor(source.status)
+                    activelyChecking ? MUTED : statusColor(displayedStatus)
                   }`}
                   title={
-                    activelyChecking ? "Checking" : statusLabel(source.status)
+                    activelyChecking ? "Checking" : statusLabel(displayedStatus)
                   }
                   aria-label={
-                    activelyChecking ? "Checking" : statusLabel(source.status)
+                    activelyChecking ? "Checking" : statusLabel(displayedStatus)
                   }
                 >
                   {activelyChecking ? null : (
-                    <StatusIndicator status={source.status} />
+                    <StatusIndicator status={displayedStatus} />
                   )}
                 </span>
               </div>
@@ -285,6 +302,16 @@ export function SourceStatusTab({
                   </small>
                 )}
               </div>
+              {source.name === "AniDB" && source.udpStatus && (
+                <div className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] items-center gap-2 border-t border-[var(--border)] pt-[10px]">
+                  <span className={`grid h-4 w-4 place-items-center [&_svg]:h-[14px]! [&_svg]:w-[14px]! ${statusColor(source.udpStatus)}`}>
+                    <StatusIndicator status={source.udpStatus} />
+                  </span>
+                  <span className="min-w-0 text-[10.5px] leading-[15px] text-[var(--muted)]" title={source.udpMessage}>
+                    UDP episode titles: {source.udpMessage || statusLabel(source.udpStatus)}
+                  </span>
+                </div>
+              )}
             </article>
           );
         })}

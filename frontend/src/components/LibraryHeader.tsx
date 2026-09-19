@@ -1,10 +1,13 @@
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, LoaderCircle, RefreshCw } from "lucide-react";
 
 type LibraryHeaderProps = {
   hasRows: boolean;
   ready: number;
   clearDisabled: boolean;
+  refreshDisabled: boolean;
+  refreshing: boolean;
   onClear: () => void;
+  onRefresh: () => void | Promise<void>;
   onAddFolder: () => void | Promise<void>;
 };
 
@@ -12,7 +15,10 @@ export function LibraryHeader({
   hasRows,
   ready,
   clearDisabled,
+  refreshDisabled,
+  refreshing,
   onClear,
+  onRefresh,
   onAddFolder,
 }: LibraryHeaderProps) {
   return (
@@ -32,6 +38,21 @@ export function LibraryHeader({
       </div>
       <div className="flex min-w-0 shrink-0 items-center gap-[9px]">
         <button
+          type="button"
+          className="inline-flex! h-[31px]! min-h-[31px]! items-center! justify-center! gap-[6px]! border-[var(--border)]! bg-[var(--surface)]! px-[10px]! text-[var(--text)]! disabled:cursor-not-allowed! disabled:border-[var(--disabled-border)]! disabled:bg-[var(--disabled-bg)]! disabled:text-[var(--disabled-text)]! disabled:opacity-100! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
+          disabled={refreshDisabled}
+          onClick={() => void onRefresh()}
+        >
+          {refreshing ? (
+            <LoaderCircle className="animate-spin! motion-reduce:animate-none!" />
+          ) : (
+            <RefreshCw />
+          )}
+          {refreshing ? "Refreshing..." : "Refresh folder"}
+        </button>
+
+        <button
+          type="button"
           className="h-[31px]! min-h-[31px]! border-[var(--border)]! bg-[var(--surface)]! px-[10px]! text-[var(--text)]! disabled:cursor-not-allowed! disabled:border-[var(--disabled-border)]! disabled:bg-[var(--disabled-bg)]! disabled:text-[var(--disabled-text)]! disabled:opacity-100!"
           disabled={clearDisabled}
           onClick={onClear}

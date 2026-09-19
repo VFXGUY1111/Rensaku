@@ -20,6 +20,7 @@ type FilenameTableProps = {
     column: FilenameColumn,
     event: ReactPointerEvent<HTMLElement>,
   ) => void;
+  onAddFolder: () => void;
 };
 
 const headingClass =
@@ -56,6 +57,7 @@ export function FilenameTable({
   onToggleRow,
   onEpisodeTitleChange,
   onColumnResize,
+  onAddFolder,
 }: FilenameTableProps) {
   const hasRows = rows.length > 0;
   const tableColumns = `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px minmax(${columnWidths.renamed}px, 1fr)`;
@@ -68,11 +70,12 @@ export function FilenameTable({
     "--table-columns": tableColumns,
     "--table-min-width": `${tableMinimumWidth}px`,
     "--table-select-width": `${columnWidths.select}px`,
+    "--wails-drop-target": "drop",
   } as CSSProperties;
 
   return (
     <div
-      className={`grid! min-h-0! min-w-0! grid-rows-[35px_minmax(0,1fr)]! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface)]! ${
+      className={`filename-drop-target grid! min-h-0! min-w-0! grid-rows-[35px_minmax(0,1fr)]! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface)]! ${
         hasRows
           ? "overflow-auto! [scrollbar-gutter:auto]!"
           : "overflow-hidden! [scrollbar-gutter:auto]!"
@@ -131,17 +134,34 @@ export function FilenameTable({
       </div>
 
       <div
-        className={`min-h-0! bg-[var(--surface)]! ${
+        className={`min-h-0! bg-[var(--panel)]! ${
           hasRows
             ? "w-full! min-w-[var(--table-min-width)]!"
             : "h-full! w-full! min-w-0!"
         }`}
       >
         {!hasRows ? (
-          <div className="grid! h-full! min-h-[220px]! place-content-center! justify-items-center! text-[var(--muted)]!">
-            <FolderOpen className="h-[52px]! w-[52px]! stroke-[1.15]!" />
-            <p>Add a folder to preview filenames</p>
-          </div>
+          <button
+            type="button"
+            className="drop-empty-state group grid! h-full! min-h-[220px]! w-full! place-content-center! justify-items-center! gap-2! border-0! bg-transparent! p-6! text-[var(--muted)]! focus-visible:outline-none! focus-visible:shadow-[inset_0_0_0_1px_var(--border-strong)]!"
+            onClick={onAddFolder}
+          >
+            <FolderOpen className="h-[52px]! w-[52px]! stroke-[1.15]! transition-colors! duration-150! group-hover:text-[var(--text)]!" />
+            <strong className="drop-idle text-[14px]! font-[550]! transition-colors! duration-150! group-hover:text-[var(--text)]!">
+              Add a folder to preview filenames
+            </strong>
+            <span className="drop-idle text-[12px]!">
+              Click to browse or drop a folder here
+            </span>
+            <span className="drop-active hidden text-center!">
+              <strong className="block! text-[15px]! font-[600]! text-[var(--text)]!">
+                Drop folder to scan files
+              </strong>
+              <span className="mt-[4px]! block! text-[12px]! font-[450]! text-[var(--muted)]!">
+                Files will not be copied or moved
+              </span>
+            </span>
+          </button>
         ) : (
           rows.map((row, index) => (
             <FilenameTableRow

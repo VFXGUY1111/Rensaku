@@ -3,7 +3,6 @@ package metadata
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -14,22 +13,41 @@ import (
 const tvmazeBaseURL = "https://api.tvmaze.com"
 
 type TVmaze struct {
-	client *http.Client
+	client  *Client
+	baseURL string
 }
 
-func NewTVmaze(client *http.Client) *TVmaze {
+func NewTVmaze(client *Client) *TVmaze {
 	if client == nil {
-		client = http.DefaultClient
+		client = NewClient(nil)
 	}
-	return &TVmaze{client: client}
+	return &TVmaze{client: client, baseURL: tvmazeBaseURL}
+}
+
+func newTVmazeWithBaseURL(client *Client, baseURL string) *TVmaze {
+	provider := NewTVmaze(client)
+	provider.baseURL = strings.TrimRight(baseURL, "/")
+	return provider
 }
 
 func (p *TVmaze) Name() string { return "TVmaze" }
 
-func (p *TVmaze) Search(ctx context.Context, query, _ string) ([]SearchHit, error) {
+func (p *TVmaze) Capabilities() Capabilities {
+	return Capabilities{
+		Search:        true,
+		Seasons:       true,
+		SeasonDetails: true,
+		EpisodeList:   true,
+		EpisodeTitles: true,
+	}
+}
+
+func (p *TVmaze) Validate(context.Context, Credentials) error { return nil }
+
+func (p *TVmaze) Search(ctx context.Context, query string, _ Credentials) ([]SearchHit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return nil, fmt.Errorf("enter a title")
+		return nil, errEnterTitle
 	}
 
 	var raw []struct {
@@ -113,7 +131,7 @@ func (p *TVmaze) Search(ctx context.Context, query, _ string) ([]SearchHit, erro
 	return hits, nil
 }
 
-func (p *TVmaze) LoadEpisodes(ctx context.Context, id string, season int, _ string) ([]EpisodeInfo, error) {
+func (p *TVmaze) LoadEpisodes(ctx context.Context, id string, season int, _ Credentials) ([]EpisodeInfo, error) {
 	var episodes []struct {
 		Number int    `json:"number"`
 		Season int    `json:"season"`
@@ -131,7 +149,7 @@ func (p *TVmaze) LoadEpisodes(ctx context.Context, id string, season int, _ stri
 	return result, nil
 }
 
-func (p *TVmaze) LoadSeasons(ctx context.Context, id, _ string) ([]int, error) {
+func (p *TVmaze) LoadSeasons(ctx context.Context, id string, _ Credentials) ([]int, error) {
 	var episodes []struct {
 		Season int `json:"season"`
 	}
@@ -152,7 +170,7 @@ func (p *TVmaze) LoadSeasons(ctx context.Context, id, _ string) ([]int, error) {
 	return seasons, nil
 }
 
-func (p *TVmaze) LoadSeasonDetails(ctx context.Context, id, _ string) ([]SeasonDetail, error) {
+func (p *TVmaze) LoadSeasonDetails(ctx context.Context, id string, _ Credentials) ([]SeasonDetail, error) {
 	showPath := "/shows/" + url.PathEscape(id)
 	var episodes []struct {
 		Season  int    `json:"season"`
@@ -256,15 +274,9 @@ func (p *TVmaze) showCounts(ctx context.Context, showID int) (int, int) {
 }
 
 func (p *TVmaze) getJSON(ctx context.Context, path, operation string, target any) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, tvmazeBaseURL+path, nil)
-	if err != nil {
-		return err
+	err := p.client.DoJSON(ctx, "GET", p.baseURL+path, operation, nil, target)
+	if providerError, ok := err.(*ProviderError); ok && providerError.Provider == "" {
+		providerError.Provider = p.Name()
 	}
-	request.Header.Set("User-Agent", "AniLoom-Wails/1.0")
-	response, err := p.client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	return decodeJSONResponse(response, operation, target)
+	return err
 }

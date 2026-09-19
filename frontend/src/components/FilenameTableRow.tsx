@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { AppCheckbox } from "./AppCheckbox";
 import type { FilenameRow } from "../types/filename";
 
@@ -26,6 +27,13 @@ export function FilenameTableRow({
   onIncludedChange,
   onEpisodeTitleChange,
 }: FilenameTableRowProps) {
+  const resolvedEpisodeTitle = row.episodeTitle || `Episode ${row.episode}`;
+  const [episodeTitle, setEpisodeTitle] = useState(resolvedEpisodeTitle);
+
+  useEffect(() => {
+    setEpisodeTitle(resolvedEpisodeTitle);
+  }, [resolvedEpisodeTitle, row.fullPath]);
+
   return (
     <div className={rowClass}>
       <span className={`${stickyCellClass} left-0! grid! place-items-center!`}>
@@ -50,8 +58,8 @@ export function FilenameTableRow({
         <input
           className={episodeInputClass}
           aria-label={`Episode title ${index + 1}`}
-          defaultValue={row.episodeTitle || `Episode ${row.episode}`}
-          key={`${row.fullPath}-${row.episodeTitle}`}
+          value={episodeTitle}
+          onChange={(event) => setEpisodeTitle(event.currentTarget.value)}
           onBlur={(event) =>
             onEpisodeTitleChange(index, event.currentTarget.value)
           }

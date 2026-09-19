@@ -62,7 +62,7 @@ export function AppFooter({ status }: AppFooterProps) {
         <span className="overflow-hidden text-ellipsis">{status}</span>
       </span>
 
-      <span className="ml-4 flex-none">Filenames only · Session undo</span>
+      <span className="ml-4 flex-none">Filenames only | Session undo</span>
     </div>
   );
 }

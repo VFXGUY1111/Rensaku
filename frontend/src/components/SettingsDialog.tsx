@@ -30,6 +30,9 @@ type Props = {
   customNaming: string;
   format: string;
   templatePreview: string;
+  customTemplateValid: boolean;
+  quotes: boolean;
+  useFullMetadataTitle: boolean;
   valid: Record<string, string>;
   credentialItems: CredentialItem[];
   accentChoices: AccentChoice[];
@@ -43,9 +46,15 @@ type Props = {
   onTabChange: (tab: SettingsTab) => void;
   onDraftChange: (draft: AppConfig) => void;
   onOpenAddFont: () => void;
-  onTestSound: () => void;
+  version: string;
+  updateState: import("../types/updates").UpdateCheckState;
+  updateMessage: string;
+  onCheckUpdates: () => void;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (value: string) => void;
+  onResetCustomNaming: () => void;
+  onQuotesChange: (checked: boolean) => void;
+  onUseFullMetadataTitleChange: (checked: boolean) => void;
   onValidate: (key: CredentialKey) => void;
   onCheckAllSources: () => void;
   onCancel: () => void;
@@ -71,10 +80,10 @@ export function SettingsDialog(p: Props) {
   return (
     <Dialog.Root open={p.open} onOpenChange={p.onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[10000] bg-[rgb(0_0_0/35%)] backdrop-blur-[.5px]" />
+        <Dialog.Overlay className="aniloom-dialog-overlay fixed inset-0 z-[10000] bg-black/50" />
         <Dialog.Content
           ref={dialogBoundaryRef}
-          className="fixed top-1/2 left-1/2 z-[10002] grid h-[min(620px,calc(100vh-36px))] w-[min(760px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none max-[720px]:h-[calc(100vh-20px)] max-[720px]:w-[calc(100vw-20px)]"
+          className="aniloom-dialog-content fixed top-1/2 left-1/2 z-[10002] grid h-[min(620px,calc(100vh-36px))] w-[min(760px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none max-[720px]:h-[calc(100vh-20px)] max-[720px]:w-[calc(100vw-20px)]"
         >
           <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 px-5 pt-4 pb-4">
             <div>
@@ -122,7 +131,10 @@ export function SettingsDialog(p: Props) {
                   accents={p.accentChoices}
                   onChange={p.onDraftChange}
                   onAddFont={p.onOpenAddFont}
-                  onTestSound={p.onTestSound}
+                  version={p.version}
+                  updateState={p.updateState}
+                  updateMessage={p.updateMessage}
+                  onCheckUpdates={p.onCheckUpdates}
                   selectCollisionBoundary={dialogBoundaryRef.current}
                 />
               )}
@@ -132,8 +144,14 @@ export function SettingsDialog(p: Props) {
                   formats={p.formats}
                   customNaming={p.customNaming}
                   preview={p.templatePreview}
+                  customTemplateValid={p.customTemplateValid}
+                  quotes={p.quotes}
+                  useFullMetadataTitle={p.useFullMetadataTitle}
                   onFormatChange={p.onFormatChange}
                   onCustomNamingChange={p.onCustomNamingChange}
+                  onResetCustomNaming={p.onResetCustomNaming}
+                  onQuotesChange={p.onQuotesChange}
+                  onUseFullMetadataTitleChange={p.onUseFullMetadataTitleChange}
                 />
               )}
               {p.tab === "providers" && (
