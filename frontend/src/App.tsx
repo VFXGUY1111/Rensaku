@@ -50,6 +50,7 @@ import {
   findKitsuReleaseForSeason,
 } from "./utils/kitsuReleaseVerification.js";
 import { mergeFolderRows } from "./utils/folderRefresh.js";
+import { formatElapsedDuration } from "./utils/duration";
 import type {
   FilenameColumn,
   FilenameColumnWidths,
@@ -611,6 +612,8 @@ export default function App() {
   const [sidebarMetadataApplying, setSidebarMetadataApplying] =
     useState<Hit | null>(null);
   const [episodeTitlesLoading, setEpisodeTitlesLoading] = useState(false);
+  const [episodeLoadElapsedSeconds, setEpisodeLoadElapsedSeconds] = useState(0);
+  const episodeLoadStartedAtRef = useRef<number | null>(null);
   const [hits, setHits] = useState<Hit[]>([]);
   const [selectedHit, setSelectedHit] = useState<Hit | null>(null);
   const [detectedSeasons, setDetectedSeasons] = useState<number[]>([1]);
@@ -683,6 +686,19 @@ export default function App() {
       }
     };
   }, []);
+  useEffect(() => {
+    if (!episodeTitlesLoading || episodeLoadStartedAtRef.current === null) return;
+    const updateElapsedTime = () => {
+      const startedAt = episodeLoadStartedAtRef.current;
+      if (startedAt === null) return;
+      setEpisodeLoadElapsedSeconds(
+        Math.max(0, Math.floor((performance.now() - startedAt) / 1000)),
+      );
+    };
+    updateElapsedTime();
+    const timer = window.setInterval(updateElapsedTime, 250);
+    return () => window.clearInterval(timer);
+  }, [episodeTitlesLoading]);
 
   const folderRefreshBlocked =
     busy ||
@@ -1856,12 +1872,15 @@ export default function App() {
 
     const episodeLoadRequest = ++episodeLoadRequestRef.current;
     const rowsBeforeEpisodeLoad = rows.map((row) => ({ ...row }));
+    episodeLoadStartedAtRef.current = performance.now();
+    setEpisodeLoadElapsedSeconds(0);
     setEpisodeTitlesLoading(true);
     setStatus(
       selectedHit.provider === "MyAnimeList"
         ? "Finding a verified TVmaze match and loading episode titles..."
         : `Loading episode titles from ${selectedHit.provider}...`,
     );
+    let completionStatus: string | null = null;
     try {
       const episodeProvider = selectedHit.provider;
       const episodeShowId = selectedHit.id;
@@ -1929,9 +1948,15 @@ export default function App() {
       ).length;
       const episodeTitleSource =
         episodeProvider === "MyAnimeList" ? "TVmaze fallback" : episodeProvider;
-      setStatus(
-        `Loaded ${episodes.length} episode titles from ${episodeTitleSource}; matched ${matchedCount} selected file${matchedCount === 1 ? "" : "s"}.`,
+      const elapsedSeconds = Math.max(
+        0,
+        Math.round(
+          (performance.now() -
+            (episodeLoadStartedAtRef.current ?? performance.now())) /
+            1000,
+        ),
       );
+      completionStatus = `Loaded ${episodes.length} episode titles from ${episodeTitleSource} in ${formatElapsedDuration(elapsedSeconds)}; matched ${matchedCount} selected file${matchedCount === 1 ? "" : "s"}.`;
       playSuccessSound();
     } catch (error) {
       if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
@@ -1942,12 +1967,33 @@ export default function App() {
         "Load episode titles",
         error,
       );
-      setStatus(`Episode loading failed: ${failure.message}`);
+      const elapsedSeconds = Math.max(
+        0,
+        Math.round(
+          (performance.now() -
+            (episodeLoadStartedAtRef.current ?? performance.now())) /
+            1000,
+        ),
+      );
+      completionStatus = `Episode loading failed after ${formatElapsedDuration(elapsedSeconds)}: ${failure.message}`;
       setProviderFailure(failure);
       playErrorSound();
     } finally {
       if (episodeLoadRequest === episodeLoadRequestRef.current) {
-        setEpisodeTitlesLoading(false);
+        const startedAt = episodeLoadStartedAtRef.current ?? performance.now();
+        const minimumLoadingTimeMs = 600;
+        const remainingLoadingTime = Math.max(
+          0,
+          minimumLoadingTimeMs - (performance.now() - startedAt),
+        );
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, remainingLoadingTime);
+        });
+        if (episodeLoadRequest === episodeLoadRequestRef.current) {
+          setEpisodeTitlesLoading(false);
+          episodeLoadStartedAtRef.current = null;
+          if (completionStatus) setStatus(completionStatus);
+        }
       }
     }
   }
@@ -2544,6 +2590,7 @@ export default function App() {
                 selectedHit={selectedHit}
                 applyingHit={sidebarMetadataApplying}
                 loadingTitles={episodeTitlesLoading}
+                loadingElapsedSeconds={episodeLoadElapsedSeconds}
                 hasRows={rows.length > 0}
                 onTitleChange={setTitle}
                 onTitleBlur={() => void rebuild()}

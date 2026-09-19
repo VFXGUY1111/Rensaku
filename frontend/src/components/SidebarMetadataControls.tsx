@@ -7,6 +7,7 @@ import {
   type ProviderSelectOption,
 } from "../types/providers";
 import type { Hit } from "../types/metadata";
+import { formatElapsedDuration } from "../utils/duration";
 
 type ProviderOption = SelectOption & ProviderSelectOption;
 
@@ -19,6 +20,7 @@ type SidebarMetadataControlsProps = {
   selectedHit: Hit | null;
   applyingHit: Hit | null;
   loadingTitles: boolean;
+  loadingElapsedSeconds: number;
   hasRows: boolean;
   onTitleChange: (title: string) => void;
   onTitleBlur: () => void;
@@ -46,6 +48,7 @@ export function SidebarMetadataControls({
   selectedHit,
   applyingHit,
   loadingTitles,
+  loadingElapsedSeconds,
   hasRows,
   onTitleChange,
   onTitleBlur,
@@ -136,7 +139,7 @@ export function SidebarMetadataControls({
           {loadingTitles ? (
             <>
               <LoaderCircle className="animate-spin" />
-              Loading titles...
+              {`Loading... ${formatElapsedDuration(loadingElapsedSeconds)}`}
             </>
           ) : (
             "Load episode titles"

@@ -204,7 +204,7 @@ func TestAniDBUDPAuthUsesRegisteredClientAndProtectsPassword(t *testing.T) {
 		Password:  "secret&password",
 	}
 	command := buildAniDBUDPAuthCommand(credentials)
-	want := "AUTH user=user+name&pass=secret%26password&protover=3&client=aniloomudp&clientver=1&enc=UTF-8"
+	want := "AUTH user=user+name&pass=secret%26password&protover=3&client=aniloomudp&clientver=1&enc=UTF-8&nat=1"
 	if command != want {
 		t.Fatalf("AUTH command = %q, want %q", command, want)
 	}
@@ -214,5 +214,51 @@ func TestAniDBUDPAuthUsesRegisteredClientAndProtectsPassword(t *testing.T) {
 	}
 	if !strings.Contains(redacted, "pass=[REDACTED]") {
 		t.Fatalf("redacted AUTH command = %q", redacted)
+	}
+}
+
+type udpTimeoutError struct{}
+
+func (udpTimeoutError) Error() string   { return "i/o timeout" }
+func (udpTimeoutError) Timeout() bool   { return true }
+func (udpTimeoutError) Temporary() bool { return true }
+
+type udpTimeoutConn struct{ udpScriptConn }
+
+func (c *udpTimeoutConn) Read([]byte) (int, error) { return 0, udpTimeoutError{} }
+
+func TestAniDBUDPDialerUsesStableLocalPort(t *testing.T) {
+	d := newAniDBUDPDialer()
+	a, ok := d.LocalAddr.(*net.UDPAddr)
+	if !ok || a.Port != aniDBUDPLocalPort || a.Port <= 1024 {
+		t.Fatalf("LocalAddr = %#v", d.LocalAddr)
+	}
+}
+func TestAniDBUDPAuthAcceptsNATExtendedResponses(t *testing.T) {
+	for _, response := range []string{"200 S200 LOGIN ACCEPTED 203.0.113.10:19000\n", "201 S201 LOGIN ACCEPTED - NEW VERSION AVAILABLE 203.0.113.10:19000\n"} {
+		c := &udpScriptConn{responses: []string{response}}
+		x := newAniDBUDPClient()
+		x.conn = c
+		x.delay = 0
+		if err := x.authenticate(context.Background(), Credentials{Username: "u", Password: "p"}); err != nil || x.session == "" {
+			t.Fatalf("session=%q err=%v", x.session, err)
+		}
+	}
+}
+func TestAniDBUDPTimeoutIsClearAndDoesNotBlock(t *testing.T) {
+	aniDBUDPBlockState.Lock()
+	aniDBUDPBlockState.blocked = false
+	aniDBUDPBlockState.Unlock()
+	t.Cleanup(func() { aniDBUDPBlockState.Lock(); aniDBUDPBlockState.blocked = false; aniDBUDPBlockState.Unlock() })
+	c := &udpTimeoutConn{}
+	x := newAniDBUDPClient()
+	x.dial = func(context.Context, string) (net.Conn, error) { return c, nil }
+	x.delay = 0
+	_, err := x.loadEpisodes(context.Background(), 99, 1, Credentials{Username: "u", Password: "p"}, t.TempDir())
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "did not reply before the udp timeout") || !strings.Contains(strings.ToLower(err.Error()), "firewall") {
+		t.Fatalf("timeout error=%v", err)
+	}
+	if aniDBUDPRequestsBlocked() {
+		t.Fatal("timeout must not set blocked state")
 	}
 }

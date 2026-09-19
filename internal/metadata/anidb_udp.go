@@ -21,6 +21,7 @@ const (
 	aniDBUDPAddress       = "api.anidb.net:9000"
 	aniDBUDPClientID      = "aniloomudp"
 	aniDBUDPClientVersion = 1
+	aniDBUDPLocalPort     = 19000
 	aniDBUDPDelay         = 4100 * time.Millisecond
 	aniDBUDPTimeout       = 12 * time.Second
 )
@@ -83,7 +84,7 @@ func newAniDBUDPClient() *aniDBUDPClient {
 	return &aniDBUDPClient{
 		address: aniDBUDPAddress,
 		dial: func(ctx context.Context, address string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "udp", address)
+			return newAniDBUDPDialer().DialContext(ctx, "udp", address)
 		},
 		delay:   aniDBUDPDelay,
 		timeout: aniDBUDPTimeout,
@@ -99,6 +100,14 @@ func newAniDBUDPClient() *aniDBUDPClient {
 			}
 		},
 	}
+}
+
+func newAniDBUDPDialer() *net.Dialer {
+	return &net.Dialer{LocalAddr: &net.UDPAddr{IP: net.IPv4zero, Port: aniDBUDPLocalPort}}
+}
+
+func aniDBUDPTimeoutError(operation string, err error) error {
+	return &ProviderError{Code: ErrorUnavailable, Provider: "AniDB", Operation: operation, Err: fmt.Errorf("AniDB did not reply before the UDP timeout; UDP traffic may be filtered by Windows Firewall, the router or NAT, the network, or AniDB may be temporarily unavailable or dropping requests: %w", err)}
 }
 
 func (c *aniDBUDPClient) close() {
@@ -224,7 +233,7 @@ func buildAniDBUDPAuthCommand(credentials Credentials) string {
 	return "AUTH user=" + url.QueryEscape(strings.TrimSpace(credentials.Username)) +
 		"&pass=" + url.QueryEscape(credentials.Password) +
 		"&protover=3&client=" + aniDBUDPClientID +
-		"&clientver=" + strconv.Itoa(aniDBUDPClientVersion) + "&enc=UTF-8"
+		"&clientver=" + strconv.Itoa(aniDBUDPClientVersion) + "&enc=UTF-8&nat=1"
 }
 
 func (c *aniDBUDPClient) authenticate(ctx context.Context, credentials Credentials) error {
@@ -281,6 +290,10 @@ func (c *aniDBUDPClient) command(ctx context.Context, command string) (string, e
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", ctx.Err()
+		}
+		var networkError net.Error
+		if errors.As(err, &networkError) && networkError.Timeout() {
+			return "", aniDBUDPTimeoutError("UDP response", err)
 		}
 		return "", &ProviderError{Code: ErrorUnavailable, Provider: "AniDB", Operation: "UDP response", Err: err}
 	}
