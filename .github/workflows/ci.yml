@@ -1,0 +1,185 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check Prettier formatting
+        run: npm run format:check
+
+      - name: Test season verification
+        run: npm run test:season-verification
+
+      - name: Test season metadata
+        run: npm run test:season-metadata
+
+      - name: Test filename templates
+        run: npm run test:filename-template
+
+      - name: Test Kitsu release verification
+        run: npm run test:kitsu-release-verification
+
+      - name: Test folder refresh
+        run: npm run test:folder-refresh
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
+
+      - name: Verify Wails package checksum
+        shell: python
+        run: |
+          import hashlib
+          from pathlib import Path
+
+          package_bytes = Path("package.json").read_bytes()
+          windows_bytes = package_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n").replace(b"\n", b"\r\n")
+          expected = Path("package.json.md5").read_text(encoding="utf-8").strip().lower()
+          actual = hashlib.md5(windows_bytes).hexdigest()
+          print(f"Expected Wails checksum: {expected}")
+          print(f"Computed Windows checksum: {actual}")
+          if actual != expected:
+              raise SystemExit("frontend/package.json.md5 does not match package.json")
+
+  go:
+    name: Go validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download Go modules
+        run: go mod download
+
+      - name: Run Go tests
+        run: go test ./... -count=1
+
+      - name: Run Go vet
+        run: go vet ./...
+
+  repository-safety:
+    name: Repository safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check committed diff whitespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            git diff --check "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
+          else
+            git diff-tree --check --no-commit-id --root -r "${{ github.sha }}"
+          fi
+
+      - name: Scan tracked text for encoding corruption
+        shell: python
+        run: |
+          import re
+          import subprocess
+          from pathlib import Path
+
+          text_extensions = {
+              ".c", ".cc", ".cpp", ".css", ".go", ".h", ".hpp", ".html",
+              ".ini", ".js", ".json", ".jsx", ".md", ".mjs", ".ps1", ".py",
+              ".scss", ".sh", ".sql", ".svg", ".toml", ".ts", ".tsx", ".txt",
+              ".xml", ".yaml", ".yml",
+          }
+          excluded_parts = {
+              ".git", "node_modules", "dist", "build", "coverage", ".cache",
+              ".vite", "vendor", "wailsjs",
+          }
+          patterns = [
+              ("mojibake-a-circumflex", re.compile("â")),
+              ("mojibake-a-tilde", re.compile("Ã")),
+              ("mojibake-gamma", re.compile("ΓÇ")),
+              ("replacement-character", re.compile("\ufffd")),
+              ("known-corrupt-separator", re.compile("ยท")),
+              (
+                  "escaped-unicode",
+                  re.compile(r"\\u(?:00[89A-Fa-f][0-9A-Fa-f]|0[1-9A-Fa-f][0-9A-Fa-f]{2}|[dD][89ABab][0-9A-Fa-f]{2})"),
+              ),
+          ]
+
+          findings = []
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+          for raw_path in tracked:
+              if not raw_path:
+                  continue
+              relative = Path(raw_path.decode())
+              if relative.suffix.lower() not in text_extensions:
+                  continue
+              if any(part in excluded_parts for part in relative.parts):
+                  continue
+              try:
+                  lines = relative.read_text(encoding="utf-8").splitlines()
+              except UnicodeDecodeError as error:
+                  findings.append(f"{relative}:0: invalid UTF-8: {error}")
+                  continue
+              for line_number, line in enumerate(lines, 1):
+                  for label, pattern in patterns:
+                      if pattern.search(line):
+                          findings.append(f"{relative}:{line_number}: [{label}] {line[:240]}")
+                          break
+
+          if findings:
+              print("\n".join(findings))
+              raise SystemExit("Suspicious encoding or mojibake found in tracked text")
+          print("No suspicious encoding or mojibake found in tracked text.")
+
+      - name: Confirm validation leaves the repository clean
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git status --short
+            exit 1
+          fi
