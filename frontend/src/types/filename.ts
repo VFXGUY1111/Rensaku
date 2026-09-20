@@ -9,10 +9,6 @@ export type FilenameRow = {
 };
 
 export type FilenameColumn =
-  | "select"
-  | "number"
-  | "original"
-  | "episode"
-  | "renamed";
+  "select" | "number" | "original" | "episode" | "renamed";
 
 export type FilenameColumnWidths = Record<FilenameColumn, number>;

@@ -20,7 +20,10 @@ import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
 import { ProviderErrorDialog } from "./components/ProviderErrorDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
 import type { UpdateCheckState, UpdateInfo } from "./types/updates";
-import { providerFailureFromError, type ProviderFailure } from "./types/providerErrors";
+import {
+  providerFailureFromError,
+  type ProviderFailure,
+} from "./types/providerErrors";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { AddFontDialog } from "./components/settings/AddFontDialog";
 import { FilenameTable } from "./components/FilenameTable";
@@ -530,10 +533,9 @@ export default function App() {
   const [addedFonts, setAddedFonts] = useState<string[]>([]);
   const [customNaming, setCustomNaming] = useState(DEFAULT_CUSTOM_TEMPLATE);
 
-  const [status, setStatusState] = useState(
-    "Ready. Add a folder to begin.",
-  );
-  const [providerFailure, setProviderFailure] = useState<ProviderFailure | null>(null);
+  const [status, setStatusState] = useState("Ready. Add a folder to begin.");
+  const [providerFailure, setProviderFailure] =
+    useState<ProviderFailure | null>(null);
   const [appVersion, setAppVersion] = useState("1.5.1");
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
@@ -629,8 +631,7 @@ export default function App() {
   const folderRefreshRunningRef = useRef(false);
   const windowBlurredRef = useRef(false);
   const [folderWatchActive, setFolderWatchActive] = useState(false);
-  const [manualFolderRefreshing, setManualFolderRefreshing] =
-    useState(false);
+  const [manualFolderRefreshing, setManualFolderRefreshing] = useState(false);
 
   const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(
     providers.map((item) => ({
@@ -687,7 +688,8 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    if (!episodeTitlesLoading || episodeLoadStartedAtRef.current === null) return;
+    if (!episodeTitlesLoading || episodeLoadStartedAtRef.current === null)
+      return;
     const updateElapsedTime = () => {
       const startedAt = episodeLoadStartedAtRef.current;
       if (startedAt === null) return;
@@ -709,16 +711,13 @@ export default function App() {
     renameConfirmOpen;
 
   useEffect(() => {
-    const cancelFolderListener = EventsOn(
-      "folder:changed",
-      () => {
-        folderRefreshPendingRef.current = true;
+    const cancelFolderListener = EventsOn("folder:changed", () => {
+      folderRefreshPendingRef.current = true;
 
-        if (!folderRefreshBlocked) {
-          void refreshWatchedFolder();
-        }
-      },
-    );
+      if (!folderRefreshBlocked) {
+        void refreshWatchedFolder();
+      }
+    });
 
     return () => cancelFolderListener();
   }, [
@@ -924,7 +923,6 @@ export default function App() {
       );
       if (importedRelease) return importedRelease;
     }
-
 
     return importedMetadataHit;
   }, [hits, importedMetadataHit, mismatchEvidence, mismatchHit, selectedHit]);
@@ -1156,8 +1154,7 @@ export default function App() {
     folderRefreshPendingRef.current = false;
     folderRefreshRunningRef.current = true;
 
-    const manualRefreshStartedAt =
-      reason === "manual" ? performance.now() : 0;
+    const manualRefreshStartedAt = reason === "manual" ? performance.now() : 0;
     let manualRefreshSuccessMessage: string | null = null;
 
     if (reason === "manual") {
@@ -1221,10 +1218,7 @@ export default function App() {
 
         if (Array.isArray(preview)) {
           const titlesByPath = new Map(
-            mergedRows.map((row) => [
-              row.fullPath,
-              row.episodeTitle,
-            ]),
+            mergedRows.map((row) => [row.fullPath, row.episodeTitle]),
           );
 
           finalRows = preview.map((row: FilenameRow) => ({
@@ -1250,10 +1244,9 @@ export default function App() {
       setCanUndo(false);
       setRowsBeforeRename(null);
       if (reason === "manual") {
-        manualRefreshSuccessMessage =
-          `Folder refreshed: ${finalRows.length} MKV file${
-            finalRows.length === 1 ? "" : "s"
-          }.`;
+        manualRefreshSuccessMessage = `Folder refreshed: ${finalRows.length} MKV file${
+          finalRows.length === 1 ? "" : "s"
+        }.`;
       } else if (reason === "focus") {
         if (folderContentsChanged) {
           setTemporaryStatus(
@@ -1309,10 +1302,7 @@ export default function App() {
         }
       }
 
-      if (
-        folderRefreshPendingRef.current &&
-        !folderRefreshBlocked
-      ) {
+      if (folderRefreshPendingRef.current && !folderRefreshBlocked) {
         window.setTimeout(() => {
           void refreshWatchedFolder();
         }, 0);
@@ -1420,7 +1410,9 @@ export default function App() {
       return;
     }
     if (provider.credential && !settings[provider.credential].trim()) {
-      setStatus(`Configure the ${provider.name} credential to search metadata.`);
+      setStatus(
+        `Configure the ${provider.name} credential to search metadata.`,
+      );
       openSettings("providers");
       playErrorSound();
       return;
@@ -1536,7 +1528,6 @@ export default function App() {
     return verifySeasonTitles(imported, seasonEpisodes);
   }
 
-
   async function previewMetadataHit(nextHit: Hit, resultHits = hits) {
     setPendingHit(nextHit);
     setMetadataSearchError("");
@@ -1565,7 +1556,10 @@ export default function App() {
 
     if (nextHit.provider !== "AniDB" || pendingAniDBHits.length === 0) return;
 
-    setMetadataPreviewProgress({ completed: 0, total: pendingAniDBHits.length });
+    setMetadataPreviewProgress({
+      completed: 0,
+      total: pendingAniDBHits.length,
+    });
 
     for (let index = 0; index < pendingAniDBHits.length; index += 1) {
       if (request !== metadataPreviewRequestRef.current) return;
@@ -1608,9 +1602,13 @@ export default function App() {
         );
       } catch (error) {
         if (request !== metadataPreviewRequestRef.current) return;
-        const message = String(error).replace(/^Error:\s*/i, "").trim();
+        const message = String(error)
+          .replace(/^Error:\s*/i, "")
+          .trim();
         const blocked =
-          message.toLowerCase().includes("temporarily blocked further requests") ||
+          message
+            .toLowerCase()
+            .includes("temporarily blocked further requests") ||
           message.toLowerCase().includes("banned");
         const failedSummary = blocked
           ? "AniDB temporarily blocked further requests. Cached metadata remains available. Try again later."
@@ -1702,14 +1700,14 @@ export default function App() {
       const detailSummary = preferredSeasonDetail?.summary?.trim() || "";
       const lightweightAniDBSummary =
         nextHit.provider === "AniDB" &&
-        nextHit.summary ===
-          "Select this result to load AniDB release details.";
+        nextHit.summary === "Select this result to load AniDB release details.";
       const resolvedHit: Hit = {
         ...nextHit,
         title: preferredSeasonDetail?.title || nextHit.title,
         mediaType: preferredSeasonDetail?.mediaType || nextHit.mediaType,
         poster: nextHit.poster || "",
-        summary: detailSummary || (lightweightAniDBSummary ? "" : nextHit.summary),
+        summary:
+          detailSummary || (lightweightAniDBSummary ? "" : nextHit.summary),
         year: preferredSeasonDetail?.year || nextHit.year,
         premiered: preferredSeasonDetail?.premiered || nextHit.premiered,
         ended: preferredSeasonDetail?.ended || nextHit.ended,
@@ -1869,7 +1867,6 @@ export default function App() {
       return;
     }
 
-
     const episodeLoadRequest = ++episodeLoadRequestRef.current;
     const rowsBeforeEpisodeLoad = rows.map((row) => ({ ...row }));
     episodeLoadStartedAtRef.current = performance.now();
@@ -1917,12 +1914,10 @@ export default function App() {
         ),
       );
 
-      const updated = rows.map(
-        (row): FilenameRow => ({
-          ...row,
-          episodeTitle: titleMap.get(row.episode) ?? `Episode ${row.episode}`,
-        }),
-      );
+      const updated = rows.map((row): FilenameRow => ({
+        ...row,
+        episodeTitle: titleMap.get(row.episode) ?? `Episode ${row.episode}`,
+      }));
 
       const preview = await api.preview(
         updated,
@@ -2092,20 +2087,33 @@ export default function App() {
 
   async function checkForUpdates(manual = false) {
     if (updateState === "checking") return;
-    setUpdateState("checking"); setUpdateMessage("Checking for updates...");
+    setUpdateState("checking");
+    setUpdateMessage("Checking for updates...");
     try {
       const result = (await api.checkForUpdates()) as UpdateInfo;
       setUpdateInfo(result);
       if (result?.updateAvailable) {
-        setUpdateState("available"); setUpdateMessage(`Version ${result.latestVersion} is available`); setUpdateDialogOpen(true);
+        setUpdateState("available");
+        setUpdateMessage(`Version ${result.latestVersion} is available`);
+        setUpdateDialogOpen(true);
       } else if (result?.latestVersion) {
-        setUpdateState("current"); setUpdateMessage(`AniLoom is up to date (v${result.currentVersion})`);
+        setUpdateState("current");
+        setUpdateMessage(`AniLoom is up to date (v${result.currentVersion})`);
       } else {
-        setUpdateState("unpublished"); setUpdateMessage("No published AniLoom release is available yet");
+        setUpdateState("unpublished");
+        setUpdateMessage("No published AniLoom release is available yet");
       }
     } catch (error) {
-      setUpdateState("error"); setUpdateMessage("Could not check for updates");
-      if (manual) setProviderFailure(providerFailureFromError("AniLoom Updates", "Check for updates", error));
+      setUpdateState("error");
+      setUpdateMessage("Could not check for updates");
+      if (manual)
+        setProviderFailure(
+          providerFailureFromError(
+            "AniLoom Updates",
+            "Check for updates",
+            error,
+          ),
+        );
     }
   }
 
@@ -2521,7 +2529,10 @@ export default function App() {
         <AppTitlebar
           version={appVersion}
           hasUpdate={Boolean(updateInfo?.updateAvailable)}
-          onVersionClick={() => { if (updateInfo?.updateAvailable) setUpdateDialogOpen(true); else api.openAniLoomReleases(); }}
+          onVersionClick={() => {
+            if (updateInfo?.updateAvailable) setUpdateDialogOpen(true);
+            else api.openAniLoomReleases();
+          }}
           onMinimize={api.minimize}
           onMaximize={api.maximize}
           onClose={() => {
@@ -2583,7 +2594,8 @@ export default function App() {
                   cachePolicy: item.cachePolicy,
                   brandColor: item.brandColor,
                   configured:
-                    !item.credential || Boolean(settings[item.credential].trim()),
+                    !item.credential ||
+                    Boolean(settings[item.credential].trim()),
                 }))}
                 hits={hits}
                 searchResult={searchResult}
@@ -2646,9 +2658,7 @@ export default function App() {
                 selectedShow={selectedHit}
                 firstEpisode={first}
                 maxFirstEpisode={maxFirstEpisode}
-                disabled={
-                  !rows.length || Boolean(sidebarMetadataApplying)
-                }
+                disabled={!rows.length || Boolean(sidebarMetadataApplying)}
                 onSeasonChange={(requestedSeason) => {
                   const nextSeason = Math.max(1, requestedSeason || 1);
                   const nextDetail = seasonDetails.find(
@@ -3060,7 +3070,11 @@ export default function App() {
           onConfirm={() => void rename()}
         />
 
-        <UpdateDialog open={updateDialogOpen} info={updateInfo} onOpenChange={setUpdateDialogOpen} />
+        <UpdateDialog
+          open={updateDialogOpen}
+          info={updateInfo}
+          onOpenChange={setUpdateDialogOpen}
+        />
 
         <SettingsDialog
           open={settingsOpen}

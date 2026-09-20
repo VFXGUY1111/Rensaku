@@ -19,7 +19,10 @@ const secretPatterns = [
 export function redactProviderError(value: unknown): string {
   let text = String(value ?? "Unknown provider error");
   for (const pattern of secretPatterns) {
-    text = text.replace(pattern, (_match, prefix: string) => `${prefix}=[REDACTED]`);
+    text = text.replace(
+      pattern,
+      (_match, prefix: string) => `${prefix}=[REDACTED]`,
+    );
   }
   return text.replace(/^Error:\s*/i, "").trim();
 }
@@ -106,7 +109,8 @@ export function providerFailureFromError(
       provider,
       operation,
       title: "AniDB account details are required",
-      message: "AniLoom needs the client identifier, AniDB username, and session password to load episode titles.",
+      message:
+        "AniLoom needs the client identifier, AniDB username, and session password to load episode titles.",
       actions: ["Open Settings, complete the AniDB fields, and save changes."],
       technicalMessage,
       retryAllowed: true,
@@ -118,8 +122,11 @@ export function providerFailureFromError(
     provider,
     operation,
     title: `${provider} could not complete the request`,
-    message: "The provider request failed. Review the technical details or try again later.",
-    actions: ["Check the provider settings and network connection before retrying."],
+    message:
+      "The provider request failed. Review the technical details or try again later.",
+    actions: [
+      "Check the provider settings and network connection before retrying.",
+    ],
     technicalMessage,
     retryAllowed: true,
     requestsStopped: false,

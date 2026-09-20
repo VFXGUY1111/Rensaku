@@ -88,11 +88,22 @@ export function MetadataSearchDialog({
       if (mediaFilter === "movie") return type === "movie";
       if (mediaFilter === "ova") return type === "ova";
       if (mediaFilter === "ona") return type === "ona" || type === "web";
-      if (mediaFilter === "special") return type === "tv special" || type === "special";
-      return !["tv series", "tv", "movie", "ova", "ona", "web", "tv special", "special"].includes(type);
+      if (mediaFilter === "special")
+        return type === "tv special" || type === "special";
+      return ![
+        "tv series",
+        "tv",
+        "movie",
+        "ova",
+        "ona",
+        "web",
+        "tv special",
+        "special",
+      ].includes(type);
     });
   }, [hits, mediaFilter]);
-  const selectedVisible = !pendingHit || filteredHits.some((hit) => hit.id === pendingHit.id);
+  const selectedVisible =
+    !pendingHit || filteredHits.some((hit) => hit.id === pendingHit.id);
 
   useEffect(() => {
     if (searching) setMediaFilter("all");
@@ -221,39 +232,43 @@ export function MetadataSearchDialog({
                   aria-label="Filter results by media type"
                   value={mediaFilter}
                   disabled={searching || applying}
-                  onChange={(event) => setMediaFilter(event.target.value as MediaFilter)}
+                  onChange={(event) =>
+                    setMediaFilter(event.target.value as MediaFilter)
+                  }
                 >
                   {mediaFilterOptions.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
                   ))}
                 </select>
                 <div
-                className="inline-flex! shrink-0! items-center! gap-1! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! p-[3px]!"
-                role="group"
-                aria-label="Search result layout"
-              >
-                <button
-                  type="button"
-                  className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${!gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
-                  aria-label="List view"
-                  title="List view"
-                  aria-pressed={!gridLayout}
-                  disabled={searching || applying}
-                  onClick={() => selectResultLayout("list")}
+                  className="inline-flex! shrink-0! items-center! gap-1! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! p-[3px]!"
+                  role="group"
+                  aria-label="Search result layout"
                 >
-                  <List />
-                </button>
-                <button
-                  type="button"
-                  className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
-                  aria-label="Two-column view"
-                  title="Two-column view"
-                  aria-pressed={gridLayout}
-                  disabled={searching || applying}
-                  onClick={() => selectResultLayout("grid")}
-                >
-                  <Grid2X2 />
-                </button>
+                  <button
+                    type="button"
+                    className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${!gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
+                    aria-label="List view"
+                    title="List view"
+                    aria-pressed={!gridLayout}
+                    disabled={searching || applying}
+                    onClick={() => selectResultLayout("list")}
+                  >
+                    <List />
+                  </button>
+                  <button
+                    type="button"
+                    className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
+                    aria-label="Two-column view"
+                    title="Two-column view"
+                    aria-pressed={gridLayout}
+                    disabled={searching || applying}
+                    onClick={() => selectResultLayout("grid")}
+                  >
+                    <Grid2X2 />
+                  </button>
                 </div>
               </div>
             </div>
@@ -269,46 +284,48 @@ export function MetadataSearchDialog({
                     className={`grid! w-full! min-w-0! gap-[10px]! ${gridLayout ? "grid-cols-2! max-[760px]:grid-cols-1!" : "grid-cols-1!"}`}
                     aria-hidden="true"
                   >
-                    {(gridLayout ? [0, 1, 2, 3, 4, 5] : [0, 1, 2]).map((item) => (
-                      <div
-                        key={item}
-                        className={`grid! w-full! min-w-0! items-start! overflow-hidden! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! p-[11px]! ${gridLayout ? "h-[176px]! grid-cols-[96px_minmax(0,1fr)_20px]! gap-[10px]! max-[760px]:grid-cols-[88px_minmax(0,1fr)_22px]!" : "h-[176px]! grid-cols-[96px_minmax(0,1fr)_24px]! gap-[14px]! max-[760px]:grid-cols-[88px_minmax(0,1fr)_22px]!"}`}
-                        style={
-                          {
-                            "--aniloom-skeleton-delay": `${item * 120}ms`,
-                          } as CSSProperties
-                        }
-                      >
-                        <span
-                          className={`aniloom-skeleton-shape block! rounded-[7px]! ${gridLayout ? "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!" : "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!"}`}
-                        />
-
-                        <span
-                          className={`flex! min-w-0! flex-col! items-start! gap-[7px]! overflow-hidden! py-px! ${gridLayout ? "h-[152px]! max-[760px]:h-[132px]!" : "h-[152px]! max-[760px]:h-[132px]!"}`}
+                    {(gridLayout ? [0, 1, 2, 3, 4, 5] : [0, 1, 2]).map(
+                      (item) => (
+                        <div
+                          key={item}
+                          className={`grid! w-full! min-w-0! items-start! overflow-hidden! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! p-[11px]! ${gridLayout ? "h-[176px]! grid-cols-[96px_minmax(0,1fr)_20px]! gap-[10px]! max-[760px]:grid-cols-[88px_minmax(0,1fr)_22px]!" : "h-[176px]! grid-cols-[96px_minmax(0,1fr)_24px]! gap-[14px]! max-[760px]:grid-cols-[88px_minmax(0,1fr)_22px]!"}`}
+                          style={
+                            {
+                              "--aniloom-skeleton-delay": `${item * 120}ms`,
+                            } as CSSProperties
+                          }
                         >
-                          <span className="aniloom-skeleton-shape h-[17px]! w-[38%]! min-w-[150px]! rounded-full!" />
+                          <span
+                            className={`aniloom-skeleton-shape block! rounded-[7px]! ${gridLayout ? "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!" : "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!"}`}
+                          />
 
-                          <span className="flex! min-h-[22px]! w-full! items-center! gap-[6px]!">
-                            <span className="aniloom-skeleton-shape h-[20px]! w-[58px]! rounded-full!" />
-                            <span className="aniloom-skeleton-shape h-[20px]! w-[42px]! rounded-full!" />
+                          <span
+                            className={`flex! min-w-0! flex-col! items-start! gap-[7px]! overflow-hidden! py-px! ${gridLayout ? "h-[152px]! max-[760px]:h-[132px]!" : "h-[152px]! max-[760px]:h-[132px]!"}`}
+                          >
+                            <span className="aniloom-skeleton-shape h-[17px]! w-[38%]! min-w-[150px]! rounded-full!" />
+
+                            <span className="flex! min-h-[22px]! w-full! items-center! gap-[6px]!">
+                              <span className="aniloom-skeleton-shape h-[20px]! w-[58px]! rounded-full!" />
+                              <span className="aniloom-skeleton-shape h-[20px]! w-[42px]! rounded-full!" />
+                            </span>
+
+                            <span className="flex! w-full! items-center! gap-[14px]!">
+                              <span className="aniloom-skeleton-shape h-[10px]! w-[150px]! rounded-full!" />
+                              <span className="aniloom-skeleton-shape h-[10px]! w-[120px]! rounded-full!" />
+                            </span>
+
+                            <span className="mt-[2px]! grid! w-full! gap-[7px]!">
+                              <span className="aniloom-skeleton-shape h-[10px]! w-[92%]! rounded-full!" />
+                              <span className="aniloom-skeleton-shape h-[10px]! w-[76%]! rounded-full!" />
+                            </span>
+
+                            <span className="aniloom-skeleton-shape mt-auto! h-[9px]! w-[92px]! rounded-full!" />
                           </span>
 
-                          <span className="flex! w-full! items-center! gap-[14px]!">
-                            <span className="aniloom-skeleton-shape h-[10px]! w-[150px]! rounded-full!" />
-                            <span className="aniloom-skeleton-shape h-[10px]! w-[120px]! rounded-full!" />
-                          </span>
-
-                          <span className="mt-[2px]! grid! w-full! gap-[7px]!">
-                            <span className="aniloom-skeleton-shape h-[10px]! w-[92%]! rounded-full!" />
-                            <span className="aniloom-skeleton-shape h-[10px]! w-[76%]! rounded-full!" />
-                          </span>
-
-                          <span className="aniloom-skeleton-shape mt-auto! h-[9px]! w-[92px]! rounded-full!" />
-                        </span>
-
-                        <span className="aniloom-skeleton-shape mt-[3px]! h-[18px]! w-[18px]! rounded-full!" />
-                      </div>
-                    ))}
+                          <span className="aniloom-skeleton-shape mt-[3px]! h-[18px]! w-[18px]! rounded-full!" />
+                        </div>
+                      ),
+                    )}
                   </div>
                 </div>
               ) : searchError ? (

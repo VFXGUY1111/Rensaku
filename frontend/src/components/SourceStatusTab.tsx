@@ -304,11 +304,17 @@ export function SourceStatusTab({
               </div>
               {source.name === "AniDB" && source.udpStatus && (
                 <div className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] items-center gap-2 border-t border-[var(--border)] pt-[10px]">
-                  <span className={`grid h-4 w-4 place-items-center [&_svg]:h-[14px]! [&_svg]:w-[14px]! ${statusColor(source.udpStatus)}`}>
+                  <span
+                    className={`grid h-4 w-4 place-items-center [&_svg]:h-[14px]! [&_svg]:w-[14px]! ${statusColor(source.udpStatus)}`}
+                  >
                     <StatusIndicator status={source.udpStatus} />
                   </span>
-                  <span className="min-w-0 text-[10.5px] leading-[15px] text-[var(--muted)]" title={source.udpMessage}>
-                    UDP episode titles: {source.udpMessage || statusLabel(source.udpStatus)}
+                  <span
+                    className="min-w-0 text-[10.5px] leading-[15px] text-[var(--muted)]"
+                    title={source.udpMessage}
+                  >
+                    UDP episode titles:{" "}
+                    {source.udpMessage || statusLabel(source.udpStatus)}
                   </span>
                 </div>
               )}

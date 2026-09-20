@@ -122,7 +122,8 @@ export function MetadataMismatchDialog({
                     {imported.fileCount === 1 ? "" : "s"}
                   </span>
                   <span className="mt-auto pt-1">
-                    Evidence: {verification
+                    Evidence:{" "}
+                    {verification
                       ? "episode-title verification"
                       : "filename season markers"}
                   </span>
@@ -219,9 +220,7 @@ export function MetadataMismatchDialog({
               type="button"
               className={`${button} gap-2! border-[var(--border-strong)]! bg-[var(--surface-hover)]! text-[var(--text)]!`}
               disabled={Boolean(applyingAction)}
-              onClick={() =>
-                void runAction("continue", onContinueAnyway)
-              }
+              onClick={() => void runAction("continue", onContinueAnyway)}
             >
               {applyingAction === "continue" ? (
                 <>
@@ -236,9 +235,7 @@ export function MetadataMismatchDialog({
               type="button"
               className={`${button} gap-2! border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}
               disabled={Boolean(applyingAction)}
-              onClick={() =>
-                void runAction("imported", onUseImportedSeason)
-              }
+              onClick={() => void runAction("imported", onUseImportedSeason)}
             >
               {applyingAction === "imported" ? (
                 <>

@@ -44,7 +44,9 @@ export function NamingSettingsTab({
       <label className="grid gap-1.5 text-[11.5px] font-[550] text-[var(--secondary)]">
         <span>Filename format</span>
         <PolishedSelect
-          value={formats.some((item) => item.value === format) ? format : "custom"}
+          value={
+            formats.some((item) => item.value === format) ? format : "custom"
+          }
           options={[...formats, { value: "custom", label: "Custom" }]}
           onChange={onFormatChange}
         />

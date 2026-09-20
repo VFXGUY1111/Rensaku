@@ -61,7 +61,7 @@ export function SidebarMetadataControls({
 }: SidebarMetadataControlsProps) {
   const episodeTitlesSupported = Boolean(
     selectedHit &&
-      supportsEpisodeTitles(provider.capabilities, selectedHit.mediaType),
+    supportsEpisodeTitles(provider.capabilities, selectedHit.mediaType),
   );
 
   return (
@@ -87,7 +87,9 @@ export function SidebarMetadataControls({
           triggerAccessory={
             <ProviderInfoPopover
               provider={provider}
-              onConfigure={provider.credential ? onOpenProviderSettings : undefined}
+              onConfigure={
+                provider.credential ? onOpenProviderSettings : undefined
+              }
             />
           }
         />

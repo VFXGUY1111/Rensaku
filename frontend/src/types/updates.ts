@@ -7,4 +7,5 @@ export type UpdateInfo = {
   publishedAt: string;
 };
 
-export type UpdateCheckState = "idle" | "checking" | "current" | "available" | "unpublished" | "error";
+export type UpdateCheckState =
+  "idle" | "checking" | "current" | "available" | "unpublished" | "error";

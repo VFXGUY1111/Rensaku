@@ -14,16 +14,13 @@ export function mergeFolderRows(currentRows, scannedRows) {
   );
 
   return (Array.isArray(scannedRows) ? scannedRows : []).map((scanned) => {
-    const existing = currentByPath.get(
-      normalizeFolderPath(scanned.fullPath),
-    );
+    const existing = currentByPath.get(normalizeFolderPath(scanned.fullPath));
 
     if (!existing) {
       return {
         ...scanned,
         included: scanned.included !== false,
-        episodeTitle:
-          scanned.episodeTitle || `Episode ${scanned.episode || 1}`,
+        episodeTitle: scanned.episodeTitle || `Episode ${scanned.episode || 1}`,
         newName: scanned.original,
       };
     }

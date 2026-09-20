@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import * as Select from "@radix-ui/react-select";
-import {
-  Check,
-  ChevronDown,
-  Info,
-  LoaderCircle,
-} from "lucide-react";
+import { Check, ChevronDown, Info, LoaderCircle } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
 
@@ -34,7 +29,9 @@ function metadataSubtitle(hit: Hit) {
   if (hit.mediaType) parts.push(hit.mediaType);
   if (hit.episodeCount) {
     if (hit.mediaType?.toLowerCase() === "music") {
-      parts.push(`${hit.episodeCount} video${hit.episodeCount === 1 ? "" : "s"}`);
+      parts.push(
+        `${hit.episodeCount} video${hit.episodeCount === 1 ? "" : "s"}`,
+      );
     } else {
       parts.push(`${hit.episodeCount} ep${hit.episodeCount === 1 ? "" : "s"}`);
     }
@@ -237,9 +234,7 @@ export function SelectedMetadataPreview({
                   <Select.ItemText>
                     <span className="polished-select-copy">
                       <strong>{metadataTitle(hit)}</strong>
-                      <small>
-                        {metadataSubtitle(hit)}
-                      </small>
+                      <small>{metadataSubtitle(hit)}</small>
                     </span>
                   </Select.ItemText>
                   <Select.ItemIndicator className="polished-select-indicator">

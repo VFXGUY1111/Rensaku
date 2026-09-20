@@ -226,7 +226,6 @@
   fill: var(--surface);
 }
 
-
 .provider-select-content {
   max-height: min(
     300px,
@@ -260,7 +259,8 @@
 }
 
 .polished-select-item-with-logo > [data-radix-collection-item],
-.polished-select-item-with-logo > span:not(.polished-select-logo-cell):not(.polished-select-indicator) {
+.polished-select-item-with-logo
+  > span:not(.polished-select-logo-cell):not(.polished-select-indicator) {
   min-width: 0 !important;
 }
 

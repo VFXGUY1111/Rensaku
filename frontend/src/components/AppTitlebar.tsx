@@ -29,9 +29,20 @@ export function AppTitlebar({
           alt="AniLoom"
         />
         <span className="font-semibold">AniLoom</span>
-        <button type="button" onClick={onVersionClick} className="relative! inline-flex! h-[20px]! min-h-[20px]! items-center! rounded-full! border! border-[color-mix(in_srgb,var(--accent)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]! px-2! text-[10px]! font-[650]! text-[var(--accent)]! hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]!" title={hasUpdate ? "A newer AniLoom release is available" : "Open AniLoom releases"}>
+        <button
+          type="button"
+          onClick={onVersionClick}
+          className="relative! inline-flex! h-[20px]! min-h-[20px]! items-center! rounded-full! border! border-[color-mix(in_srgb,var(--accent)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]! px-2! text-[10px]! font-[650]! text-[var(--accent)]! hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]!"
+          title={
+            hasUpdate
+              ? "A newer AniLoom release is available"
+              : "Open AniLoom releases"
+          }
+        >
           v{version}
-          {hasUpdate ? <span className="absolute! -top-1! -right-1! h-2! w-2! rounded-full! bg-emerald-500! ring-2! ring-[var(--panel)]!" /> : null}
+          {hasUpdate ? (
+            <span className="absolute! -top-1! -right-1! h-2! w-2! rounded-full! bg-emerald-500! ring-2! ring-[var(--panel)]!" />
+          ) : null}
         </button>
       </div>
 

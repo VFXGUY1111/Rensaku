@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, Info, Settings, X, XCircle } from "lucide-react";
 import { ProviderDetailsDialog } from "./ProviderDetailsDialog";

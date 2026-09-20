@@ -1,5 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Clipboard, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clipboard,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   providerFailureTechnicalText,
@@ -148,8 +155,12 @@ export function ProviderErrorDialog({
                     <strong>{failure.operation}</strong>
                     {failure.responseCode ? (
                       <>
-                        <span className="text-[var(--muted)]!">Response code</span>
-                        <strong className="text-red-400!">{failure.responseCode}</strong>
+                        <span className="text-[var(--muted)]!">
+                          Response code
+                        </span>
+                        <strong className="text-red-400!">
+                          {failure.responseCode}
+                        </strong>
                       </>
                     ) : null}
                     {failure.responseMeaning ? (
@@ -158,7 +169,9 @@ export function ProviderErrorDialog({
                         <strong>{failure.responseMeaning}</strong>
                       </>
                     ) : null}
-                    <span className="text-[var(--muted)]!">Requests stopped</span>
+                    <span className="text-[var(--muted)]!">
+                      Requests stopped
+                    </span>
                     <strong>{failure.requestsStopped ? "Yes" : "No"}</strong>
                   </div>
                   <pre className="mt-3! max-h-[130px]! overflow-auto! whitespace-pre-wrap! break-words! rounded-md! border! border-red-500/20! bg-black/20! p-2.5! text-[10.5px]! leading-[16px]! text-[var(--secondary)]!">
