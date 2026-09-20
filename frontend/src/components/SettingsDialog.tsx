@@ -4,12 +4,14 @@ import { useRef } from "react";
 import {
   Activity,
   Database,
+  Info,
   Save,
   SlidersHorizontal,
   Tags,
   X,
 } from "lucide-react";
 import { SourceStatusTab, type SourceStatusItem } from "./SourceStatusTab";
+import { AboutSettingsTab } from "./settings/AboutSettingsTab";
 import { GeneralSettingsTab } from "./settings/GeneralSettingsTab";
 import { NamingSettingsTab } from "./settings/NamingSettingsTab";
 import { ProviderSettingsTab } from "./settings/ProviderSettingsTab";
@@ -50,6 +52,7 @@ type Props = {
   updateState: import("../types/updates").UpdateCheckState;
   updateMessage: string;
   onCheckUpdates: () => void;
+  onVersionClick: () => void;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (value: string) => void;
   onResetCustomNaming: () => void;
@@ -65,12 +68,14 @@ const subtitles: Record<SettingsTab, string> = {
   naming: "Configure filename presets and custom templates.",
   providers: "Manage credentials for metadata providers.",
   status: "Check metadata services, credentials and response latency.",
+  about: "Application information, version and update status.",
 };
 const tabs: [SettingsTab, typeof SlidersHorizontal][] = [
   ["general", SlidersHorizontal],
   ["naming", Tags],
   ["providers", Database],
   ["status", Activity],
+  ["about", Info],
 ];
 const button =
   "inline-flex h-8 min-h-8 min-w-[90px] items-center justify-center gap-[7px] rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-[550] text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60";
@@ -131,10 +136,6 @@ export function SettingsDialog(p: Props) {
                   accents={p.accentChoices}
                   onChange={p.onDraftChange}
                   onAddFont={p.onOpenAddFont}
-                  version={p.version}
-                  updateState={p.updateState}
-                  updateMessage={p.updateMessage}
-                  onCheckUpdates={p.onCheckUpdates}
                   selectCollisionBoundary={dialogBoundaryRef.current}
                 />
               )}
@@ -170,6 +171,15 @@ export function SettingsDialog(p: Props) {
                   onCheckAll={p.onCheckAllSources}
                 />
               )}
+              {p.tab === "about" && (
+                <AboutSettingsTab
+                  version={p.version}
+                  updateState={p.updateState}
+                  updateMessage={p.updateMessage}
+                  onCheckUpdates={p.onCheckUpdates}
+                  onVersionClick={p.onVersionClick}
+                />
+              )}
             </div>
           </Tabs.Root>
           <div
@@ -177,7 +187,7 @@ export function SettingsDialog(p: Props) {
             aria-label="Settings actions"
             className="flex items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--panel)] px-5 py-2.5"
           >
-            {p.tab === "status" && !p.dirty ? (
+            {(p.tab === "status" || p.tab === "about") && !p.dirty ? (
               <button
                 type="button"
                 className={`${button} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}

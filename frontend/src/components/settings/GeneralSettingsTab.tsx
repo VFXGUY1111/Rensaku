@@ -1,6 +1,5 @@
 import * as Switch from "@radix-ui/react-switch";
-import { RefreshCw, Plus } from "lucide-react";
-import type { UpdateCheckState } from "../../types/updates";
+import { Plus } from "lucide-react";
 import { PolishedSelect } from "../PolishedSelect";
 import type { AccentChoice, AppConfig } from "../../types/settings";
 export function GeneralSettingsTab({
@@ -9,10 +8,6 @@ export function GeneralSettingsTab({
   accents,
   onChange,
   onAddFont,
-  version,
-  updateState,
-  updateMessage,
-  onCheckUpdates,
   selectCollisionBoundary,
 }: {
   draft: AppConfig;
@@ -20,10 +15,6 @@ export function GeneralSettingsTab({
   accents: AccentChoice[];
   onChange: (v: AppConfig) => void;
   onAddFont: () => void;
-  version: string;
-  updateState: UpdateCheckState;
-  updateMessage: string;
-  onCheckUpdates: () => void;
   selectCollisionBoundary?: HTMLElement | null;
 }) {
   const field =
@@ -84,54 +75,32 @@ export function GeneralSettingsTab({
               </button>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
-            <Switch.Root
-              className="relative! block! h-[22px]! min-h-[22px]! max-h-[22px]! w-[38px]! min-w-[38px]! max-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! shadow-none! [box-sizing:border-box]! hover:transform-none! active:transform-none! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
-              checked={draft.soundEffects}
-              onCheckedChange={(soundEffects) =>
-                onChange({ ...draft, soundEffects })
-              }
-            >
-              <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! min-h-[18px]! w-[18px]! min-w-[18px]! rounded-full! bg-[var(--muted)]! shadow-[0_1px_2px_rgb(0_0_0/45%)]! transition-transform! duration-150! data-[state=unchecked]:translate-x-0! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[color-mix(in_srgb,var(--on-accent)_72%,black)]!" />
-            </Switch.Root>
-            <span className="text-xs">Sound Effects</span>
+          <div className="mt-1 grid gap-3 border-t border-[var(--border)] pt-3">
+            <div className="flex items-center gap-2.5">
+              <Switch.Root
+                className="relative! block! h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
+                checked={draft.soundEffects}
+                onCheckedChange={(soundEffects) =>
+                  onChange({ ...draft, soundEffects })
+                }
+              >
+                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--on-accent)]!" />
+              </Switch.Root>
+              <span className="text-xs">Sound Effects</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Switch.Root
+                className="relative! block! h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
+                checked={draft.updateNotifications}
+                onCheckedChange={(updateNotifications) =>
+                  onChange({ ...draft, updateNotifications })
+                }
+              >
+                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--on-accent)]!" />
+              </Switch.Root>
+              <span className="text-xs">Update notifications</span>
+            </div>
           </div>
-          <div className="flex items-center gap-2.5">
-            <Switch.Root
-              className="relative! block! h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
-              checked={draft.updateNotifications}
-              onCheckedChange={(updateNotifications) =>
-                onChange({ ...draft, updateNotifications })
-              }
-            >
-              <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--on-accent)]!" />
-            </Switch.Root>
-            <span className="text-xs">Update notifications</span>
-          </div>
-        </div>
-        <div className="grid min-h-32 content-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div>
-            <strong className="text-sm">AniLoom updates</strong>
-            <p className="mt-1 mb-0 text-[11px] text-[var(--muted)]">
-              Current version: v{version}
-            </p>
-          </div>
-          <div
-            className={`text-[11px] ${updateState === "error" ? "text-[var(--danger)]" : updateState === "available" ? "text-[var(--success)]" : updateState === "checking" ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}
-          >
-            {updateMessage || "Not checked"}
-          </div>
-          <button
-            type="button"
-            className="inline-flex! h-8! w-fit! items-center! gap-2! rounded-md! border! border-[var(--border)]! bg-[var(--panel)]! px-3! text-xs!"
-            disabled={updateState === "checking"}
-            onClick={onCheckUpdates}
-          >
-            <RefreshCw
-              className={`h-3.5! w-3.5! ${updateState === "checking" ? "animate-spin" : ""}`}
-            />
-            {updateState === "checking" ? "Checking..." : "Check for updates"}
-          </button>
         </div>
         <div
           className="flex min-h-32 flex-col justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"

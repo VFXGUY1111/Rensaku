@@ -77,7 +77,7 @@ type Config = {
 };
 
 type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
-type SettingsTab = "general" | "naming" | "providers" | "status";
+type SettingsTab = "general" | "naming" | "providers" | "status" | "about";
 
 type SourceStatus = {
   name: string;
@@ -3106,6 +3106,10 @@ export default function App() {
           updateState={updateState}
           updateMessage={updateMessage}
           onCheckUpdates={() => void checkForUpdates(true)}
+          onVersionClick={() => {
+            if (updateInfo?.updateAvailable) setUpdateDialogOpen(true);
+            else api.openAniLoomReleases();
+          }}
           onFormatChange={(nextFormat) => {
             setFormat(nextFormat);
             if (nextFormat !== "custom") {

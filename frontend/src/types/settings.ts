@@ -1,5 +1,6 @@
 export type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
-export type SettingsTab = "general" | "naming" | "providers" | "status";
+export type SettingsTab =
+  "general" | "naming" | "providers" | "status" | "about";
 export type AppConfig = {
   theme: string;
   accent: string;
