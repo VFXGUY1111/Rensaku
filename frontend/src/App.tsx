@@ -62,6 +62,7 @@ import type {
 
 type Config = {
   theme: string;
+  baseColor: import("./utils/baseColors").BaseColorName;
   accent: string;
   font: string;
   customFont: string;
@@ -101,6 +102,7 @@ type SourceStatus = {
 
 const defaults: Config = {
   theme: "dark",
+  baseColor: "neutral",
   accent: "blue",
   font: "Google Sans",
   customFont: "",
@@ -852,6 +854,7 @@ export default function App() {
     const active = settingsOpen ? draft : settings;
 
     document.documentElement.dataset.theme = active.theme || "dark";
+    document.documentElement.dataset.baseColor = active.baseColor || "neutral";
     document.documentElement.dataset.accent = active.accent || "blue";
 
     const chosenFont =
@@ -2542,15 +2545,15 @@ export default function App() {
         />
 
         <main
-          className="grid! min-h-0 grid-cols-[var(--sidebar-width,408px)_5px_minmax(0,1fr)]! max-[980px]:grid-cols-[minmax(0,360px)_0_minmax(0,1fr)]!"
+          className="app-canvas-bg grid! min-h-0 grid-cols-[var(--sidebar-width,408px)_5px_minmax(0,1fr)]! max-[980px]:grid-cols-[minmax(0,360px)_0_minmax(0,1fr)]!"
           style={
             {
               "--sidebar-width": `${sidebarWidth}px`,
             } as CSSProperties
           }
         >
-          <aside className="sidebar grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-r border-[var(--border)] bg-[var(--panel)]">
-            <div className="flex min-h-0 min-w-0 flex-col gap-[12px] overflow-x-hidden overflow-y-auto bg-[var(--panel)] px-[18px] pt-[16px] pb-[20px] [scrollbar-gutter:auto] [&>*]:w-full [&>*]:min-w-0 [&>*]:max-w-full [&>*]:shrink-0">
+          <aside className="app-canvas-bg sidebar grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-r border-[var(--border)] bg-[var(--bg)]">
+            <div className="flex min-h-0 min-w-0 flex-col gap-[12px] overflow-x-hidden overflow-y-auto bg-[var(--bg)] px-[18px] pt-[16px] pb-[20px] [scrollbar-gutter:auto] [&>*]:w-full [&>*]:min-w-0 [&>*]:max-w-full [&>*]:shrink-0">
               <SidebarMetadataControls
                 title={title}
                 provider={{
@@ -2777,7 +2780,7 @@ export default function App() {
             onPointerDown={startSidebarResize}
             onDoubleClick={resetSidebarWidth}
           />
-          <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] bg-[var(--bg)] px-[10px] pt-2 pb-[10px]">
+          <section className="app-canvas-bg grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] bg-[var(--bg)] px-[10px] pt-2 pb-[10px]">
             <LibraryHeader
               hasRows={rows.length > 0}
               ready={ready}

@@ -75,7 +75,7 @@ export function FilenameTable({
 
   return (
     <div
-      className={`filename-drop-target grid! min-h-0! min-w-0! grid-rows-[35px_minmax(0,1fr)]! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface)]! ${
+      className={`app-canvas-bg filename-drop-target grid! min-h-0! min-w-0! grid-rows-[35px_minmax(0,1fr)]! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface)]! ${
         hasRows
           ? "overflow-auto! [scrollbar-gutter:auto]!"
           : "overflow-hidden! [scrollbar-gutter:auto]!"
@@ -134,7 +134,7 @@ export function FilenameTable({
       </div>
 
       <div
-        className={`min-h-0! bg-[var(--panel)]! ${
+        className={`app-canvas-bg min-h-0! bg-[var(--bg)]! ${
           hasRows
             ? "w-full! min-w-[var(--table-min-width)]!"
             : "h-full! w-full! min-w-0!"

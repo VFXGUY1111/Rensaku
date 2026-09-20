@@ -88,7 +88,7 @@ export function SettingsDialog(p: Props) {
         <Dialog.Overlay className="aniloom-dialog-overlay fixed inset-0 z-[10000] bg-black/50" />
         <Dialog.Content
           ref={dialogBoundaryRef}
-          className="aniloom-dialog-content fixed top-1/2 left-1/2 z-[10002] grid h-[min(620px,calc(100vh-36px))] w-[min(760px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none max-[720px]:h-[calc(100vh-20px)] max-[720px]:w-[calc(100vw-20px)]"
+          className="aniloom-dialog-content settings-dialog-content fixed top-1/2 left-1/2 z-[10002] grid h-[min(620px,calc(100vh-36px))] w-[min(760px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--panel)] text-[var(--text)] shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none max-[720px]:h-[calc(100vh-20px)] max-[720px]:w-[calc(100vw-20px)]"
         >
           <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 px-5 pt-4 pb-4">
             <div>
@@ -128,7 +128,7 @@ export function SettingsDialog(p: Props) {
                 </Tabs.Trigger>
               ))}
             </Tabs.List>
-            <div className="min-h-0 overflow-y-auto overflow-x-hidden bg-[var(--panel)] px-5 py-[18px] [scrollbar-gutter:stable]">
+            <div className="settings-dialog-body min-h-0 overflow-y-auto overflow-x-hidden bg-[var(--panel)] px-5 py-[18px] [scrollbar-gutter:stable]">
               {p.tab === "general" && (
                 <GeneralSettingsTab
                   draft={p.draft}

@@ -25,7 +25,7 @@ export function RenameConfirmDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[20000]! bg-black/50! p-0!" />
         <Dialog.Content
-          className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[20002]! w-[min(440px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! box-border! rounded-[10px]! border! border-[var(--border)]! bg-[var(--panel)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!"
+          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[20002]! w-[min(440px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! box-border! rounded-[10px]! border! border-[var(--border)]! bg-[var(--bg)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!"
           aria-describedby="rename-confirm-description"
         >
           <Dialog.Title className="m-0! mb-2! text-[21px]! font-semibold! leading-tight!">

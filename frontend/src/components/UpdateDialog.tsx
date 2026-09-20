@@ -15,7 +15,7 @@ export function UpdateDialog({ open, info, onOpenChange }: Props) {
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[53000]! bg-black/50!" />
-        <Dialog.Content className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[53001]! grid! max-h-[min(620px,calc(100vh-32px))]! w-[min(570px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_minmax(0,1fr)_auto]! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--panel)]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
+        <Dialog.Content className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[53001]! grid! max-h-[min(620px,calc(100vh-32px))]! w-[min(570px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_minmax(0,1fr)_auto]! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
           <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">
             <span className="grid! h-9! w-9! shrink-0! place-items-center! rounded-full! bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]! text-[var(--accent)]! [&_svg]:h-[18px]! [&_svg]:w-[18px]!">
               <Download />

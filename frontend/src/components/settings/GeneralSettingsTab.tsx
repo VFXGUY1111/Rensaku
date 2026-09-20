@@ -2,6 +2,7 @@ import * as Switch from "@radix-ui/react-switch";
 import { Plus } from "lucide-react";
 import { PolishedSelect } from "../PolishedSelect";
 import type { AccentChoice, AppConfig } from "../../types/settings";
+import { baseColorChoices, normalizeBaseColor } from "../../utils/baseColors";
 export function GeneralSettingsTab({
   draft,
   fonts,
@@ -19,6 +20,20 @@ export function GeneralSettingsTab({
 }) {
   const field =
     "grid min-w-0 gap-[5px] text-[11.5px] font-[550] text-[var(--secondary)]";
+  const previewTimer = { current: 0 };
+  const preview = (kind: "baseColor" | "accent", value: string) => {
+    window.clearTimeout(previewTimer.current);
+    previewTimer.current = window.setTimeout(() => {
+      document.documentElement.dataset[kind] = value;
+    }, 50);
+  };
+  const restorePreview = () => {
+    window.clearTimeout(previewTimer.current);
+    document.documentElement.dataset.baseColor = normalizeBaseColor(
+      draft.baseColor,
+    );
+    document.documentElement.dataset.accent = draft.accent;
+  };
   return (
     <section className="grid min-w-0 gap-4">
       <header>
@@ -29,26 +44,46 @@ export function GeneralSettingsTab({
       </header>
       <div className="grid grid-cols-[minmax(250px,330px)_minmax(220px,1fr)] items-start gap-[26px] max-[720px]:grid-cols-1">
         <div className="grid min-w-0 gap-[13px]">
-          <label className={`${field} max-w-[220px]`}>
-            <span>Mode</span>
-            <PolishedSelect
-              value={draft.theme}
-              options={[
-                { value: "system", label: "Auto" },
-                { value: "dark", label: "Dark" },
-                { value: "black", label: "Pure black" },
-                { value: "light", label: "Light" },
-              ]}
-              onChange={(theme) => onChange({ ...draft, theme })}
-              collisionBoundary={selectCollisionBoundary}
-            />
-          </label>
-          <label className={`${field} max-w-[220px]`}>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className={field}>
+              <span>Mode</span>
+              <PolishedSelect
+                value={draft.theme}
+                options={[
+                  { value: "system", label: "Auto" },
+                  { value: "dark", label: "Dark" },
+                  { value: "black", label: "Pure black" },
+                  { value: "light", label: "Light" },
+                ]}
+                onChange={(theme) => onChange({ ...draft, theme })}
+                collisionBoundary={selectCollisionBoundary}
+              />
+            </label>
+            <label className={field}>
+              <span>Base Color</span>
+              <PolishedSelect
+                value={normalizeBaseColor(draft.baseColor)}
+                options={baseColorChoices}
+                onChange={(baseColor) =>
+                  onChange({
+                    ...draft,
+                    baseColor: normalizeBaseColor(baseColor),
+                  })
+                }
+                onPreview={(value) => preview("baseColor", value)}
+                onPreviewEnd={restorePreview}
+                collisionBoundary={selectCollisionBoundary}
+              />
+            </label>
+          </div>
+          <label className={`${field} max-w-[158px]`}>
             <span>Accent</span>
             <PolishedSelect
               value={draft.accent}
               options={accents}
               onChange={(accent) => onChange({ ...draft, accent })}
+              onPreview={(value) => preview("accent", value)}
+              onPreviewEnd={restorePreview}
               collisionBoundary={selectCollisionBoundary}
             />
           </label>

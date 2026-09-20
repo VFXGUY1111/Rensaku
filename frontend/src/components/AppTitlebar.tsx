@@ -21,7 +21,7 @@ export function AppTitlebar({
   onVersionClick,
 }: AppTitlebarProps) {
   return (
-    <header className="flex h-full items-center border-b border-[var(--border)] bg-[var(--panel)] text-[var(--text)] select-none">
+    <header className="app-canvas-bg flex h-full items-center border-b border-[var(--border)] bg-[var(--bg)] text-[var(--text)] select-none">
       <div className="flex h-full items-center gap-2 pl-3 font-['Inter_24pt','Inter','Segoe_UI_Variable','Segoe_UI',sans-serif] text-[15px] font-semibold tracking-[0.1px]">
         <img
           className="size-[25px] object-contain"

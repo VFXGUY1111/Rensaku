@@ -58,6 +58,7 @@ type RenamePair struct {
 }
 type Settings struct {
 	Theme               string `json:"theme"`
+	BaseColor           string `json:"baseColor"`
 	Accent              string `json:"accent"`
 	Font                string `json:"font"`
 	CustomFont          string `json:"customFont"`
@@ -148,6 +149,7 @@ func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
 func defaultSettings() Settings {
 	return Settings{
 		Theme:               "dark",
+		BaseColor:           "neutral",
 		Accent:              "blue",
 		Font:                "Google Sans",
 		CustomFont:          "",
@@ -173,6 +175,9 @@ func (a *App) LoadSettings() Settings {
 	if s.Theme == "" {
 		s.Theme = "dark"
 	}
+	if !validBaseColor(s.BaseColor) {
+		s.BaseColor = "neutral"
+	}
 	if s.Accent == "" {
 		s.Accent = "blue"
 	}
@@ -183,11 +188,22 @@ func (a *App) LoadSettings() Settings {
 
 	return s
 }
+func validBaseColor(value string) bool {
+	switch value {
+	case "neutral", "stone", "zinc", "mauve", "olive", "mist", "taupe":
+		return true
+	default:
+		return false
+	}
+}
 func (a *App) SaveSettings(s Settings) error {
 	if s.Theme == "" {
 		s.Theme = "dark"
 	}
 
+	if !validBaseColor(s.BaseColor) {
+		s.BaseColor = "neutral"
+	}
 	if s.Accent == "" {
 		s.Accent = "blue"
 	}

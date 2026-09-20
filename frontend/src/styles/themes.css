@@ -189,6 +189,153 @@
     --disabled-border: #d7d7d7;
   }
 }
+
+/* Base color families adapted from SpotiFLAC's neutral OKLCH palettes. */
+[data-base-color="stone"] {
+  --base-hue: 56.043;
+  --base-chroma: 0.007;
+}
+[data-base-color="zinc"] {
+  --base-hue: 285.885;
+  --base-chroma: 0.009;
+}
+[data-base-color="mauve"] {
+  --base-hue: 322.12;
+  --base-chroma: 0.02;
+}
+[data-base-color="olive"] {
+  --base-hue: 107.4;
+  --base-chroma: 0.016;
+}
+[data-base-color="mist"] {
+  --base-hue: 223.9;
+  --base-chroma: 0.012;
+}
+[data-base-color="taupe"] {
+  --base-hue: 43.1;
+  --base-chroma: 0.013;
+}
+
+[data-base-color]:not([data-base-color="neutral"])[data-theme="dark"] {
+  --bg: oklch(0.15 var(--base-chroma) var(--base-hue));
+  --panel: oklch(0.205 var(--base-chroma) var(--base-hue));
+  --surface: oklch(0.255 var(--base-chroma) var(--base-hue));
+  --surface-2: oklch(0.285 var(--base-chroma) var(--base-hue));
+  --surface-hover: oklch(0.32 var(--base-chroma) var(--base-hue));
+  --surface-selected: oklch(0.35 var(--base-chroma) var(--base-hue));
+  --border: oklch(0.38 var(--base-chroma) var(--base-hue));
+  --border-strong: oklch(0.48 var(--base-chroma) var(--base-hue));
+  --text: oklch(0.985 0.002 var(--base-hue));
+  --secondary: oklch(0.84 var(--base-chroma) var(--base-hue));
+  --muted: oklch(0.71 var(--base-chroma) var(--base-hue));
+  --disabled-text: oklch(0.54 var(--base-chroma) var(--base-hue));
+  --scrollbar: oklch(0.48 var(--base-chroma) var(--base-hue));
+  --scrollbar-hover: oklch(0.62 var(--base-chroma) var(--base-hue));
+  --disabled-bg: oklch(0.19 var(--base-chroma) var(--base-hue));
+  --disabled-border: oklch(0.31 var(--base-chroma) var(--base-hue));
+}
+
+/* Exact SpotiFLAC dark tokens mapped directly to AniLoom Pure Black. */
+
+[data-theme="black"][data-base-color="stone"] {
+  --bg: oklch(0.147 0.004 49.25);
+  --panel: oklch(0.216 0.006 56.043);
+  --surface: oklch(0.216 0.006 56.043);
+  --surface-2: oklch(0.268 0.007 34.298);
+  --surface-hover: oklch(0.268 0.007 34.298);
+  --surface-selected: oklch(0.268 0.007 34.298);
+  --border: oklch(1 0 0 / 10%);
+  --border-strong: oklch(0.553 0.013 58.071);
+  --text: oklch(0.985 0.001 106.423);
+  --secondary: oklch(0.985 0.001 106.423);
+  --muted: oklch(0.709 0.01 56.259);
+}
+
+[data-theme="black"][data-base-color="zinc"] {
+  --bg: oklch(0.141 0.005 285.823);
+  --panel: oklch(0.21 0.006 285.885);
+  --surface: oklch(0.21 0.006 285.885);
+  --surface-2: oklch(0.274 0.006 286.033);
+  --surface-hover: oklch(0.274 0.006 286.033);
+  --surface-selected: oklch(0.274 0.006 286.033);
+  --border: oklch(1 0 0 / 10%);
+  --border-strong: oklch(0.552 0.016 285.938);
+  --text: oklch(0.985 0 0);
+  --secondary: oklch(0.985 0 0);
+  --muted: oklch(0.705 0.015 286.067);
+}
+
+[data-theme="black"][data-base-color="mauve"] {
+  --bg: oklch(0.145 0.008 326);
+  --panel: oklch(0.212 0.019 322.12);
+  --surface: oklch(0.212 0.019 322.12);
+  --surface-2: oklch(0.263 0.024 320.12);
+  --surface-hover: oklch(0.263 0.024 320.12);
+  --surface-selected: oklch(0.263 0.024 320.12);
+  --border: oklch(1 0 0 / 10%);
+  --border-strong: oklch(0.542 0.034 322.5);
+  --text: oklch(0.985 0 0);
+  --secondary: oklch(0.985 0 0);
+  --muted: oklch(0.711 0.019 323.02);
+}
+
+[data-theme="black"][data-base-color="olive"] {
+  --bg: oklch(0.153 0.006 107.1);
+  --panel: oklch(0.228 0.013 107.4);
+  --surface: oklch(0.228 0.013 107.4);
+  --surface-2: oklch(0.286 0.016 107.4);
+  --surface-hover: oklch(0.286 0.016 107.4);
+  --surface-selected: oklch(0.286 0.016 107.4);
+  --border: oklch(1 0 0 / 10%);
+  --border-strong: oklch(0.58 0.031 107.3);
+  --text: oklch(0.988 0.003 106.5);
+  --secondary: oklch(0.988 0.003 106.5);
+  --muted: oklch(0.737 0.021 106.9);
+}
+
+[data-theme="black"][data-base-color="mist"] {
+  --bg: oklch(0.148 0.004 228.8);
+  --panel: oklch(0.218 0.008 223.9);
+  --surface: oklch(0.218 0.008 223.9);
+  --surface-2: oklch(0.275 0.011 216.9);
+  --surface-hover: oklch(0.275 0.011 216.9);
+  --surface-selected: oklch(0.275 0.011 216.9);
+  --border: oklch(1 0 0 / 10%);
+  --border-strong: oklch(0.56 0.021 213.5);
+  --text: oklch(0.987 0.002 197.1);
+  --secondary: oklch(0.987 0.002 197.1);
+  --muted: oklch(0.723 0.014 214.4);
+}
+
+[data-theme="black"][data-base-color="taupe"] {
+  --bg: oklch(0.147 0.004 49.3);
+  --panel: oklch(0.214 0.009 43.1);
+  --surface: oklch(0.214 0.009 43.1);
+  --surface-2: oklch(0.268 0.011 36.5);
+  --surface-hover: oklch(0.268 0.011 36.5);
+  --surface-selected: oklch(0.268 0.011 36.5);
+  --border: oklch(1 0 0 / 10%);
+  --border-strong: oklch(0.547 0.021 43.1);
+  --text: oklch(0.986 0.002 67.8);
+  --secondary: oklch(0.986 0.002 67.8);
+  --muted: oklch(0.714 0.014 41.2);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-base-color]:not([data-base-color="neutral"])[data-theme="system"] {
+    --bg: oklch(0.15 var(--base-chroma) var(--base-hue));
+    --panel: oklch(0.205 var(--base-chroma) var(--base-hue));
+    --surface: oklch(0.255 var(--base-chroma) var(--base-hue));
+    --surface-2: oklch(0.285 var(--base-chroma) var(--base-hue));
+    --surface-hover: oklch(0.32 var(--base-chroma) var(--base-hue));
+    --surface-selected: oklch(0.35 var(--base-chroma) var(--base-hue));
+    --border: oklch(0.38 var(--base-chroma) var(--base-hue));
+    --border-strong: oklch(0.48 var(--base-chroma) var(--base-hue));
+    --text: oklch(0.985 0.002 var(--base-hue));
+    --secondary: oklch(0.84 var(--base-chroma) var(--base-hue));
+    --muted: oklch(0.71 var(--base-chroma) var(--base-hue));
+  }
+}
 html,
 body,
 #root {
@@ -235,4 +382,15 @@ select,
 textarea {
   font-family:
     var(--app-font), "Inter", "Segoe UI Variable", "Segoe UI", sans-serif !important;
+}
+
+/* Match SpotiFLAC's dark Settings canvas in Pure Black Base Colors. */
+[data-theme="black"][data-base-color]:not([data-base-color="neutral"])
+  .settings-dialog-content,
+[data-theme="black"][data-base-color]:not([data-base-color="neutral"])
+  .settings-dialog-body,
+[data-theme="black"][data-base-color]:not([data-base-color="neutral"])
+  .settings-dialog-content
+  [aria-label="Settings actions"] {
+  background: var(--bg) !important;
 }

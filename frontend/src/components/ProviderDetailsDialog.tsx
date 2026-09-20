@@ -30,7 +30,7 @@ export function ProviderDetailsDialog({
         <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[48000]! bg-black/55!" />
         <Dialog.Content
           aria-label={`${provider.label} details`}
-          className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[48001]! box-border! max-h-[calc(100vh-40px)]! w-[min(920px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! overflow-y-auto! rounded-[13px]! border! border-[var(--border)]! bg-[var(--panel)]! text-[var(--text)]! shadow-[0_30px_95px_rgb(0_0_0/72%)]! focus:outline-none!"
+          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[48001]! box-border! max-h-[calc(100vh-40px)]! w-[min(920px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! overflow-y-auto! rounded-[13px]! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_30px_95px_rgb(0_0_0/72%)]! focus:outline-none!"
         >
           <header
             className="relative overflow-hidden rounded-t-[13px] border-b border-[var(--border)] px-6 py-4"

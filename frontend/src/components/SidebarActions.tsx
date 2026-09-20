@@ -26,7 +26,7 @@ export function SidebarActions({
       : "text-[var(--muted)]!";
 
   return (
-    <div className="grid min-w-0 content-end grid-rows-[auto_auto_auto] gap-[10px] border-t border-[var(--border)] bg-[var(--panel)] px-[14px] pt-[8px] pb-[10px]">
+    <div className="app-canvas-bg grid min-w-0 content-end grid-rows-[auto_auto_auto] gap-[10px] border-t border-[var(--border)] bg-[var(--bg)] px-[14px] pt-[8px] pb-[10px]">
       <p
         className={`m-0 mb-[2px]! text-[12px] ${messageClass}`}
         aria-live="polite"

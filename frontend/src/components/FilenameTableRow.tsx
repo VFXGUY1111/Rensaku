@@ -10,7 +10,7 @@ type FilenameTableRowProps = {
 };
 
 const rowClass =
-  "grid! h-[35px]! w-full! min-w-[var(--table-min-width)]! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[var(--surface)]! text-[12.5px]! text-[var(--text)]! even:bg-[color-mix(in_srgb,var(--surface-2)_25%,var(--surface))]! hover:bg-[var(--surface-hover)]!";
+  "base-color-table-row grid! h-[35px]! w-full! min-w-[var(--table-min-width)]! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[var(--bg)]! text-[12.5px]! text-[var(--text)]! even:bg-[color-mix(in_srgb,var(--surface)_12%,var(--bg))]! hover:bg-[var(--surface-hover)]!";
 
 const cellClass =
   "block! min-w-0! overflow-hidden! px-[8px]! whitespace-nowrap! text-ellipsis!";

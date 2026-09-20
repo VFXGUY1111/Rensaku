@@ -50,7 +50,7 @@ export function AppFooter({ status }: AppFooterProps) {
   const tone = footerStatusTone(status);
 
   return (
-    <div className="flex min-w-0 items-center justify-between overflow-hidden whitespace-nowrap border-t border-[var(--border)] bg-[var(--panel)] px-3.5 text-[11.5px] text-[var(--muted)]">
+    <div className="app-canvas-bg flex min-w-0 items-center justify-between overflow-hidden whitespace-nowrap border-t border-[var(--border)] bg-[var(--bg)] px-3.5 text-[11.5px] text-[var(--muted)]">
       <span
         className={`flex min-w-0 items-center gap-1.5 overflow-hidden ${toneClasses[tone]}`}
         aria-live="polite"

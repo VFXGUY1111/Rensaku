@@ -69,7 +69,7 @@ export function MetadataMismatchDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[26000]! bg-black/50!" />
         <Dialog.Content
-          className="aniloom-dialog-content fixed! top-1/2! left-1/2! z-[26001]! max-h-[calc(100vh-32px)]! w-[min(760px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! overflow-y-auto! rounded-[12px]! border! border-[var(--border)]! bg-[var(--panel)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_rgb(0_0_0/65%)]! outline-none!"
+          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[26001]! max-h-[calc(100vh-32px)]! w-[min(760px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! overflow-y-auto! rounded-[12px]! border! border-[var(--border)]! bg-[var(--bg)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_rgb(0_0_0/65%)]! outline-none!"
           aria-describedby="metadata-mismatch-description"
         >
           <div className="mb-4 flex items-start gap-3">

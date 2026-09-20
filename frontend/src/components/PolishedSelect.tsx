@@ -21,6 +21,8 @@ type PolishedSelectProps = {
   collisionBoundary?: HTMLElement | null;
   triggerAccessory?: ReactNode;
   contentClassName?: string;
+  onPreview?: (value: string) => void;
+  onPreviewEnd?: () => void;
 };
 
 export function PolishedSelect({
@@ -32,12 +34,20 @@ export function PolishedSelect({
   collisionBoundary,
   triggerAccessory,
   contentClassName = "",
+  onPreview,
+  onPreviewEnd,
 }: PolishedSelectProps) {
   const selectedOption =
     options.find((option) => option.value === value) ?? null;
 
   return (
-    <Select.Root value={value || undefined} onValueChange={onChange}>
+    <Select.Root
+      value={value || undefined}
+      onValueChange={onChange}
+      onOpenChange={(open) => {
+        if (!open) onPreviewEnd?.();
+      }}
+    >
       <div className={`relative w-full min-w-0 ${className}`.trim()}>
         <Select.Trigger
           className={`polished-select-trigger ${triggerAccessory ? "pr-[58px]!" : ""}`.trim()}
@@ -95,6 +105,7 @@ export function PolishedSelect({
           collisionBoundary={collisionBoundary ?? undefined}
           collisionPadding={12}
           avoidCollisions
+          onPointerLeave={() => onPreviewEnd?.()}
         >
           <Select.ScrollUpButton className="polished-select-scroll-button">
             ▲
@@ -105,6 +116,8 @@ export function PolishedSelect({
               <Select.Item
                 key={option.value}
                 value={option.value}
+                onPointerMove={() => onPreview?.(option.value)}
+                onFocus={() => onPreview?.(option.value)}
                 className={`polished-select-item ${
                   option.logo
                     ? "polished-select-item-with-logo min-h-11! py-[7px]! px-2!"

@@ -3,6 +3,7 @@ export type SettingsTab =
   "general" | "naming" | "providers" | "status" | "about";
 export type AppConfig = {
   theme: string;
+  baseColor: import("../utils/baseColors").BaseColorName;
   accent: string;
   font: string;
   customFont: string;
