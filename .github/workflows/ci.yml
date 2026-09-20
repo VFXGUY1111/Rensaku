@@ -94,6 +94,12 @@ jobs:
       - name: Download Go modules
         run: go mod download
 
+      - name: Create frontend embed placeholder
+        shell: bash
+        run: |
+          mkdir -p frontend/dist
+          printf '<!doctype html><title>CI embed placeholder</title>\n' > frontend/dist/index.html
+
       - name: Run Go tests
         run: go test ./... -count=1
 
@@ -138,11 +144,11 @@ jobs:
               ".vite", "vendor", "wailsjs",
           }
           patterns = [
-              ("mojibake-a-circumflex", re.compile("â")),
-              ("mojibake-a-tilde", re.compile("Ã")),
-              ("mojibake-gamma", re.compile("ΓÇ")),
-              ("replacement-character", re.compile("\ufffd")),
-              ("known-corrupt-separator", re.compile("ยท")),
+              ("mojibake-a-circumflex", re.compile(chr(0x00E2))),
+              ("mojibake-a-tilde", re.compile(chr(0x00C3))),
+              ("mojibake-gamma", re.compile(chr(0x0393) + chr(0x00C7))),
+              ("replacement-character", re.compile(chr(0xFFFD))),
+              ("known-corrupt-separator", re.compile(chr(0x0E22) + chr(0x0E17))),
               (
                   "escaped-unicode",
                   re.compile(r"\\u(?:00[89A-Fa-f][0-9A-Fa-f]|0[1-9A-Fa-f][0-9A-Fa-f]{2}|[dD][89ABab][0-9A-Fa-f]{2})"),
