@@ -241,6 +241,28 @@
   overflow-y: auto !important;
 }
 
+/* Visible scrollbar for the metadata provider dropdown */
+.provider-select-content .polished-select-viewport {
+  scrollbar-color: var(--border-strong) var(--surface);
+  scrollbar-width: thin;
+}
+.provider-select-content .polished-select-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+.provider-select-content .polished-select-viewport::-webkit-scrollbar-track {
+  background: var(--surface);
+  border-radius: 999px;
+}
+.provider-select-content .polished-select-viewport::-webkit-scrollbar-thumb {
+  min-height: 28px;
+  background: var(--border-strong);
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+}
+.provider-select-content
+  .polished-select-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
 .polished-select-item-with-logo {
   display: grid !important;
   grid-template-columns: 42px minmax(0, 1fr) !important;
