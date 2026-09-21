@@ -57,13 +57,14 @@ type RenamePair struct {
 	New string `json:"new"`
 }
 type Settings struct {
-	Theme               string `json:"theme"`
-	BaseColor           string `json:"baseColor"`
-	Accent              string `json:"accent"`
-	Font                string `json:"font"`
-	CustomFont          string `json:"customFont"`
-	SoundEffects        bool   `json:"soundEffects"`
-	UpdateNotifications bool   `json:"updateNotifications"`
+	Theme                   string `json:"theme"`
+	BaseColor               string `json:"baseColor"`
+	DefaultMetadataProvider string `json:"defaultMetadataProvider"`
+	Accent                  string `json:"accent"`
+	Font                    string `json:"font"`
+	CustomFont              string `json:"customFont"`
+	SoundEffects            bool   `json:"soundEffects"`
+	UpdateNotifications     bool   `json:"updateNotifications"`
 
 	TMDB          string `json:"tmdb"`
 	TVDB          string `json:"tvdb"`
@@ -148,18 +149,19 @@ func appDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d,
 func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
 func defaultSettings() Settings {
 	return Settings{
-		Theme:               "dark",
-		BaseColor:           "neutral",
-		Accent:              "blue",
-		Font:                "Google Sans",
-		CustomFont:          "",
-		SoundEffects:        true,
-		UpdateNotifications: true,
-		TMDB:                "",
-		TVDB:                "",
-		OMDB:                "",
-		MAL:                 "",
-		AniDB:               "",
+		Theme:                   "dark",
+		BaseColor:               "neutral",
+		DefaultMetadataProvider: "TVmaze",
+		Accent:                  "blue",
+		Font:                    "Google Sans",
+		CustomFont:              "",
+		SoundEffects:            true,
+		UpdateNotifications:     true,
+		TMDB:                    "",
+		TVDB:                    "",
+		OMDB:                    "",
+		MAL:                     "",
+		AniDB:                   "",
 	}
 }
 func (a *App) LoadSettings() Settings {
@@ -178,6 +180,9 @@ func (a *App) LoadSettings() Settings {
 	if !validBaseColor(s.BaseColor) {
 		s.BaseColor = "neutral"
 	}
+	if !validMetadataProvider(s.DefaultMetadataProvider) {
+		s.DefaultMetadataProvider = "TVmaze"
+	}
 	if s.Accent == "" {
 		s.Accent = "blue"
 	}
@@ -188,6 +193,15 @@ func (a *App) LoadSettings() Settings {
 
 	return s
 }
+func validMetadataProvider(value string) bool {
+	switch value {
+	case "TVmaze", "MyAnimeList", "AniList", "Kitsu", "TheMovieDB", "TheTVDB", "OMDb", "AniDB":
+		return true
+	default:
+		return false
+	}
+}
+
 func validBaseColor(value string) bool {
 	switch value {
 	case "neutral", "stone", "zinc", "mauve", "olive", "mist", "taupe":
@@ -203,6 +217,9 @@ func (a *App) SaveSettings(s Settings) error {
 
 	if !validBaseColor(s.BaseColor) {
 		s.BaseColor = "neutral"
+	}
+	if !validMetadataProvider(s.DefaultMetadataProvider) {
+		s.DefaultMetadataProvider = "TVmaze"
 	}
 	if s.Accent == "" {
 		s.Accent = "blue"

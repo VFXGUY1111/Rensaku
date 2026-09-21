@@ -4,6 +4,7 @@ export type SettingsTab =
 export type AppConfig = {
   theme: string;
   baseColor: import("../utils/baseColors").BaseColorName;
+  defaultMetadataProvider: string;
   accent: string;
   font: string;
   customFont: string;

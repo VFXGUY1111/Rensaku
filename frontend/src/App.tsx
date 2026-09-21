@@ -63,6 +63,7 @@ import type {
 type Config = {
   theme: string;
   baseColor: import("./utils/baseColors").BaseColorName;
+  defaultMetadataProvider: string;
   accent: string;
   font: string;
   customFont: string;
@@ -103,6 +104,7 @@ type SourceStatus = {
 const defaults: Config = {
   theme: "dark",
   baseColor: "neutral",
+  defaultMetadataProvider: "TVmaze",
   accent: "blue",
   font: "Google Sans",
   customFont: "",
@@ -521,6 +523,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [renameConfirmOpen, setRenameConfirmOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [focusCredential, setFocusCredential] = useState<CredentialKey | null>(
+    null,
+  );
   const [fontOpen, setFontOpen] = useState(false);
   const [accentOpen, setAccentOpen] = useState(false);
   const [fontModalOpen, setFontModalOpen] = useState(false);
@@ -802,6 +807,11 @@ export default function App() {
 
         setSettings(merged);
         setDraft(merged);
+        setProvider(
+          providers.find(
+            (item) => item.name === merged.defaultMetadataProvider,
+          ) ?? providers[0],
+        );
         const version = await api.appVersion();
         if (version) setAppVersion(version);
         if (merged.updateNotifications && !updateAutoCheckStartedRef.current) {
@@ -2204,6 +2214,7 @@ export default function App() {
     setFontOpen(false);
     setAccentOpen(false);
     setFontModalOpen(false);
+    setFocusCredential(null);
     setSettingsOpen(false);
   }
 
@@ -2492,11 +2503,15 @@ export default function App() {
     }
   }
 
-  function openSettings(tab: SettingsTab = "general") {
+  function openSettings(
+    tab: SettingsTab = "general",
+    credentialToFocus: CredentialKey | null = null,
+  ) {
     setDraft({
       ...defaults,
       ...settings,
     });
+    setFocusCredential(credentialToFocus);
     selectSettingsTab(tab);
     setFontOpen(false);
     setAccentOpen(false);
@@ -2614,7 +2629,9 @@ export default function App() {
                   if (next) setProvider(next);
                 }}
                 onSearch={() => void search()}
-                onOpenProviderSettings={() => openSettings("providers")}
+                onOpenProviderSettings={(credential: CredentialKey) =>
+                  openSettings("providers", credential)
+                }
                 onSelectedMetadataChange={(nextValue) => {
                   if (sidebarMetadataApplying) return;
 
@@ -3130,6 +3147,7 @@ export default function App() {
           onQuotesChange={setQuotes}
           onUseFullMetadataTitleChange={setUseFullMetadataTitle}
           onValidate={(key) => void validate(key)}
+          focusCredential={focusCredential}
           onCheckAllSources={() => void checkAllSources()}
           onCancel={cancelSettings}
           onSave={() => void saveSettings()}

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type {
   AppConfig,
   CredentialItem,
@@ -5,21 +6,82 @@ import type {
 } from "../../types/settings";
 import { SelectOptionLogo } from "../SelectOptionLogo";
 import { providers } from "../../data/providers";
+import { PolishedSelect } from "../PolishedSelect";
 export function ProviderSettingsTab({
   draft,
   items,
   valid,
   onChange,
   onValidate,
+  focusCredential,
+  selectCollisionBoundary,
 }: {
   draft: AppConfig;
   items: CredentialItem[];
   valid: Record<string, string>;
   onChange: (v: AppConfig) => void;
   onValidate: (k: CredentialKey) => void;
+  focusCredential: CredentialKey | null;
+  selectCollisionBoundary?: HTMLElement | null;
 }) {
+  const credentialRefs = useRef<
+    Partial<Record<CredentialKey, HTMLDivElement | null>>
+  >({});
+  useEffect(() => {
+    if (!focusCredential) return;
+    const timer = window.setTimeout(() => {
+      const card = credentialRefs.current[focusCredential];
+      if (!card) return;
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.animate(
+        [
+          { boxShadow: "0 0 0 0 transparent" },
+          {
+            boxShadow:
+              "0 0 0 2px color-mix(in srgb, var(--accent) 65%, transparent)",
+          },
+          { boxShadow: "0 0 0 0 transparent" },
+        ],
+        { duration: 1200, easing: "ease-out" },
+      );
+      const inputs = Array.from(
+        card.querySelectorAll<HTMLInputElement>("input"),
+      );
+      const target = inputs.find((input) => !input.value.trim()) ?? inputs[0];
+      target?.focus({ preventScroll: true });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [focusCredential]);
   return (
     <section className="grid gap-3">
+      <div className="grid gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+        <div>
+          <h3 className="m-0 text-[13px] font-[650]">
+            Default metadata provider
+          </h3>
+          <p className="mt-1 mb-0 text-[11.5px] text-[var(--muted)]">
+            Choose the provider selected when AniLoom starts. Sidebar changes
+            remain session-only.
+          </p>
+        </div>
+        <div className="max-w-[380px]">
+          <PolishedSelect
+            value={draft.defaultMetadataProvider}
+            className="provider-radix-select default-provider-select-trigger"
+            contentClassName="provider-select-content default-provider-select-content"
+            options={providers.map((provider) => ({
+              value: provider.name,
+              label: provider.name,
+              detail: provider.note,
+              logo: provider.logo,
+            }))}
+            onChange={(value) =>
+              onChange({ ...draft, defaultMetadataProvider: value })
+            }
+            collisionBoundary={selectCollisionBoundary}
+          />
+        </div>
+      </div>
       <header>
         <h3 className="m-0 text-[15px] font-[650]">Provider credentials</h3>
         <p className="mt-1 mb-0 text-[11.5px] text-[var(--muted)]">
@@ -50,6 +112,10 @@ export function ProviderSettingsTab({
           return (
             <div
               key={item.key}
+              ref={(element) => {
+                credentialRefs.current[item.key] = element;
+              }}
+              data-provider-credential={item.key}
               className="grid grid-cols-[minmax(0,1fr)_88px] items-end gap-x-[9px] gap-y-[5px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
             >
               <label className="grid min-w-0 gap-1.5 text-[11.5px] font-[550] text-[var(--secondary)]">

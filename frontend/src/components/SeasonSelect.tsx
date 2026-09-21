@@ -199,7 +199,7 @@ export function SeasonSelect({
 
         <Select.Portal>
           <Select.Content
-            className={`polished-select-content ${
+            className={`polished-select-content season-select-content ${
               hasRealMetadata
                 ? "w-[280px]! min-w-[280px]! max-w-[280px]! max-[760px]:w-[min(280px,calc(100vw-24px))]!"
                 : "w-[var(--radix-select-trigger-width)]! min-w-[var(--radix-select-trigger-width)]! max-w-[var(--radix-select-trigger-width)]!"

@@ -219,7 +219,7 @@ export function SelectedMetadataPreview({
             collisionPadding={12}
             avoidCollisions
           >
-            <Select.Viewport className="polished-select-viewport">
+            <Select.Viewport className="polished-select-viewport metadata-results-select-viewport">
               {hits.map((hit) => (
                 <Select.Item
                   key={hit.id}

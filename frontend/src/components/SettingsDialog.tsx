@@ -59,6 +59,7 @@ type Props = {
   onQuotesChange: (checked: boolean) => void;
   onUseFullMetadataTitleChange: (checked: boolean) => void;
   onValidate: (key: CredentialKey) => void;
+  focusCredential: CredentialKey | null;
   onCheckAllSources: () => void;
   onCancel: () => void;
   onSave: () => void;
@@ -162,6 +163,8 @@ export function SettingsDialog(p: Props) {
                   valid={p.valid}
                   onChange={p.onDraftChange}
                   onValidate={p.onValidate}
+                  focusCredential={p.focusCredential}
+                  selectCollisionBoundary={dialogBoundaryRef.current}
                 />
               )}
               {p.tab === "status" && (

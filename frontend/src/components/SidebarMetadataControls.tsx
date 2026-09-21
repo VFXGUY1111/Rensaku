@@ -9,6 +9,7 @@ import {
 import type { Hit } from "../types/metadata";
 import { formatElapsedDuration } from "../utils/duration";
 
+import type { CredentialKey } from "../types/settings";
 type ProviderOption = SelectOption & ProviderSelectOption;
 
 type SidebarMetadataControlsProps = {
@@ -26,7 +27,7 @@ type SidebarMetadataControlsProps = {
   onTitleBlur: () => void;
   onProviderChange: (name: string) => void;
   onSearch: () => void;
-  onOpenProviderSettings: () => void;
+  onOpenProviderSettings: (credential: CredentialKey) => void;
   onSelectedMetadataChange: (id: string) => void;
   onLoadTitles: () => void;
   onNextEpisode: () => void;
@@ -81,14 +82,19 @@ export function SidebarMetadataControls({
         <PolishedSelect
           value={provider.value}
           className="provider-radix-select"
-          contentClassName="provider-select-content"
+          contentClassName="provider-select-content main-provider-select-content"
           options={providers}
           onChange={onProviderChange}
           triggerAccessory={
             <ProviderInfoPopover
               provider={provider}
               onConfigure={
-                provider.credential ? onOpenProviderSettings : undefined
+                provider.credential
+                  ? () =>
+                      onOpenProviderSettings(
+                        provider.credential! as CredentialKey,
+                      )
+                  : undefined
               }
             />
           }
@@ -106,7 +112,9 @@ export function SidebarMetadataControls({
         {provider.credential && (
           <button
             className={`${buttonClass} w-full! min-w-0! whitespace-nowrap! px-[10px]!`}
-            onClick={onOpenProviderSettings}
+            onClick={() =>
+              onOpenProviderSettings(provider.credential! as CredentialKey)
+            }
           >
             Provider key
           </button>

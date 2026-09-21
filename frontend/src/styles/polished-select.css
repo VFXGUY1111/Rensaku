@@ -257,14 +257,14 @@
 
 .provider-select-content {
   max-height: min(
-    300px,
+    286px,
     var(--radix-select-content-available-height)
   ) !important;
 }
 
 .provider-select-content .polished-select-viewport {
   max-height: min(
-    298px,
+    284px,
     var(--radix-select-content-available-height)
   ) !important;
   overflow-y: auto !important;
@@ -341,4 +341,115 @@
 
 .font-select-content {
   max-height: 230px !important;
+}
+
+/* The sidebar Metadata source uses its native scrollbar without centered Radix arrows. */
+.main-provider-select-content .polished-select-scroll-button {
+  display: none !important;
+}
+
+.default-provider-select-trigger .polished-select-trigger {
+  justify-items: start !important;
+  text-align: left !important;
+}
+
+.default-provider-select-trigger .polished-select-trigger > span:first-child {
+  justify-self: stretch !important;
+  text-align: left !important;
+}
+
+.default-provider-select-trigger .polished-select-trigger > span:first-child {
+  display: grid !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  grid-template-columns: 42px minmax(0, 1fr) !important;
+  column-gap: 10px !important;
+  align-items: center !important;
+  justify-self: stretch !important;
+  justify-content: stretch !important;
+  text-align: left !important;
+}
+
+.default-provider-select-trigger
+  .polished-select-trigger
+  > span:first-child
+  .polished-select-logo-cell {
+  grid-column: 1 !important;
+  justify-self: start !important;
+}
+
+.default-provider-select-trigger
+  .polished-select-trigger
+  > span:first-child
+  .polished-select-copy {
+  grid-column: 2 !important;
+  justify-self: stretch !important;
+  text-align: left !important;
+}
+
+/* Short provider lists use a visible scrollbar instead of centered arrow rows. */
+.default-provider-select-content .polished-select-scroll-button {
+  display: none !important;
+}
+
+/* Season lists expose a visible scrollbar whenever seasons overflow. */
+.season-select-content {
+  max-height: 233px !important;
+}
+
+.season-select-content .polished-select-viewport {
+  max-height: 231px !important;
+  overflow-y: auto !important;
+  scrollbar-color: var(--border-strong) var(--surface);
+  scrollbar-width: thin;
+}
+
+.season-select-content .polished-select-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+
+.season-select-content .polished-select-viewport::-webkit-scrollbar-track {
+  background: var(--surface);
+  border-radius: 999px;
+}
+
+.season-select-content .polished-select-viewport::-webkit-scrollbar-thumb {
+  min-height: 28px;
+  background: var(--border-strong);
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+}
+
+.season-select-content
+  .polished-select-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+/* Visible scrollbar for the anime metadata-results dropdown. */
+.metadata-results-select-viewport {
+  overflow-y: scroll !important;
+  scrollbar-gutter: stable !important;
+  scrollbar-color: var(--border-strong) var(--surface) !important;
+  scrollbar-width: thin !important;
+}
+
+.metadata-results-select-viewport::-webkit-scrollbar {
+  display: block !important;
+  width: 8px !important;
+}
+
+.metadata-results-select-viewport::-webkit-scrollbar-track {
+  background: var(--surface) !important;
+  border-radius: 999px !important;
+}
+
+.metadata-results-select-viewport::-webkit-scrollbar-thumb {
+  min-height: 28px !important;
+  background: var(--border-strong) !important;
+  border: 2px solid var(--surface) !important;
+  border-radius: 999px !important;
+}
+
+.metadata-results-select-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--muted) !important;
 }
