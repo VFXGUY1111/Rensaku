@@ -66,12 +66,13 @@ type Settings struct {
 	SoundEffects            bool   `json:"soundEffects"`
 	UpdateNotifications     bool   `json:"updateNotifications"`
 
-	TMDB          string `json:"tmdb"`
-	TVDB          string `json:"tvdb"`
-	OMDB          string `json:"omdb"`
-	MAL           string `json:"mal"`
-	AniDB         string `json:"anidb"`
-	AniDBUsername string `json:"anidbUsername"`
+	TMDB                  string `json:"tmdb"`
+	TVDB                  string `json:"tvdb"`
+	OMDB                  string `json:"omdb"`
+	MAL                   string `json:"mal"`
+	AniDB                 string `json:"anidb"`
+	AniDBUsername         string `json:"anidbUsername"`
+	RememberAniDBPassword bool   `json:"rememberAniDBPassword"`
 }
 type ValidationResult struct {
 	OK      bool   `json:"ok"`
@@ -126,7 +127,44 @@ func NewApp(version string) *App {
 	return app
 }
 
-func (a *App) Startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) Startup(ctx context.Context) {
+	a.ctx = ctx
+
+	settings := a.LoadSettings()
+	if !settings.RememberAniDBPassword {
+		return
+	}
+
+	password, found, err := loadAniDBSecret()
+	if err != nil {
+		_ = deleteAniDBSecret()
+		a.updateAniDBUDPStatus(
+			"credentials",
+			"Saved AniDB password could not be restored; enter it again",
+		)
+		return
+	}
+	if !found {
+		return
+	}
+
+	a.aniDBPasswordMu.Lock()
+	a.aniDBPassword = password
+	a.aniDBPasswordMu.Unlock()
+
+	if strings.TrimSpace(settings.AniDBUsername) == "" {
+		a.updateAniDBUDPStatus(
+			"not-configured",
+			"AniDB username is required",
+		)
+		return
+	}
+
+	a.updateAniDBUDPStatus(
+		"not-checked",
+		"Saved session password restored securely",
+	)
+}
 
 func (a *App) Shutdown(context.Context) {
 	a.stopFolderWatcher()
@@ -161,10 +199,12 @@ func defaultSettings() Settings {
 		TVDB:                    "",
 		OMDB:                    "",
 		MAL:                     "",
-		AniDB:                   "",
+		AniDB:                   "aniloom",
+		RememberAniDBPassword:   false,
 	}
 }
 func (a *App) LoadSettings() Settings {
+
 	b, e := os.ReadFile(settingsPath())
 	if e != nil {
 		return defaultSettings()
@@ -191,6 +231,7 @@ func (a *App) LoadSettings() Settings {
 		s.Font = "Google Sans"
 	}
 
+	s.AniDB = "aniloom"
 	return s
 }
 func validMetadataProvider(value string) bool {
@@ -211,6 +252,8 @@ func validBaseColor(value string) bool {
 	}
 }
 func (a *App) SaveSettings(s Settings) error {
+	s.AniDB = "aniloom"
+
 	if s.Theme == "" {
 		s.Theme = "dark"
 	}
@@ -489,6 +532,55 @@ func (a *App) SetAniDBSessionPassword(password string) {
 	} else {
 		a.updateAniDBUDPStatus("not-checked", "Configured, but UDP access has not been tested in this session")
 	}
+}
+
+func (a *App) ConfigureAniDBSessionPassword(
+	password string,
+	remember bool,
+) error {
+	if remember {
+		if password == "" {
+			savedPassword, found, err := loadAniDBSecret()
+			if err != nil {
+				return fmt.Errorf(
+					"restore saved AniDB password: %w",
+					err,
+				)
+			}
+			if !found {
+				return errors.New(
+					"enter an AniDB session password before enabling secure storage",
+				)
+			}
+			password = savedPassword
+		} else if err := saveAniDBSecret(password); err != nil {
+			return fmt.Errorf(
+				"save AniDB password securely: %w",
+				err,
+			)
+		}
+	} else if err := deleteAniDBSecret(); err != nil {
+		return fmt.Errorf(
+			"remove saved AniDB password: %w",
+			err,
+		)
+	}
+
+	a.SetAniDBSessionPassword(password)
+	return nil
+}
+
+func (a *App) HasSavedAniDBSessionPassword() bool {
+	_, found, err := loadAniDBSecret()
+	return err == nil && found
+}
+
+func (a *App) ForgetSavedAniDBSessionPassword() error {
+	if err := deleteAniDBSecret(); err != nil {
+		return err
+	}
+	a.SetAniDBSessionPassword("")
+	return nil
 }
 func (a *App) updateAniDBUDPStatus(status, message string) {
 	a.aniDBStatusMu.Lock()

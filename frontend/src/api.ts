@@ -19,6 +19,11 @@ export const api = {
   saveSettings: (s: any) => app()?.SaveSettings(s),
   setAniDBSessionPassword: (password: string) =>
     app()?.SetAniDBSessionPassword(password),
+  configureAniDBSessionPassword: (password: string, remember: boolean) =>
+    app()?.ConfigureAniDBSessionPassword(password, remember),
+  hasSavedAniDBSessionPassword: () => app()?.HasSavedAniDBSessionPassword(),
+  forgetSavedAniDBSessionPassword: () =>
+    app()?.ForgetSavedAniDBSessionPassword(),
   settingsPath: () => app()?.SettingsPath(),
   appVersion: () => app()?.AppVersion(),
   checkForUpdates: () => app()?.CheckForUpdates(),

@@ -14,6 +14,8 @@ export function ProviderSettingsTab({
   onChange,
   onValidate,
   focusCredential,
+  aniDBPasswordSaved,
+  onForgetAniDBPassword,
   selectCollisionBoundary,
 }: {
   draft: AppConfig;
@@ -22,6 +24,8 @@ export function ProviderSettingsTab({
   onChange: (v: AppConfig) => void;
   onValidate: (k: CredentialKey) => void;
   focusCredential: CredentialKey | null;
+  aniDBPasswordSaved: boolean;
+  onForgetAniDBPassword: () => void;
   selectCollisionBoundary?: HTMLElement | null;
 }) {
   const credentialRefs = useRef<
@@ -96,7 +100,8 @@ export function ProviderSettingsTab({
             (provider) => provider.credential === item.key,
           );
           const aniDBUsernameReady = Boolean(draft.anidbUsername.trim());
-          const aniDBPasswordReady = Boolean(draft.anidbPassword);
+          const aniDBPasswordReady =
+            Boolean(draft.anidbPassword) || aniDBPasswordSaved;
           const aniDBUDPReady = aniDBUsernameReady && aniDBPasswordReady;
           const validationMessage = valid[item.key] || "";
           const validationChecking = validationMessage.startsWith("Checking");
@@ -138,16 +143,6 @@ export function ProviderSettingsTab({
                   <span className="grid gap-1.5 md:col-span-2">
                     <input
                       type="text"
-                      autoComplete="off"
-                      className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! font-mono! text-[11.5px]!"
-                      value={draft.anidb}
-                      placeholder="Client identifier"
-                      onChange={(e) =>
-                        onChange({ ...draft, anidb: e.target.value })
-                      }
-                    />
-                    <input
-                      type="text"
                       autoComplete="username"
                       className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! text-[11.5px]!"
                       value={draft.anidbUsername}
@@ -161,16 +156,50 @@ export function ProviderSettingsTab({
                       autoComplete="current-password"
                       className="h-8! min-h-8! min-w-0! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! font-mono! text-[11.5px]!"
                       value={draft.anidbPassword}
-                      placeholder="Session password (not saved)"
+                      placeholder={
+                        aniDBPasswordSaved
+                          ? "Saved securely for this Windows account"
+                          : "Session password"
+                      }
                       onChange={(e) =>
-                        onChange({ ...draft, anidbPassword: e.target.value })
+                        onChange({
+                          ...draft,
+                          anidbPassword: e.target.value,
+                        })
                       }
                     />
+                    <label className="flex cursor-pointer items-center gap-2 text-[11px] font-normal text-[var(--secondary)]">
+                      <input
+                        type="checkbox"
+                        className="h-4! min-h-4! w-4! min-w-4! shrink-0! p-0!"
+                        checked={draft.rememberAniDBPassword}
+                        onChange={(event) =>
+                          onChange({
+                            ...draft,
+                            rememberAniDBPassword: event.target.checked,
+                          })
+                        }
+                      />
+                      Remember session password securely on this device
+                    </label>
+                    {aniDBPasswordSaved ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-[var(--surface2)] px-2.5 py-2">
+                        <small className="font-normal text-[var(--success)]">
+                          Saved securely for this Windows account
+                        </small>
+                        <button
+                          type="button"
+                          className="h-7! min-h-7! rounded-md! border! border-[var(--border)]! px-2.5! text-[11px]!"
+                          onClick={onForgetAniDBPassword}
+                        >
+                          Remove saved password
+                        </button>
+                      </div>
+                    ) : null}
                     <small className="font-normal text-[var(--muted)]">
-                      The password stays in memory only and must be re-entered
-                      after restarting AniLoom. Validation currently confirms
-                      HTTP metadata access; UDP status is reported when episode
-                      titles are loaded.
+                      Windows protects remembered passwords for the current
+                      Windows account. When remembering is disabled, the
+                      password remains in memory only until AniLoom closes.
                     </small>
                   </span>
                 ) : (

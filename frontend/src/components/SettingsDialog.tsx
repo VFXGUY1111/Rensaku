@@ -60,6 +60,8 @@ type Props = {
   onUseFullMetadataTitleChange: (checked: boolean) => void;
   onValidate: (key: CredentialKey) => void;
   focusCredential: CredentialKey | null;
+  aniDBPasswordSaved: boolean;
+  onForgetAniDBPassword: () => void;
   onCheckAllSources: () => void;
   onCancel: () => void;
   onSave: () => void;
@@ -164,6 +166,8 @@ export function SettingsDialog(p: Props) {
                   onChange={p.onDraftChange}
                   onValidate={p.onValidate}
                   focusCredential={p.focusCredential}
+                  aniDBPasswordSaved={p.aniDBPasswordSaved}
+                  onForgetAniDBPassword={p.onForgetAniDBPassword}
                   selectCollisionBoundary={dialogBoundaryRef.current}
                 />
               )}

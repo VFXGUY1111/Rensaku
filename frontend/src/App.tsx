@@ -76,6 +76,7 @@ type Config = {
   anidb: string;
   anidbUsername: string;
   anidbPassword: string;
+  rememberAniDBPassword: boolean;
 };
 
 type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
@@ -114,9 +115,10 @@ const defaults: Config = {
   tvdb: "",
   omdb: "",
   mal: "",
-  anidb: "",
+  anidb: "aniloom",
   anidbUsername: "",
   anidbPassword: "",
+  rememberAniDBPassword: false,
 };
 
 const accentChoices = [
@@ -583,6 +585,7 @@ export default function App() {
   }
 
   const [valid, setValid] = useState<Record<string, string>>({});
+  const [aniDBPasswordSaved, setAniDBPasswordSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [rowsBeforeRename, setRowsBeforeRename] = useState<
@@ -811,6 +814,9 @@ export default function App() {
           providers.find(
             (item) => item.name === merged.defaultMetadataProvider,
           ) ?? providers[0],
+        );
+        setAniDBPasswordSaved(
+          Boolean(await api.hasSavedAniDBSessionPassword()),
         );
         const version = await api.appVersion();
         if (version) setAppVersion(version);
@@ -2140,8 +2146,12 @@ export default function App() {
     };
 
     try {
-      await api.setAniDBSessionPassword(nextSettings.anidbPassword);
+      await api.configureAniDBSessionPassword(
+        nextSettings.anidbPassword,
+        nextSettings.rememberAniDBPassword,
+      );
       await api.saveSettings(nextSettings);
+      setAniDBPasswordSaved(Boolean(await api.hasSavedAniDBSessionPassword()));
       localStorage.setItem("aniloom-added-fonts", JSON.stringify(addedFonts));
       localStorage.setItem("aniloom-custom-naming", customNaming);
       localStorage.setItem("aniloom-filename-format", format);
@@ -3148,6 +3158,28 @@ export default function App() {
           onUseFullMetadataTitleChange={setUseFullMetadataTitle}
           onValidate={(key) => void validate(key)}
           focusCredential={focusCredential}
+          aniDBPasswordSaved={aniDBPasswordSaved}
+          onForgetAniDBPassword={() => {
+            void api
+              .forgetSavedAniDBSessionPassword()
+              .then(() => {
+                setAniDBPasswordSaved(false);
+                setDraft((current) => ({
+                  ...current,
+                  anidbPassword: "",
+                  rememberAniDBPassword: false,
+                }));
+                setSettings((current) => ({
+                  ...current,
+                  anidbPassword: "",
+                  rememberAniDBPassword: false,
+                }));
+                setStatus("Saved AniDB password removed.");
+              })
+              .catch((error: unknown) => {
+                setStatus(`Could not forget AniDB password: ${String(error)}`);
+              });
+          }}
           onCheckAllSources={() => void checkAllSources()}
           onCancel={cancelSettings}
           onSave={() => void saveSettings()}

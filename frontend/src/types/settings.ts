@@ -17,6 +17,7 @@ export type AppConfig = {
   anidb: string;
   anidbUsername: string;
   anidbPassword: string;
+  rememberAniDBPassword: boolean;
 };
 export type AccentChoice = { value: string; label: string; color: string };
 export type FormatChoice = { value: string; label: string };

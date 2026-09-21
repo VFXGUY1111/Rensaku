@@ -18,7 +18,7 @@ textarea {
 }
 
 button,
-input,
+input:not([type="checkbox"]):not([type="radio"]),
 select {
   height: 31px;
   min-height: 31px;
@@ -61,7 +61,7 @@ button:hover:not(:disabled) {
   border-color: var(--border-strong) !important;
 }
 
-input:focus,
+input:not([type="checkbox"]):not([type="radio"]):focus,
 select:focus,
 textarea:focus {
   outline: none;
