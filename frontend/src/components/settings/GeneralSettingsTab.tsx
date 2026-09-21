@@ -44,7 +44,7 @@ export function GeneralSettingsTab({
       </header>
       <div className="grid grid-cols-[minmax(250px,330px)_minmax(220px,1fr)] items-start gap-[26px] max-[720px]:grid-cols-1">
         <div className="grid min-w-0 gap-[13px]">
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-[128px_128px] gap-2.5">
             <label className={field}>
               <span>Mode</span>
               <PolishedSelect
@@ -76,7 +76,7 @@ export function GeneralSettingsTab({
               />
             </label>
           </div>
-          <label className={`${field} max-w-[158px]`}>
+          <label className={`${field} max-w-[128px]`}>
             <span>Accent</span>
             <PolishedSelect
               value={draft.accent}
@@ -98,11 +98,12 @@ export function GeneralSettingsTab({
                   fontFamily: font,
                 }))}
                 onChange={(font) => onChange({ ...draft, font })}
+                contentClassName="font-select-content"
                 collisionBoundary={selectCollisionBoundary}
               />
               <button
                 type="button"
-                className="inline-flex h-8 min-h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs"
+                className="inline-flex h-[36px]! min-h-[36px]! w-[106px]! min-w-[106px]! items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[14px]!"
                 onClick={onAddFont}
               >
                 <Plus className="h-3.5 w-3.5" />

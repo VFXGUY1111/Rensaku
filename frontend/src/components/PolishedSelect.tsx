@@ -1,5 +1,5 @@
 import * as Select from "@radix-ui/react-select";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type { ReactNode } from "react";
 import { SelectOptionLogo } from "./SelectOptionLogo";
 
@@ -108,7 +108,7 @@ export function PolishedSelect({
           onPointerLeave={() => onPreviewEnd?.()}
         >
           <Select.ScrollUpButton className="polished-select-scroll-button">
-            ▲
+            <ChevronUp />
           </Select.ScrollUpButton>
 
           <Select.Viewport className="polished-select-viewport">
@@ -164,7 +164,7 @@ export function PolishedSelect({
           </Select.Viewport>
 
           <Select.ScrollDownButton className="polished-select-scroll-button">
-            ▼
+            <ChevronDown />
           </Select.ScrollDownButton>
         </Select.Content>
       </Select.Portal>
