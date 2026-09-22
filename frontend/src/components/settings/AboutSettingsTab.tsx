@@ -1,4 +1,12 @@
-import { CircleAlert, CircleCheck, Clock3, RefreshCw } from "lucide-react";
+import {
+  CircleAlert,
+  CircleCheck,
+  Clock3,
+  Download,
+  FolderOpen,
+  RefreshCw,
+  Upload,
+} from "lucide-react";
 import type { UpdateCheckState } from "../../types/updates";
 
 export function AboutSettingsTab({
@@ -6,12 +14,20 @@ export function AboutSettingsTab({
   updateState,
   updateMessage,
   onCheckUpdates,
+  settingsDataBusy,
+  onExportSettings,
+  onRestoreSettings,
+  onOpenConfigFolder,
   onVersionClick,
 }: {
   version: string;
   updateState: UpdateCheckState;
   updateMessage: string;
   onCheckUpdates: () => void;
+  settingsDataBusy: boolean;
+  onExportSettings: () => void;
+  onRestoreSettings: () => void;
+  onOpenConfigFolder: () => void;
   onVersionClick: () => void;
 }) {
   const statusTone =
@@ -95,6 +111,44 @@ export function AboutSettingsTab({
               }`}
             />
             {updateState === "checking" ? "Checking..." : "Check for updates"}
+          </button>
+        </div>
+      </div>
+      <div className="grid gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div>
+          <strong className="text-sm">Settings data</strong>
+          <p className="mt-1 mb-0 text-[11px] text-[var(--muted)]">
+            Export or restore non-secret preferences. Provider credentials and
+            the saved AniDB password are never included in backups.
+          </p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <button
+            type="button"
+            className="inline-flex! h-9! items-center! justify-center! gap-2!"
+            disabled={settingsDataBusy}
+            onClick={onExportSettings}
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export Backup
+          </button>
+          <button
+            type="button"
+            className="inline-flex! h-9! items-center! justify-center! gap-2!"
+            disabled={settingsDataBusy}
+            onClick={onRestoreSettings}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Restore Backup
+          </button>
+          <button
+            type="button"
+            className="inline-flex! h-9! items-center! justify-center! gap-2!"
+            disabled={settingsDataBusy}
+            onClick={onOpenConfigFolder}
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            Open Config Folder
           </button>
         </div>
       </div>

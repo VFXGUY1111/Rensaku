@@ -1,11 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   Activity,
   Database,
   Info,
   Save,
+  RotateCcw,
   SlidersHorizontal,
   Tags,
   X,
@@ -52,6 +53,11 @@ type Props = {
   updateState: import("../types/updates").UpdateCheckState;
   updateMessage: string;
   onCheckUpdates: () => void;
+  settingsDataBusy: boolean;
+  onResetDefaults: () => void;
+  onExportSettings: () => void;
+  onRestoreSettings: () => void;
+  onOpenConfigFolder: () => void;
   onVersionClick: () => void;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (value: string) => void;
@@ -84,6 +90,7 @@ const button =
   "inline-flex h-8 min-h-8 min-w-[90px] items-center justify-center gap-[7px] rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-[550] text-[var(--text)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60";
 export function SettingsDialog(p: Props) {
   const dialogBoundaryRef = useRef<HTMLDivElement>(null);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
   return (
     <Dialog.Root open={p.open} onOpenChange={p.onOpenChange}>
@@ -184,6 +191,10 @@ export function SettingsDialog(p: Props) {
                   updateState={p.updateState}
                   updateMessage={p.updateMessage}
                   onCheckUpdates={p.onCheckUpdates}
+                  settingsDataBusy={p.settingsDataBusy}
+                  onExportSettings={p.onExportSettings}
+                  onRestoreSettings={p.onRestoreSettings}
+                  onOpenConfigFolder={p.onOpenConfigFolder}
                   onVersionClick={p.onVersionClick}
                 />
               )}
@@ -204,6 +215,15 @@ export function SettingsDialog(p: Props) {
               </button>
             ) : (
               <>
+                <button
+                  type="button"
+                  className={`${button} mr-auto`}
+                  disabled={p.busy}
+                  onClick={() => setResetConfirmOpen(true)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset to Defaults
+                </button>
                 <button type="button" className={button} onClick={p.onCancel}>
                   Cancel
                 </button>
@@ -220,6 +240,41 @@ export function SettingsDialog(p: Props) {
             )}
           </div>
         </Dialog.Content>
+        <Dialog.Root open={resetConfirmOpen} onOpenChange={setResetConfirmOpen}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="aniloom-dialog-overlay fixed inset-0 z-[10010] bg-black/50" />
+            <Dialog.Content className="aniloom-dialog-content fixed top-1/2 left-1/2 z-[10012] w-[min(420px,calc(100vw-36px))] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-[var(--border)] bg-[var(--panel)] p-5 shadow-[0_28px_90px_rgb(0_0_0/58%)] focus:outline-none">
+              <Dialog.Title className="m-0 text-base font-[650]">
+                Reset settings to defaults?
+              </Dialog.Title>
+              <Dialog.Description className="mt-2 text-[11.5px] leading-5 text-[var(--muted)]">
+                Appearance, naming, sound, updates, and the default provider
+                will reset. Provider credentials, the saved AniDB password, and
+                added fonts will be kept. Save Changes is required to apply the
+                reset.
+              </Dialog.Description>
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => setResetConfirmOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={`${button} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]!`}
+                  onClick={() => {
+                    p.onResetDefaults();
+                    setResetConfirmOpen(false);
+                  }}
+                >
+                  Reset
+                </button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
       </Dialog.Portal>
     </Dialog.Root>
   );

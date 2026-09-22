@@ -77,6 +77,7 @@ type Config = {
   anidbUsername: string;
   anidbPassword: string;
   rememberAniDBPassword: boolean;
+  renameConflictBehavior: "stop" | "skip" | "suffix";
 };
 
 type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
@@ -103,10 +104,10 @@ type SourceStatus = {
 };
 
 const defaults: Config = {
-  theme: "dark",
+  theme: "system",
   baseColor: "neutral",
   defaultMetadataProvider: "TVmaze",
-  accent: "blue",
+  accent: "sky",
   font: "Google Sans",
   customFont: "",
   soundEffects: true,
@@ -119,6 +120,7 @@ const defaults: Config = {
   anidbUsername: "",
   anidbPassword: "",
   rememberAniDBPassword: false,
+  renameConflictBehavior: "stop",
 };
 
 const accentChoices = [
@@ -587,6 +589,7 @@ export default function App() {
   const [valid, setValid] = useState<Record<string, string>>({});
   const [aniDBPasswordSaved, setAniDBPasswordSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [settingsDataBusy, setSettingsDataBusy] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [rowsBeforeRename, setRowsBeforeRename] = useState<
     FilenameRow[] | null
@@ -973,7 +976,45 @@ export default function App() {
             .length,
     [rows, seasonMismatch],
   );
+  const duplicateRenameTargets = useMemo(() => {
+    const pendingRows = rows.filter(
+      (row) => row.included && row.original !== row.newName,
+    );
+    const conflicts = new Map<
+      string,
+      {
+        target: string;
+        sources: string[];
+        existingTarget?: string;
+      }
+    >();
 
+    for (const row of pendingRows) {
+      const key = row.newName.trim().toLowerCase();
+      if (!key) continue;
+
+      const matchingSources = pendingRows.filter(
+        (candidate) => candidate.newName.trim().toLowerCase() === key,
+      );
+      const existingOwner = rows.find(
+        (candidate) =>
+          candidate.fullPath !== row.fullPath &&
+          candidate.original.trim().toLowerCase() === key,
+      );
+
+      if (matchingSources.length < 2 && !existingOwner) continue;
+
+      conflicts.set(key, {
+        target: row.newName,
+        sources: Array.from(
+          new Set(matchingSources.map((candidate) => candidate.original)),
+        ),
+        existingTarget: existingOwner?.original,
+      });
+    }
+
+    return Array.from(conflicts.values());
+  }, [rows]);
   const maxFirstEpisode = useMemo(() => {
     const includedRows = rows.filter((row) => row.included);
     if (!includedRows.length) return 9999;
@@ -1259,9 +1300,18 @@ export default function App() {
         ]),
       );
 
-      setRows(finalRows);
-      setCanUndo(false);
-      setRowsBeforeRename(null);
+      const preserveCompletedRename =
+        reason === "focus" && canUndo && !folderContentsChanged;
+
+      if (!preserveCompletedRename) {
+        setRows(finalRows);
+      }
+
+      if (folderContentsChanged) {
+        setCanUndo(false);
+        setRowsBeforeRename(null);
+      }
+
       if (reason === "manual") {
         manualRefreshSuccessMessage = `Folder refreshed: ${finalRows.length} MKV file${
           finalRows.length === 1 ? "" : "s"
@@ -2028,8 +2078,11 @@ export default function App() {
         ...row,
       }));
 
-      const result = await api.rename(rows);
-      const renamedCount = Number(result ?? 0);
+      const result = await api.rename(rows, settings.renameConflictBehavior);
+      const renamedPairs = Array.isArray(result?.renamed) ? result.renamed : [];
+      const skippedFiles = Array.isArray(result?.skipped) ? result.skipped : [];
+      const resolvedConflicts = Number(result?.resolvedConflicts ?? 0);
+      const renamedCount = renamedPairs.length;
 
       setRenameConfirmOpen(false);
 
@@ -2040,19 +2093,28 @@ export default function App() {
 
       setRowsBeforeRename(previousRows);
 
+      const renamedByOldPath = new Map<string, string>(
+        renamedPairs.map(
+          (pair: { old: string; new: string }): [string, string] => [
+            String(pair.old).replace(/\\/g, "/").toLowerCase(),
+            String(pair.new),
+          ],
+        ),
+      );
       setRows((current) =>
         current.map((row) => {
-          const filenameChanged = row.included && row.original !== row.newName;
+          const destination = renamedByOldPath.get(
+            row.fullPath.replace(/\\/g, "/").toLowerCase(),
+          );
+          if (!destination) return row;
 
-          if (!filenameChanged) {
-            return row;
-          }
+          const finalName = destination.split(/[\\/]/).pop() || row.newName;
 
           return {
             ...row,
-            original: row.newName,
-            fullPath: replacePathFilename(row.fullPath, row.newName),
-            newName: row.newName,
+            original: finalName,
+            fullPath: destination,
+            newName: finalName,
           };
         }),
       );
@@ -2060,9 +2122,15 @@ export default function App() {
       setCanUndo(true);
 
       setStatus(
-        `Renamed ${renamedCount} file${
-          renamedCount === 1 ? "" : "s"
-        } successfully.`,
+        `Renamed ${renamedCount} file${renamedCount === 1 ? "" : "s"}${
+          skippedFiles.length
+            ? `; skipped ${skippedFiles.length} conflict${skippedFiles.length === 1 ? "" : "s"}`
+            : ""
+        }${
+          resolvedConflicts
+            ? `; resolved ${resolvedConflicts} conflict${resolvedConflicts === 1 ? "" : "s"} with numeric suffixes`
+            : ""
+        }.`,
       );
 
       playSuccessSound();
@@ -2168,6 +2236,11 @@ export default function App() {
 
       setSettings(nextSettings);
       setDraft(nextSettings);
+      setProvider(
+        providers.find(
+          (item) => item.name === nextSettings.defaultMetadataProvider,
+        ) ?? providers[0],
+      );
       setSettingsOpen(false);
       setStatus("Settings saved.");
     } catch (error) {
@@ -2203,6 +2276,91 @@ export default function App() {
         [key]: `✕ ${String(error)}`,
       }));
       playErrorSound();
+    }
+  }
+
+  function resetSettingsDraft() {
+    setDraft({
+      ...defaults,
+      tmdb: settings.tmdb,
+      tvdb: settings.tvdb,
+      omdb: settings.omdb,
+      mal: settings.mal,
+      anidb: "aniloom",
+      anidbUsername: settings.anidbUsername,
+      anidbPassword: "",
+      rememberAniDBPassword: settings.rememberAniDBPassword,
+    });
+    setCustomNaming(DEFAULT_CUSTOM_TEMPLATE);
+    setFormat(formats[0].value);
+    setQuotes(false);
+    setUseFullMetadataTitle(false);
+    setStatus("Defaults prepared. Save Changes to apply them.");
+  }
+
+  async function exportSettingsBackup() {
+    setSettingsDataBusy(true);
+    try {
+      const exported = await api.exportSettingsBackup({
+        addedFonts,
+        customNaming,
+        filenameFormat: format,
+        filenameQuotes: quotes,
+        fullMetadataTitle: useFullMetadataTitle,
+      });
+      if (exported) setStatus("Settings backup exported.");
+    } catch (error) {
+      setStatus(`Could not export settings backup: ${String(error)}`);
+    } finally {
+      setSettingsDataBusy(false);
+    }
+  }
+
+  async function restoreSettingsBackup() {
+    setSettingsDataBusy(true);
+    try {
+      const backup = await api.restoreSettingsBackup();
+      if (!backup?.settings) return;
+      const restored = { ...defaults, ...backup.settings } as Config;
+      setSettings(restored);
+      setDraft(restored);
+      setAddedFonts(Array.isArray(backup.addedFonts) ? backup.addedFonts : []);
+      setCustomNaming(backup.customNaming || DEFAULT_CUSTOM_TEMPLATE);
+      setFormat(backup.filenameFormat || formats[0].value);
+      setQuotes(Boolean(backup.filenameQuotes));
+      setUseFullMetadataTitle(Boolean(backup.fullMetadataTitle));
+      localStorage.setItem(
+        "aniloom-added-fonts",
+        JSON.stringify(backup.addedFonts || []),
+      );
+      localStorage.setItem(
+        "aniloom-custom-naming",
+        backup.customNaming || DEFAULT_CUSTOM_TEMPLATE,
+      );
+      localStorage.setItem(
+        "aniloom-filename-format",
+        backup.filenameFormat || formats[0].value,
+      );
+      localStorage.setItem(
+        "aniloom-filename-quotes",
+        String(Boolean(backup.filenameQuotes)),
+      );
+      localStorage.setItem(
+        "aniloom-full-metadata-title",
+        String(Boolean(backup.fullMetadataTitle)),
+      );
+      setProvider(
+        providers.find(
+          (item) => item.name === restored.defaultMetadataProvider,
+        ) ?? providers[0],
+      );
+      setStatus(
+        "Settings backup restored. Provider credentials were preserved.",
+      );
+    } catch (error) {
+      setStatus(`Could not restore settings backup: ${String(error)}`);
+    } finally {
+      setSettingsDataBusy(false);
     }
   }
 
@@ -3093,10 +3251,12 @@ export default function App() {
         />
         <RenameConfirmDialog
           open={renameConfirmOpen}
-          ready={ready}
+          ready={pendingRenameCount}
           title={title}
           season={season}
+          duplicateTargets={duplicateRenameTargets}
           onOpenChange={setRenameConfirmOpen}
+          conflictBehavior={settings.renameConflictBehavior}
           onConfirm={() => void rename()}
         />
 
@@ -3136,6 +3296,11 @@ export default function App() {
           updateState={updateState}
           updateMessage={updateMessage}
           onCheckUpdates={() => void checkForUpdates(true)}
+          settingsDataBusy={settingsDataBusy}
+          onResetDefaults={resetSettingsDraft}
+          onExportSettings={() => void exportSettingsBackup()}
+          onRestoreSettings={() => void restoreSettingsBackup()}
+          onOpenConfigFolder={() => void api.openConfigFolder()}
           onVersionClick={() => {
             if (updateInfo?.updateAvailable) setUpdateDialogOpen(true);
             else api.openAniLoomReleases();

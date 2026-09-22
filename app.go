@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -56,6 +58,12 @@ type RenamePair struct {
 	Old string `json:"old"`
 	New string `json:"new"`
 }
+
+type RenameResult struct {
+	Renamed           []RenamePair `json:"renamed"`
+	Skipped           []string     `json:"skipped"`
+	ResolvedConflicts int          `json:"resolvedConflicts"`
+}
 type Settings struct {
 	Theme                   string `json:"theme"`
 	BaseColor               string `json:"baseColor"`
@@ -66,14 +74,34 @@ type Settings struct {
 	SoundEffects            bool   `json:"soundEffects"`
 	UpdateNotifications     bool   `json:"updateNotifications"`
 
-	TMDB                  string `json:"tmdb"`
-	TVDB                  string `json:"tvdb"`
-	OMDB                  string `json:"omdb"`
-	MAL                   string `json:"mal"`
-	AniDB                 string `json:"anidb"`
-	AniDBUsername         string `json:"anidbUsername"`
-	RememberAniDBPassword bool   `json:"rememberAniDBPassword"`
+	TMDB                   string `json:"tmdb"`
+	TVDB                   string `json:"tvdb"`
+	OMDB                   string `json:"omdb"`
+	MAL                    string `json:"mal"`
+	AniDB                  string `json:"anidb"`
+	AniDBUsername          string `json:"anidbUsername"`
+	RememberAniDBPassword  bool   `json:"rememberAniDBPassword"`
+	RenameConflictBehavior string `json:"renameConflictBehavior"`
 }
+
+type SettingsBackup struct {
+	Version           int      `json:"version"`
+	Settings          Settings `json:"settings"`
+	AddedFonts        []string `json:"addedFonts"`
+	CustomNaming      string   `json:"customNaming"`
+	FilenameFormat    string   `json:"filenameFormat"`
+	FilenameQuotes    bool     `json:"filenameQuotes"`
+	FullMetadataTitle bool     `json:"fullMetadataTitle"`
+}
+
+type SettingsBackupPayload struct {
+	AddedFonts        []string `json:"addedFonts"`
+	CustomNaming      string   `json:"customNaming"`
+	FilenameFormat    string   `json:"filenameFormat"`
+	FilenameQuotes    bool     `json:"filenameQuotes"`
+	FullMetadataTitle bool     `json:"fullMetadataTitle"`
+}
+
 type ValidationResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
@@ -187,10 +215,10 @@ func appDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d,
 func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
 func defaultSettings() Settings {
 	return Settings{
-		Theme:                   "dark",
+		Theme:                   "system",
 		BaseColor:               "neutral",
 		DefaultMetadataProvider: "TVmaze",
-		Accent:                  "blue",
+		Accent:                  "sky",
 		Font:                    "Google Sans",
 		CustomFont:              "",
 		SoundEffects:            true,
@@ -201,6 +229,7 @@ func defaultSettings() Settings {
 		MAL:                     "",
 		AniDB:                   "aniloom",
 		RememberAniDBPassword:   false,
+		RenameConflictBehavior:  "stop",
 	}
 }
 func (a *App) LoadSettings() Settings {
@@ -215,7 +244,7 @@ func (a *App) LoadSettings() Settings {
 		return defaultSettings()
 	}
 	if s.Theme == "" {
-		s.Theme = "dark"
+		s.Theme = "system"
 	}
 	if !validBaseColor(s.BaseColor) {
 		s.BaseColor = "neutral"
@@ -224,11 +253,15 @@ func (a *App) LoadSettings() Settings {
 		s.DefaultMetadataProvider = "TVmaze"
 	}
 	if s.Accent == "" {
-		s.Accent = "blue"
+		s.Accent = "sky"
 	}
 
 	if s.Font == "" {
 		s.Font = "Google Sans"
+	}
+
+	if !validRenameConflictBehavior(s.RenameConflictBehavior) {
+		s.RenameConflictBehavior = "stop"
 	}
 
 	s.AniDB = "aniloom"
@@ -237,6 +270,15 @@ func (a *App) LoadSettings() Settings {
 func validMetadataProvider(value string) bool {
 	switch value {
 	case "TVmaze", "MyAnimeList", "AniList", "Kitsu", "TheMovieDB", "TheTVDB", "OMDb", "AniDB":
+		return true
+	default:
+		return false
+	}
+}
+
+func validRenameConflictBehavior(value string) bool {
+	switch value {
+	case "stop", "skip", "suffix":
 		return true
 	default:
 		return false
@@ -272,6 +314,10 @@ func (a *App) SaveSettings(s Settings) error {
 		s.Font = "Google Sans"
 	}
 
+	if !validRenameConflictBehavior(s.RenameConflictBehavior) {
+		s.RenameConflictBehavior = "stop"
+	}
+
 	if err := os.MkdirAll(appDir(), 0700); err != nil {
 		return err
 	}
@@ -287,6 +333,100 @@ func (a *App) SaveSettings(s Settings) error {
 		0600,
 	)
 }
+
+func backupSafeSettings(settings Settings) Settings {
+	settings.TMDB = ""
+	settings.TVDB = ""
+	settings.OMDB = ""
+	settings.MAL = ""
+	settings.AniDBUsername = ""
+	settings.RememberAniDBPassword = false
+	settings.AniDB = "aniloom"
+	return settings
+}
+
+func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) {
+	backup := SettingsBackup{
+		Version:           1,
+		Settings:          backupSafeSettings(a.LoadSettings()),
+		AddedFonts:        payload.AddedFonts,
+		CustomNaming:      payload.CustomNaming,
+		FilenameFormat:    payload.FilenameFormat,
+		FilenameQuotes:    payload.FilenameQuotes,
+		FullMetadataTitle: payload.FullMetadataTitle,
+	}
+	data, err := json.MarshalIndent(backup, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	encoded := base64.StdEncoding.EncodeToString(data)
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Export AniLoom settings backup",
+		DefaultFilename: "aniloom-settings-backup.json",
+		Filters:         []runtime.FileFilter{{DisplayName: "JSON backup", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return false, err
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(path, decoded, 0600); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (a *App) RestoreSettingsBackup() (SettingsBackup, error) {
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   "Restore AniLoom settings backup",
+		Filters: []runtime.FileFilter{{DisplayName: "JSON backup", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return SettingsBackup{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return SettingsBackup{}, err
+	}
+	var backup SettingsBackup
+	if err := json.Unmarshal(data, &backup); err != nil {
+		return SettingsBackup{}, errors.New("invalid AniLoom settings backup")
+	}
+	if backup.Version != 1 {
+		return SettingsBackup{}, errors.New("unsupported AniLoom settings backup version")
+	}
+	current := a.LoadSettings()
+	restored := backup.Settings
+	restored.TMDB = current.TMDB
+	restored.TVDB = current.TVDB
+	restored.OMDB = current.OMDB
+	restored.MAL = current.MAL
+	restored.AniDBUsername = current.AniDBUsername
+	restored.RememberAniDBPassword = current.RememberAniDBPassword
+	restored.AniDB = "aniloom"
+	if err := a.SaveSettings(restored); err != nil {
+		return SettingsBackup{}, err
+	}
+	backup.Settings = restored
+	return backup, nil
+}
+
+func (a *App) OpenConfigFolder() error {
+	configDir := appDir()
+
+	if err := os.MkdirAll(configDir, 0700); err != nil {
+		return fmt.Errorf("create configuration folder: %w", err)
+	}
+
+	if err := exec.Command("explorer.exe", configDir).Start(); err != nil {
+		return fmt.Errorf("open configuration folder: %w", err)
+	}
+
+	return nil
+}
+
 func (a *App) SettingsPath() string { return settingsPath() }
 func (a *App) AppVersion() string   { return a.version }
 func (a *App) CheckForUpdates() (appupdate.Result, error) {
@@ -796,123 +936,118 @@ func (a *App) BuildPreview(
 
 	return rows
 }
-func (a *App) Rename(rows []FileRow) (int, error) {
-	if a.folder == "" {
-		return 0, errors.New("select a folder first")
+func availableConflictDestination(destination string, reserved map[string]bool) (string, error) {
+	extension := filepath.Ext(destination)
+	base := strings.TrimSuffix(destination, extension)
+	for index := 2; index < 10000; index++ {
+		candidate := fmt.Sprintf("%s (%d)%s", base, index, extension)
+		normalized := strings.ToLower(filepath.Clean(candidate))
+		if reserved[normalized] {
+			continue
+		}
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
+		}
 	}
+	return "", errors.New("could not find an available numeric filename suffix")
+}
 
-	seen := map[string]bool{}
+func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
+	result := RenameResult{Renamed: []RenamePair{}, Skipped: []string{}}
+	if a.folder == "" {
+		return result, errors.New("select a folder first")
+	}
+	if !validRenameConflictBehavior(behavior) {
+		behavior = "stop"
+	}
+	reserved := map[string]bool{}
 	var todo []RenamePair
-
 	for _, row := range rows {
 		if !row.Included {
 			continue
 		}
-
-		destination := filepath.Join(
-			a.folder,
-			row.NewName,
-		)
-
-		normalizedDestination :=
-			strings.ToLower(destination)
-
-		if seen[normalizedDestination] {
-			return 0, errors.New(
-				"duplicate target filename: " +
-					row.NewName,
-			)
-		}
-
-		seen[normalizedDestination] = true
-
-		/*
-			The current filename already matches the proposed filename.
-			Nothing needs to be renamed for this row.
-		*/
-		if filepath.Clean(row.FullPath) ==
-			filepath.Clean(destination) {
+		destination := filepath.Join(a.folder, row.NewName)
+		if filepath.Clean(row.FullPath) == filepath.Clean(destination) {
 			continue
 		}
-
+		normalized := strings.ToLower(filepath.Clean(destination))
+		if reserved[normalized] {
+			switch behavior {
+			case "skip":
+				result.Skipped = append(result.Skipped, row.Original)
+				continue
+			case "suffix":
+				var suffixErr error
+				destination, suffixErr = availableConflictDestination(destination, reserved)
+				if suffixErr != nil {
+					return result, suffixErr
+				}
+				normalized = strings.ToLower(filepath.Clean(destination))
+				result.ResolvedConflicts++
+			default:
+				return result, errors.New("duplicate target filename: " + row.NewName)
+			}
+		}
 		if _, err := os.Stat(destination); err == nil {
-			return 0, errors.New(
-				"target already exists: " +
-					row.NewName,
-			)
+			switch behavior {
+			case "skip":
+				result.Skipped = append(result.Skipped, row.Original)
+				continue
+			case "suffix":
+				var suffixErr error
+				destination, suffixErr = availableConflictDestination(destination, reserved)
+				if suffixErr != nil {
+					return result, suffixErr
+				}
+				normalized = strings.ToLower(filepath.Clean(destination))
+				result.ResolvedConflicts++
+			default:
+				return result, errors.New("target already exists: " + row.NewName)
+			}
 		} else if !os.IsNotExist(err) {
-			return 0, err
+			return result, err
 		}
-
-		todo = append(
-			todo,
-			RenamePair{
-				Old: row.FullPath,
-				New: destination,
-			},
-		)
+		if reserved[normalized] {
+			return result, errors.New("duplicate target filename: " + filepath.Base(destination))
+		}
+		reserved[normalized] = true
+		todo = append(todo, RenamePair{Old: row.FullPath, New: destination})
 	}
-
-	/*
-		Every selected filename already matches its destination.
-		Return zero and leave Undo unavailable.
-	*/
 	if len(todo) == 0 {
-		return 0, nil
+		return result, nil
 	}
-
 	a.suppressFolderWatcher()
-
-	temporaryPairs := make(
-		[]RenamePair,
-		0,
-		len(todo),
-	)
-
+	temporary := make([]RenamePair, 0, len(todo))
 	for _, pair := range todo {
-		temporaryPath := filepath.Join(
-			a.folder,
-			".aniloom-"+
-				strconv.FormatInt(
-					time.Now().UnixNano(),
-					36,
-				)+
-				"-"+
-				strconv.Itoa(
-					len(temporaryPairs),
-				)+
-				".tmp",
-		)
-
-		if err := os.Rename(
-			pair.Old,
-			temporaryPath,
-		); err != nil {
-			return 0, err
+		temporaryPath := filepath.Join(a.folder, ".aniloom-"+strconv.FormatInt(time.Now().UnixNano(), 36)+"-"+strconv.Itoa(len(temporary))+".tmp")
+		if err := os.Rename(pair.Old, temporaryPath); err != nil {
+			for index := len(temporary) - 1; index >= 0; index-- {
+				_ = os.Rename(temporary[index].Old, todo[index].Old)
+			}
+			return RenameResult{}, err
 		}
-
-		temporaryPairs = append(
-			temporaryPairs,
-			RenamePair{
-				Old: temporaryPath,
-				New: pair.New,
-			},
-		)
+		temporary = append(temporary, RenamePair{Old: temporaryPath, New: pair.New})
 	}
-
-	for _, pair := range temporaryPairs {
-		if err := os.Rename(
-			pair.Old,
-			pair.New,
-		); err != nil {
-			return 0, err
+	completed := 0
+	for index, pair := range temporary {
+		if err := os.Rename(pair.Old, pair.New); err != nil {
+			for rollbackIndex := completed - 1; rollbackIndex >= 0; rollbackIndex-- {
+				_ = os.Rename(todo[rollbackIndex].New, todo[rollbackIndex].Old)
+			}
+			for rollbackIndex := index; rollbackIndex < len(temporary); rollbackIndex++ {
+				_ = os.Rename(temporary[rollbackIndex].Old, todo[rollbackIndex].Old)
+			}
+			return RenameResult{}, err
 		}
+		completed++
 	}
-
 	a.undo = todo
-
-	return len(todo), nil
+	result.Renamed = todo
+	return result, nil
 }
+
 func (a *App) Undo() error {
 	if len(a.undo) == 0 {
 		return errors.New("there is no rename to undo")

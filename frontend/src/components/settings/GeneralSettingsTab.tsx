@@ -111,6 +111,41 @@ export function GeneralSettingsTab({
               </button>
             </div>
           </div>
+          <label className={`${field} max-w-[330px]`}>
+            <span>File conflict behavior</span>
+            <PolishedSelect
+              value={draft.renameConflictBehavior}
+              triggerLabelOnly
+              className="conflict-behavior-select [&_.polished-select-trigger\]:h-[36px]! [&_.polished-select-trigger\]:min-h-[36px]!"
+              options={[
+                {
+                  value: "stop",
+                  label: "Stop and report conflict",
+                  detail:
+                    "Safest. No files are renamed when a target already exists.",
+                },
+                {
+                  value: "skip",
+                  label: "Skip conflicting files",
+                  detail:
+                    "Rename the remaining files and leave conflicts unchanged.",
+                },
+                {
+                  value: "suffix",
+                  label: "Add numeric suffix",
+                  detail: "Use names such as Episode Title (2).mkv.",
+                },
+              ]}
+              onChange={(renameConflictBehavior) =>
+                onChange({
+                  ...draft,
+                  renameConflictBehavior:
+                    renameConflictBehavior as AppConfig["renameConflictBehavior"],
+                })
+              }
+              collisionBoundary={selectCollisionBoundary}
+            />
+          </label>
           <div className="mt-1 grid gap-3 border-t border-[var(--border)] pt-3">
             <div className="flex items-center gap-2.5">
               <Switch.Root

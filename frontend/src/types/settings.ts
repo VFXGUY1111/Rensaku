@@ -18,6 +18,7 @@ export type AppConfig = {
   anidbUsername: string;
   anidbPassword: string;
   rememberAniDBPassword: boolean;
+  renameConflictBehavior: "stop" | "skip" | "suffix";
 };
 export type AccentChoice = { value: string; label: string; color: string };
 export type FormatChoice = { value: string; label: string };

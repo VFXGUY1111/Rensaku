@@ -21,6 +21,7 @@ type PolishedSelectProps = {
   collisionBoundary?: HTMLElement | null;
   triggerAccessory?: ReactNode;
   contentClassName?: string;
+  triggerLabelOnly?: boolean;
   onPreview?: (value: string) => void;
   onPreviewEnd?: () => void;
 };
@@ -34,6 +35,7 @@ export function PolishedSelect({
   collisionBoundary,
   triggerAccessory,
   contentClassName = "",
+  triggerLabelOnly = false,
   onPreview,
   onPreviewEnd,
 }: PolishedSelectProps) {
@@ -71,7 +73,11 @@ export function PolishedSelect({
             )}
 
             <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
-              <Select.Value placeholder={placeholder} />
+              {triggerLabelOnly && selectedOption ? (
+                selectedOption.label
+              ) : (
+                <Select.Value placeholder={placeholder} />
+              )}
             </span>
           </span>
 

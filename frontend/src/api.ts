@@ -13,7 +13,7 @@ export const api = {
   seasonDetails: (p: string, id: string) => app()?.LoadSeasonDetails(p, id),
   preview: (r: any, t: string, s: number, f: number, p: string, q: boolean) =>
     app()?.BuildPreview(r, t, s, f, p, q),
-  rename: (r: any) => app()?.Rename(r),
+  rename: (r: any, behavior: string) => app()?.Rename(r, behavior),
   undo: () => app()?.Undo(),
   loadSettings: () => app()?.LoadSettings(),
   saveSettings: (s: any) => app()?.SaveSettings(s),
@@ -25,6 +25,9 @@ export const api = {
   forgetSavedAniDBSessionPassword: () =>
     app()?.ForgetSavedAniDBSessionPassword(),
   settingsPath: () => app()?.SettingsPath(),
+  exportSettingsBackup: (payload: any) => app()?.ExportSettingsBackup(payload),
+  restoreSettingsBackup: () => app()?.RestoreSettingsBackup(),
+  openConfigFolder: () => app()?.OpenConfigFolder(),
   appVersion: () => app()?.AppVersion(),
   checkForUpdates: () => app()?.CheckForUpdates(),
   openAniLoomReleases: () => app()?.OpenAniLoomReleases(),
