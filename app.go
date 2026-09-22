@@ -115,6 +115,8 @@ type ScanResult struct {
 	Title          string    `json:"title"`
 	Seasons        []int     `json:"seasons"`
 	SelectedSeason int       `json:"selectedSeason"`
+	WatchFolder    bool      `json:"watchFolder"`
+	NeedsMetadata  bool      `json:"needsMetadata"`
 }
 type SearchHit = metadata.SearchHit
 type EpisodeInfo = metadata.EpisodeInfo
@@ -483,6 +485,21 @@ func (a *App) OpenNextEpisode(title string) {
 	runtime.BrowserOpenURL(a.ctx, "https://next-episode.net/"+url.PathEscape(slug))
 }
 
+var supportedVideoExtensions = map[string]bool{
+	".mkv": true, ".mp4": true, ".m4v": true, ".avi": true,
+	".mov": true, ".webm": true, ".ts": true, ".m2ts": true,
+}
+
+func supportedVideoExtension(path string) bool {
+	return supportedVideoExtensions[strings.ToLower(filepath.Ext(path))]
+}
+func titleFromVideoFilename(name string) string {
+	title := strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
+	title = regexp.MustCompile(`(?i)\s*[\[(]((?:19|20)\d{2})[\])]\s*$`).ReplaceAllString(title, "")
+	title = regexp.MustCompile(`[._]+`).ReplaceAllString(title, " ")
+	title = regexp.MustCompile(`\s+`).ReplaceAllString(title, " ")
+	return strings.TrimSpace(title)
+}
 func (a *App) PickFolder() (ScanResult, error) {
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Select anime show or movie folder"})
 	if err != nil || dir == "" {
@@ -490,11 +507,24 @@ func (a *App) PickFolder() (ScanResult, error) {
 	}
 	return a.loadFolder(dir)
 }
+func (a *App) PickFiles() (ScanResult, error) {
+	paths, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Select anime episodes or a movie",
+		Filters: []runtime.FileFilter{{
+			DisplayName: "Video files",
+			Pattern:     "*.mkv;*.mp4;*.m4v;*.avi;*.mov;*.webm;*.ts;*.m2ts",
+		}},
+	})
+	if err != nil || len(paths) == 0 {
+		return ScanResult{}, err
+	}
+	return a.loadFiles(paths)
+}
 
 func (a *App) ScanFolder(path string) (ScanResult, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return ScanResult{}, errors.New("drop a folder containing MKV files")
+		return ScanResult{}, errors.New("drop a folder containing video files")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -521,6 +551,7 @@ func (a *App) loadFolder(dir string) (ScanResult, error) {
 
 	a.folder = filepath.Clean(dir)
 
+	result.WatchFolder = true
 	return result, nil
 }
 
@@ -533,7 +564,7 @@ func (a *App) RefreshCurrentFolder() (ScanResult, error) {
 
 	result, err := scanFolderContents(a.folder)
 	if err != nil &&
-		err.Error() == "the selected folder does not contain MKV files" {
+		err.Error() == "the selected folder does not contain video files" {
 		return ScanResult{
 			Rows:           []FileRow{},
 			Title:          filepath.Base(a.folder),
@@ -579,6 +610,57 @@ func (a *App) suppressFolderWatcher() {
 	}
 }
 
+func (a *App) loadFiles(paths []string) (ScanResult, error) {
+	cleaned := make([]string, 0, len(paths))
+	seen := map[string]bool{}
+	folder := ""
+	for _, path := range paths {
+		path = filepath.Clean(strings.TrimSpace(path))
+		if path == "" || !supportedVideoExtension(path) {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return ScanResult{}, err
+		}
+		if info.IsDir() {
+			return ScanResult{}, errors.New("select video files, not folders")
+		}
+		currentFolder := filepath.Dir(path)
+		if folder == "" {
+			folder = currentFolder
+		} else if !strings.EqualFold(folder, currentFolder) {
+			return ScanResult{}, errors.New("select files from one folder at a time")
+		}
+		normalized := strings.ToLower(path)
+		if !seen[normalized] {
+			seen[normalized] = true
+			cleaned = append(cleaned, path)
+		}
+	}
+	if len(cleaned) == 0 {
+		return ScanResult{}, errors.New("select at least one supported video file")
+	}
+	sort.Slice(cleaned, func(i, j int) bool {
+		return strings.ToLower(filepath.Base(cleaned[i])) < strings.ToLower(filepath.Base(cleaned[j]))
+	})
+	result := scanSelectedFiles(cleaned)
+	a.stopFolderWatcher()
+	a.folder = folder
+	result.WatchFolder = false
+	return result, nil
+}
+func scanSelectedFiles(paths []string) ScanResult {
+	names := make([]string, len(paths))
+	for index, path := range paths {
+		names[index] = filepath.Base(path)
+	}
+	result := buildScanResult(paths, names, titleFromVideoFilename(names[0]))
+	if len(names) == 1 && !regexp.MustCompile(`(?i)[ ._-]+S\d{1,2}[ ._-]*(?:E|EP)\d{1,3}`).MatchString(names[0]) {
+		result.NeedsMetadata = true
+	}
+	return result
+}
 func scanFolderContents(dir string) (ScanResult, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -586,14 +668,21 @@ func scanFolderContents(dir string) (ScanResult, error) {
 	}
 	var names []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.EqualFold(filepath.Ext(entry.Name()), ".mkv") {
+		if !entry.IsDir() && supportedVideoExtension(entry.Name()) {
 			names = append(names, entry.Name())
 		}
 	}
 	if len(names) == 0 {
-		return ScanResult{}, errors.New("the selected folder does not contain MKV files")
+		return ScanResult{}, errors.New("the selected folder does not contain video files")
 	}
 	sort.Strings(names)
+	paths := make([]string, len(names))
+	for index, name := range names {
+		paths[index] = filepath.Join(dir, name)
+	}
+	return buildScanResult(paths, names, filepath.Base(dir)), nil
+}
+func buildScanResult(paths, names []string, fallbackTitle string) ScanResult {
 	rows := make([]FileRow, 0, len(names))
 	seasonsSet := map[int]bool{}
 	detectedTitle := ""
@@ -616,14 +705,14 @@ func scanFolderContents(dir string) (ScanResult, error) {
 		rows = append(rows, FileRow{
 			Original:        name,
 			NewName:         name,
-			FullPath:        filepath.Join(dir, name),
+			FullPath:        paths[index],
 			Included:        true,
 			Episode:         episode,
 			DetectedEpisode: episode,
 		})
 	}
 	if detectedTitle == "" {
-		detectedTitle = filepath.Base(dir)
+		detectedTitle = fallbackTitle
 	}
 	var seasons []int
 	for season := range seasonsSet {
@@ -633,7 +722,7 @@ func scanFolderContents(dir string) (ScanResult, error) {
 		seasons = []int{1}
 	}
 	sort.Ints(seasons)
-	return ScanResult{Rows: rows, Title: detectedTitle, Seasons: seasons, SelectedSeason: selectedSeason}, nil
+	return ScanResult{Rows: rows, Title: detectedTitle, Seasons: seasons, SelectedSeason: selectedSeason}
 }
 func (a *App) metadataContext() context.Context {
 	if a.ctx != nil {
@@ -963,12 +1052,16 @@ func (a *App) BuildPreview(
 				"“" + formattedEpisodeTitle + "”"
 		}
 
-		values := map[string]string{"series_title": title, "episode_title": formattedEpisodeTitle, "year": sanitize(rows[index].TemplateYear), "provider": sanitize(rows[index].TemplateProvider), "type": sanitize(rows[index].TemplateType), "language": sanitize(rows[index].TemplateLanguage), "extension": "mkv"}
+		extension := strings.TrimPrefix(strings.ToLower(filepath.Ext(rows[index].Original)), ".")
+		if extension == "" {
+			extension = "mkv"
+		}
+		values := map[string]string{"series_title": title, "episode_title": formattedEpisodeTitle, "year": sanitize(rows[index].TemplateYear), "provider": sanitize(rows[index].TemplateProvider), "type": sanitize(rows[index].TemplateType), "language": sanitize(rows[index].TemplateLanguage), "extension": extension}
 		name := renderFilenameTemplate(format, values, season, episodeNumber)
 		if strings.Contains(format, "{extension}") {
 			rows[index].NewName = sanitize(name)
 		} else {
-			rows[index].NewName = sanitize(name) + ".mkv"
+			rows[index].NewName = sanitize(name) + "." + extension
 		}
 	}
 

@@ -36,8 +36,11 @@ func TestKitsuSearchAndSeasonDetails(t *testing.T) {
 
 	provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
 	hits, err := provider.Search(context.Background(), "Jujutsu Kaisen", Credentials{})
-	if err != nil || len(hits) != 1 {
+	if err != nil || len(hits) != 2 {
 		t.Fatalf("Search() = %+v, %v", hits, err)
+	}
+	if hits[1].MediaType != "Movie" {
+		t.Fatalf("movie hit was not retained: %+v", hits[1])
 	}
 	if hits[0].Title != "Jujutsu Kaisen Season 2" || hits[0].Year != "2023" || hits[0].Poster != "https://example.test/s2.jpg" || hits[0].EpisodeCount != 23 || hits[0].Runtime != 24 {
 		t.Fatalf("unexpected hit: %+v", hits[0])

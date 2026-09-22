@@ -219,7 +219,7 @@ func (p malPicture) best() string {
 	return strings.TrimSpace(p.Medium)
 }
 func malSearchHit(item malAnime) (SearchHit, bool) {
-	if item.ID <= 0 || strings.TrimSpace(item.Title) == "" || strings.EqualFold(item.MediaType, "movie") {
+	if item.ID <= 0 || strings.TrimSpace(item.Title) == "" {
 		return SearchHit{}, false
 	}
 	title := strings.TrimSpace(item.AlternativeTitles.English)

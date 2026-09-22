@@ -38,6 +38,10 @@ type Props = {
   specialCustomNaming: string;
   specialTemplatePreview: string;
   specialTemplateValid: boolean;
+  movieFormat: string;
+  movieCustomNaming: string;
+  movieTemplatePreview: string;
+  movieTemplateValid: boolean;
   quotes: boolean;
   useFullMetadataTitle: boolean;
   valid: Record<string, string>;
@@ -78,6 +82,9 @@ type Props = {
   onSpecialFormatChange: (format: string) => void;
   onSpecialCustomNamingChange: (value: string) => void;
   onResetSpecialCustomNaming: () => void;
+  onMovieFormatChange: (format: string) => void;
+  onMovieCustomNamingChange: (value: string) => void;
+  onResetMovieCustomNaming: () => void;
   onQuotesChange: (checked: boolean) => void;
   onUseFullMetadataTitleChange: (checked: boolean) => void;
   onValidate: (key: CredentialKey) => void;
@@ -176,6 +183,10 @@ export function SettingsDialog(p: Props) {
                   specialCustomNaming={p.specialCustomNaming}
                   specialPreview={p.specialTemplatePreview}
                   specialTemplateValid={p.specialTemplateValid}
+                  movieFormat={p.movieFormat}
+                  movieCustomNaming={p.movieCustomNaming}
+                  moviePreview={p.movieTemplatePreview}
+                  movieTemplateValid={p.movieTemplateValid}
                   quotes={p.quotes}
                   useFullMetadataTitle={p.useFullMetadataTitle}
                   onFormatChange={p.onFormatChange}
@@ -184,6 +195,9 @@ export function SettingsDialog(p: Props) {
                   onSpecialFormatChange={p.onSpecialFormatChange}
                   onSpecialCustomNamingChange={p.onSpecialCustomNamingChange}
                   onResetSpecialCustomNaming={p.onResetSpecialCustomNaming}
+                  onMovieFormatChange={p.onMovieFormatChange}
+                  onMovieCustomNamingChange={p.onMovieCustomNamingChange}
+                  onResetMovieCustomNaming={p.onResetMovieCustomNaming}
                   onQuotesChange={p.onQuotesChange}
                   onUseFullMetadataTitleChange={p.onUseFullMetadataTitleChange}
                 />

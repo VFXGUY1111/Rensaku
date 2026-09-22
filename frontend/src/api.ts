@@ -4,6 +4,7 @@ export const api = {
   maximize: () => app()?.WindowToggleMaximise(),
   close: () => app()?.WindowClose(),
   pickFolder: () => app()?.PickFolder(),
+  pickFiles: () => app()?.PickFiles(),
   scanFolder: (path: string) => app()?.ScanFolder(path),
   refreshCurrentFolder: () => app()?.RefreshCurrentFolder(),
   stopFolderWatch: () => app()?.StopFolderWatch(),

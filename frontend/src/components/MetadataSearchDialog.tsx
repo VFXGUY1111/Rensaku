@@ -168,7 +168,7 @@ export function MetadataSearchDialog({
           <header className="flex! items-start! justify-between! gap-5!">
             <div className="min-w-0!">
               <Dialog.Title className="m-0! text-[22px]! leading-tight! font-[650]! text-[var(--text)]!">
-                Select the correct show
+                Select the correct title
               </Dialog.Title>
               <Dialog.Description className="mt-[5px]! mb-0! text-[12.5px]! leading-[1.4]! text-[var(--muted)]!">
                 Review the poster and details before using metadata.
@@ -224,7 +224,7 @@ export function MetadataSearchDialog({
                     ? "Search unavailable"
                     : previewProgress
                       ? `Loading AniDB details ${previewProgress.completed} of ${previewProgress.total}`
-                      : `${filteredHits.length} matching ${filteredHits.length === 1 ? "show" : "shows"}`}
+                      : `${filteredHits.length} matching ${filteredHits.length === 1 ? "title" : "titles"}`}
               </span>
               <div className="flex! shrink-0! items-center! gap-2!">
                 <select
@@ -451,7 +451,7 @@ export function MetadataSearchDialog({
                 </div>
               ) : (
                 <div className="grid! min-h-[220px]! place-items-center! text-center! text-[var(--muted)]!">
-                  No matching shows found. Change the title and search again.
+                  No matching titles found. Change the title and search again.
                 </div>
               )}
             </div>
@@ -480,7 +480,7 @@ export function MetadataSearchDialog({
               }
               onClick={onUseSelected}
             >
-              {applying ? "Applying..." : "Use this show"}
+              {applying ? "Applying..." : "Use this title"}
             </button>
           </footer>
         </Dialog.Content>

@@ -61,9 +61,6 @@ func (p *Kitsu) Search(ctx context.Context, query string, _ Credentials) ([]Sear
 
 	result := make([]SearchHit, 0, len(response.Data))
 	for _, item := range response.Data {
-		if strings.EqualFold(strings.TrimSpace(item.Attributes.Subtype), "movie") {
-			continue
-		}
 		hit, ok := kitsuSearchHit(item)
 		if ok {
 			result = append(result, hit)

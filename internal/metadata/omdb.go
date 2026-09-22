@@ -58,7 +58,7 @@ func (p *OMDb) Search(ctx context.Context, query string, credentials Credentials
 		Response string `json:"Response"`
 		Error    string `json:"Error"`
 	}
-	values := url.Values{"s": {query}, "type": {"series"}, "page": {"1"}}
+	values := url.Values{"s": {query}, "page": {"1"}}
 	if err := p.getJSON(ctx, values, "search", credentials, &response); err != nil {
 		return nil, err
 	}
@@ -66,10 +66,14 @@ func (p *OMDb) Search(ctx context.Context, query string, credentials Credentials
 	for _, item := range response.Search {
 		id := strings.TrimSpace(item.IMDbID)
 		title := strings.TrimSpace(item.Title)
-		if id == "" || title == "" || !strings.EqualFold(item.Type, "series") {
+		if id == "" || title == "" || (!strings.EqualFold(item.Type, "series") && !strings.EqualFold(item.Type, "movie")) {
 			continue
 		}
-		hit := SearchHit{ID: id, Title: title, Year: firstYear(item.Year), Provider: p.Name(), Poster: omdbValue(item.Poster), ContentType: "TV series", MediaType: "TV"}
+		contentType, mediaType := "TV series", "TV"
+		if strings.EqualFold(item.Type, "movie") {
+			contentType, mediaType = "Movie", "Movie"
+		}
+		hit := SearchHit{ID: id, Title: title, Year: firstYear(item.Year), Provider: p.Name(), Poster: omdbValue(item.Poster), ContentType: contentType, MediaType: mediaType}
 		var details omdbTitleResponse
 		if err := p.getJSON(ctx, url.Values{"i": {id}, "plot": {"short"}}, "load series details", credentials, &details); err == nil {
 			hit.Summary = omdbValue(details.Plot)

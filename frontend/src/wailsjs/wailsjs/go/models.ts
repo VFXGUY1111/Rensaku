@@ -85,6 +85,8 @@ export namespace main {
 	    title: string;
 	    seasons: number[];
 	    selectedSeason: number;
+	    watchFolder: boolean;
+	    needsMetadata: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ScanResult(source);
@@ -96,6 +98,8 @@ export namespace main {
 	        this.title = source["title"];
 	        this.seasons = source["seasons"];
 	        this.selectedSeason = source["selectedSeason"];
+	        this.watchFolder = source["watchFolder"];
+	        this.needsMetadata = source["needsMetadata"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

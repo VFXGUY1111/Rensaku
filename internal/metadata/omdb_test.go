@@ -28,8 +28,8 @@ func TestOMDbWorkflow(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Query().Get("s") != "":
-			if r.URL.Query().Get("type") != "series" {
-				t.Fatalf("search type = %q", r.URL.Query().Get("type"))
+			if r.URL.Query().Get("type") != "" {
+				t.Fatalf("search type should be unrestricted")
 			}
 			_, _ = w.Write([]byte(`{"Search":[{"Title":"Jujutsu Kaisen","Year":"2020–","imdbID":"tt123","Type":"series","Poster":"N/A"}],"Response":"True"}`))
 		case r.URL.Query().Get("Season") == "1":

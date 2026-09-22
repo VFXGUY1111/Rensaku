@@ -1,5 +1,6 @@
 export const DEFAULT_CUSTOM_TEMPLATE: string;
 export const DEFAULT_SPECIAL_TEMPLATE: string;
+export const DEFAULT_MOVIE_TEMPLATE: string;
 export type FilenameTokenDetail = {
   token: string;
   description: string;

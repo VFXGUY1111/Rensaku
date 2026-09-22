@@ -25,17 +25,41 @@ test("parses season, ordinal, part, and cour numbers", () => {
 test("keeps unique related TV releases and excludes unrelated entries", () => {
   const hits = [
     { id: "1", title: "Jujutsu Kaisen", provider: "Kitsu", mediaType: "TV" },
-    { id: "2", title: "Jujutsu Kaisen Season 2", provider: "Kitsu", mediaType: "TV" },
-    { id: "2b", title: "Jujutsu Kaisen 2nd Season", provider: "Kitsu", mediaType: "TV" },
-    { id: "m", title: "Jujutsu Kaisen 0", provider: "Kitsu", mediaType: "Movie" },
-    { id: "x", title: "Different Show Season 2", provider: "Kitsu", mediaType: "TV" },
+    {
+      id: "2",
+      title: "Jujutsu Kaisen Season 2",
+      provider: "Kitsu",
+      mediaType: "TV",
+    },
+    {
+      id: "2b",
+      title: "Jujutsu Kaisen 2nd Season",
+      provider: "Kitsu",
+      mediaType: "TV",
+    },
+    {
+      id: "m",
+      title: "Jujutsu Kaisen 0",
+      provider: "Kitsu",
+      mediaType: "Movie",
+    },
+    {
+      id: "x",
+      title: "Different Show Season 2",
+      provider: "Kitsu",
+      mediaType: "TV",
+    },
   ];
   assert.deepEqual(
-    relatedKitsuReleases(hits, "Jujutsu Kaisen Season 2").map(({ season, hit }) => [season, hit.id]),
-    [[1, "1"], [2, "2"]],
+    relatedKitsuReleases(hits, "Jujutsu Kaisen Season 2").map(
+      ({ season, hit }) => [season, hit.id],
+    ),
+    [
+      [1, "1"],
+      [2, "2"],
+    ],
   );
 });
-
 
 test("keeps future releases discoverable while selection can skip missing episode counts", () => {
   const hits = [
@@ -57,7 +81,10 @@ test("keeps future releases discoverable while selection can skip missing episod
   const releases = relatedKitsuReleases(hits, hits[0].title);
   assert.deepEqual(
     releases.map(({ season, hit }) => [season, hit.episodeCount]),
-    [[3, 12], [4, 0]],
+    [
+      [3, 12],
+      [4, 0],
+    ],
   );
   assert.deepEqual(
     releases
@@ -66,7 +93,6 @@ test("keeps future releases discoverable while selection can skip missing episod
     [3],
   );
 });
-
 
 test("resolves the exact Kitsu release for the imported season", () => {
   const hits = [
@@ -96,17 +122,8 @@ test("resolves the exact Kitsu release for the imported season", () => {
     },
   ];
 
-  assert.equal(
-    findKitsuReleaseForSeason(hits, hits[2].title, 1)?.id,
-    "s1",
-  );
-  assert.equal(
-    findKitsuReleaseForSeason(hits, hits[0].title, 2)?.id,
-    "s2",
-  );
-  assert.equal(
-    findKitsuReleaseForSeason(hits, hits[1].title, 3)?.id,
-    "s3",
-  );
+  assert.equal(findKitsuReleaseForSeason(hits, hits[2].title, 1)?.id, "s1");
+  assert.equal(findKitsuReleaseForSeason(hits, hits[0].title, 2)?.id, "s2");
+  assert.equal(findKitsuReleaseForSeason(hits, hits[1].title, 3)?.id, "s3");
   assert.equal(findKitsuReleaseForSeason(hits, hits[0].title, 4), null);
 });

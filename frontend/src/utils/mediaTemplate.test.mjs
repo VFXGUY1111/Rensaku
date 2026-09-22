@@ -13,12 +13,20 @@ test("classifies special release types", () => {
   }
 });
 
-test("keeps series, movies, web releases, and unknown values on the series template", () => {
-  for (const value of ["TV", "TV Series", "ONA", "Web", "Movie", ""])
+test("classifies movie release types", () => {
+  for (const value of ["Movie", "Film"])
+    assert.equal(filenameTemplateKind(value, ""), "movie");
+});
+test("keeps series, web releases, and unknown values on the series template", () => {
+  for (const value of ["TV", "TV Series", "ONA", "Web", ""])
     assert.equal(filenameTemplateKind(value, ""), "series");
 });
 
 test("uses content type only when it identifies a special", () => {
   assert.equal(filenameTemplateKind("", "TV Special"), "special");
   assert.equal(filenameTemplateKind("", "Anime"), "series");
+});
+
+test("special classification takes priority over movie", () => {
+  assert.equal(filenameTemplateKind("Movie", "TV Special"), "special");
 });

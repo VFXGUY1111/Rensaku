@@ -92,8 +92,8 @@ func TestMyAnimeListNoResultsAndSeasonParsing(t *testing.T) {
 	}
 	item.MediaType = "movie"
 	item.ID = 1
-	if _, ok := malSearchHit(item); ok {
-		t.Fatal("movie result should be excluded")
+	if hit, ok := malSearchHit(item); !ok || hit.MediaType != "Movie" {
+		t.Fatalf("movie result should be retained: %+v, %v", hit, ok)
 	}
 	if !strings.Contains((&ProviderError{Code: ErrorTitlesUnavailable, Provider: "MyAnimeList", Operation: "load episodes"}).Error(), "MyAnimeList") {
 		t.Fatal("provider error should identify MyAnimeList")

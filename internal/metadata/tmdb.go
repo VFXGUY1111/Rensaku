@@ -54,26 +54,36 @@ func (p *TMDB) Search(ctx context.Context, query string, credentials Credentials
 		Results []struct {
 			ID               int    `json:"id"`
 			Name             string `json:"name"`
+			Title            string `json:"title"`
+			MediaType        string `json:"media_type"`
 			OriginalLanguage string `json:"original_language"`
 			Overview         string `json:"overview"`
 			PosterPath       string `json:"poster_path"`
 			FirstAirDate     string `json:"first_air_date"`
+			ReleaseDate      string `json:"release_date"`
 		} `json:"results"`
 	}
-	path := "/search/tv?include_adult=false&language=en-US&page=1&query=" + url.QueryEscape(query)
+	path := "/search/multi?include_adult=false&language=en-US&page=1&query=" + url.QueryEscape(query)
 	if err := p.getJSON(ctx, path, "search", credentials, &response); err != nil {
 		return nil, err
 	}
 	hits := make([]SearchHit, 0, len(response.Results))
 	for _, item := range response.Results {
-		if item.ID <= 0 || strings.TrimSpace(item.Name) == "" {
+		if item.ID <= 0 || (item.MediaType != "tv" && item.MediaType != "movie") {
+			continue
+		}
+		title, date, contentType, mediaType := strings.TrimSpace(item.Name), item.FirstAirDate, "TV series", "TV"
+		if item.MediaType == "movie" {
+			title, date, contentType, mediaType = strings.TrimSpace(item.Title), item.ReleaseDate, "Movie", "Movie"
+		}
+		if title == "" {
 			continue
 		}
 		year := ""
-		if len(item.FirstAirDate) >= 4 {
-			year = item.FirstAirDate[:4]
+		if len(date) >= 4 {
+			year = date[:4]
 		}
-		hits = append(hits, SearchHit{ID: strconv.Itoa(item.ID), Title: strings.TrimSpace(item.Name), Year: year, Provider: p.Name(), Poster: p.posterURL(item.PosterPath), Summary: strings.TrimSpace(item.Overview), ContentType: "TV series", MediaType: "TV", Language: item.OriginalLanguage, Premiered: item.FirstAirDate})
+		hits = append(hits, SearchHit{ID: strconv.Itoa(item.ID), Title: title, Year: year, Provider: p.Name(), Poster: p.posterURL(item.PosterPath), Summary: strings.TrimSpace(item.Overview), ContentType: contentType, MediaType: mediaType, Language: item.OriginalLanguage, Premiered: date})
 	}
 	return hits, nil
 }

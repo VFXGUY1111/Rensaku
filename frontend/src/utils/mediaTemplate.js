@@ -1,5 +1,7 @@
 export const SERIES_TEMPLATE_KIND = "series";
 export const SPECIAL_TEMPLATE_KIND = "special";
+export const MOVIE_TEMPLATE_KIND = "movie";
+const MOVIE_TYPES = new Set(["movie", "film"]);
 
 const SPECIAL_TYPES = new Set([
   "special",
@@ -19,11 +21,18 @@ export function filenameTemplateKind(mediaType, contentType) {
         .toLowerCase(),
     )
     .filter(Boolean);
-  return values.some((value) => SPECIAL_TYPES.has(value))
-    ? SPECIAL_TEMPLATE_KIND
-    : SERIES_TEMPLATE_KIND;
+  if (values.some((value) => SPECIAL_TYPES.has(value))) {
+    return SPECIAL_TEMPLATE_KIND;
+  }
+  if (values.some((value) => MOVIE_TYPES.has(value))) {
+    return MOVIE_TEMPLATE_KIND;
+  }
+  return SERIES_TEMPLATE_KIND;
 }
 
+export function isMovieFilenameTemplate(mediaType, contentType) {
+  return filenameTemplateKind(mediaType, contentType) === MOVIE_TEMPLATE_KIND;
+}
 export function isSpecialFilenameTemplate(mediaType, contentType) {
   return filenameTemplateKind(mediaType, contentType) === SPECIAL_TEMPLATE_KIND;
 }

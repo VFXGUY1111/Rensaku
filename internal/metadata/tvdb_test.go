@@ -40,6 +40,9 @@ func TestTVDBWorkflowAndTokenReuse(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/search":
+			if r.URL.Query().Get("type") != "" {
+				t.Fatalf("search should not force series type")
+			}
 			_, _ = w.Write([]byte(`{"data":[{"tvdb_id":"123","name":"Jujutsu Kaisen","year":"2020","image_url":"https://example.test/poster.jpg","overview":"Story","primary_language":"jpn","type":"series","status":"Continuing"}]}`))
 		case "/series/123/translations/eng":
 			_, _ = w.Write([]byte(`{"data":{"name":"Jujutsu Kaisen","overview":"English story"}}`))
@@ -90,6 +93,9 @@ func TestTVDBSearchFallsBackWhenEnglishTranslationFails(t *testing.T) {
 		case "/login":
 			_, _ = w.Write([]byte(`{"data":{"token":"token"}}`))
 		case "/search":
+			if r.URL.Query().Get("type") != "" {
+				t.Fatalf("search should not force series type")
+			}
 			_, _ = w.Write([]byte(`{"data":[{"tvdb_id":"123","name":"呪術廻戦","year":"2020","overview":"日本語","primary_language":"jpn"}]}`))
 		case "/series/123/translations/eng":
 			http.Error(w, "missing", http.StatusNotFound)

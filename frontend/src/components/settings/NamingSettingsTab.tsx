@@ -8,7 +8,7 @@ import {
   templateValidationError,
 } from "../../utils/filenameTemplate.js";
 
-type TemplateSection = "series" | "special";
+type TemplateSection = "series" | "movie" | "special";
 
 export function NamingSettingsTab({
   format,
@@ -20,6 +20,10 @@ export function NamingSettingsTab({
   specialCustomNaming,
   specialPreview,
   specialTemplateValid,
+  movieFormat,
+  movieCustomNaming,
+  moviePreview,
+  movieTemplateValid,
   quotes,
   useFullMetadataTitle,
   onFormatChange,
@@ -28,6 +32,9 @@ export function NamingSettingsTab({
   onSpecialFormatChange,
   onSpecialCustomNamingChange,
   onResetSpecialCustomNaming,
+  onMovieFormatChange,
+  onMovieCustomNamingChange,
+  onResetMovieCustomNaming,
   onQuotesChange,
   onUseFullMetadataTitleChange,
 }: {
@@ -40,6 +47,10 @@ export function NamingSettingsTab({
   specialCustomNaming: string;
   specialPreview: string;
   specialTemplateValid: boolean;
+  movieFormat: string;
+  movieCustomNaming: string;
+  moviePreview: string;
+  movieTemplateValid: boolean;
   quotes: boolean;
   useFullMetadataTitle: boolean;
   onFormatChange: (v: string) => void;
@@ -48,11 +59,15 @@ export function NamingSettingsTab({
   onSpecialFormatChange: (v: string) => void;
   onSpecialCustomNamingChange: (v: string) => void;
   onResetSpecialCustomNaming: () => void;
+  onMovieFormatChange: (v: string) => void;
+  onMovieCustomNamingChange: (v: string) => void;
+  onResetMovieCustomNaming: () => void;
   onQuotesChange: (checked: boolean) => void;
   onUseFullMetadataTitleChange: (checked: boolean) => void;
 }) {
   const [templateSection, setTemplateSection] =
     useState<TemplateSection>("series");
+  const editingMovies = templateSection === "movie";
   const editingSpecials = templateSection === "special";
   const tokens = FILENAME_TOKEN_DETAILS;
   const specialFormats = [
@@ -62,14 +77,32 @@ export function NamingSettingsTab({
     },
     ...formats,
   ];
-  const selectedFormats = editingSpecials ? specialFormats : formats;
-  const selectedFormat = editingSpecials ? specialFormat : format;
-  const selectedCustomNaming = editingSpecials
-    ? specialCustomNaming
-    : customNaming;
-  const selectedTemplateValid = editingSpecials
-    ? specialTemplateValid
-    : customTemplateValid;
+  const movieFormats = [
+    { label: "Title (Year)", value: "{series_title} ({year})" },
+    { label: "Title - Year", value: "{series_title} - {year}" },
+    { label: "Title [Year]", value: "{series_title} [{year}]" },
+    { label: "Title", value: "{series_title}" },
+  ];
+  const selectedFormats = editingMovies
+    ? movieFormats
+    : editingSpecials
+      ? specialFormats
+      : formats;
+  const selectedFormat = editingMovies
+    ? movieFormat
+    : editingSpecials
+      ? specialFormat
+      : format;
+  const selectedCustomNaming = editingMovies
+    ? movieCustomNaming
+    : editingSpecials
+      ? specialCustomNaming
+      : customNaming;
+  const selectedTemplateValid = editingMovies
+    ? movieTemplateValid
+    : editingSpecials
+      ? specialTemplateValid
+      : customTemplateValid;
   const customSelected = selectedFormat === "custom";
   const validationError = templateValidationError(
     selectedFormat,
@@ -85,7 +118,8 @@ export function NamingSettingsTab({
       selectedCustomNaming.slice(0, start) +
       token +
       selectedCustomNaming.slice(end);
-    if (editingSpecials) onSpecialCustomNamingChange(nextValue);
+    if (editingMovies) onMovieCustomNamingChange(nextValue);
+    else if (editingSpecials) onSpecialCustomNamingChange(nextValue);
     else onCustomNamingChange(nextValue);
     window.requestAnimationFrame(() => {
       if (!input) return;
@@ -108,7 +142,7 @@ export function NamingSettingsTab({
         role="group"
         aria-label="Template type"
       >
-        {(["series", "special"] as const).map((section) => (
+        {(["series", "movie", "special"] as const).map((section) => (
           <button
             key={section}
             type="button"
@@ -120,12 +154,22 @@ export function NamingSettingsTab({
             aria-pressed={templateSection === section}
             onClick={() => setTemplateSection(section)}
           >
-            {section === "series" ? "Series" : "Specials"}
+            {section === "series"
+              ? "Series"
+              : section === "movie"
+                ? "Movies"
+                : "Specials"}
           </button>
         ))}
       </div>
       <label className="grid gap-1.5 text-[11.5px] font-[550] text-[var(--secondary)]">
-        <span>{editingSpecials ? "Specials template" : "Series template"}</span>
+        <span>
+          {editingMovies
+            ? "Movies template"
+            : editingSpecials
+              ? "Specials template"
+              : "Series template"}
+        </span>
         <PolishedSelect
           value={
             selectedFormats.some((item) => item.value === selectedFormat)
@@ -133,7 +177,13 @@ export function NamingSettingsTab({
               : "custom"
           }
           options={[...selectedFormats, { value: "custom", label: "Custom" }]}
-          onChange={editingSpecials ? onSpecialFormatChange : onFormatChange}
+          onChange={
+            editingMovies
+              ? onMovieFormatChange
+              : editingSpecials
+                ? onSpecialFormatChange
+                : onFormatChange
+          }
         />
       </label>
       {customSelected ? (
@@ -145,9 +195,11 @@ export function NamingSettingsTab({
                 type="button"
                 className="border-0! bg-transparent! p-0! text-[11px]! font-[600]! text-[var(--muted)]! hover:text-[var(--accent)]! hover:underline!"
                 onClick={
-                  editingSpecials
-                    ? onResetSpecialCustomNaming
-                    : onResetCustomNaming
+                  editingMovies
+                    ? onResetMovieCustomNaming
+                    : editingSpecials
+                      ? onResetSpecialCustomNaming
+                      : onResetCustomNaming
                 }
               >
                 Reset to default
@@ -163,9 +215,11 @@ export function NamingSettingsTab({
               value={selectedCustomNaming}
               aria-invalid={!selectedTemplateValid || undefined}
               onChange={(event) =>
-                editingSpecials
-                  ? onSpecialCustomNamingChange(event.target.value)
-                  : onCustomNamingChange(event.target.value)
+                editingMovies
+                  ? onMovieCustomNamingChange(event.target.value)
+                  : editingSpecials
+                    ? onSpecialCustomNamingChange(event.target.value)
+                    : onCustomNamingChange(event.target.value)
               }
             />
             {!selectedTemplateValid ? (
@@ -205,10 +259,18 @@ export function NamingSettingsTab({
       ) : null}
       <div className="grid min-h-[66px] content-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-[15px] py-[13px]">
         <small className="text-[10px] font-bold tracking-[.06em] text-[var(--muted)]">
-          {editingSpecials ? "SPECIALS PREVIEW" : "SERIES PREVIEW"}
+          {editingMovies
+            ? "MOVIES PREVIEW"
+            : editingSpecials
+              ? "SPECIALS PREVIEW"
+              : "SERIES PREVIEW"}
         </small>
         <strong className="font-mono text-[13px] font-medium">
-          {editingSpecials ? specialPreview : preview}
+          {editingMovies
+            ? moviePreview
+            : editingSpecials
+              ? specialPreview
+              : preview}
         </strong>
       </div>
       <div className="grid gap-3 pt-1">

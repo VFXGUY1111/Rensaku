@@ -27,8 +27,8 @@ func TestTMDBWorkflow(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/search/tv":
-			_, _ = w.Write([]byte(`{"results":[{"id":95479,"name":"Jujutsu Kaisen","original_language":"ja","overview":"Story","poster_path":"/poster.jpg","first_air_date":"2020-10-03"}]}`))
+		case "/search/multi":
+			_, _ = w.Write([]byte(`{"results":[{"id":95479,"media_type":"tv","name":"Jujutsu Kaisen","original_language":"ja","overview":"Story","poster_path":"/poster.jpg","first_air_date":"2020-10-03"},{"id":810693,"media_type":"movie","title":"Jujutsu Kaisen 0","original_language":"ja","release_date":"2021-12-24"}]}`))
 		case "/tv/95479":
 			_, _ = w.Write([]byte(`{"seasons":[{"season_number":0,"episode_count":2,"name":"Specials"},{"season_number":1,"episode_count":24,"name":"Season 1","air_date":"2020-10-03","poster_path":"/s1.jpg"}]}`))
 		case "/tv/95479/season/1":
@@ -41,7 +41,7 @@ func TestTMDBWorkflow(t *testing.T) {
 	provider := newTMDBWithBaseURL(NewClient(server.Client()), server.URL)
 	credentials := Credentials{AccessToken: "token"}
 	hits, err := provider.Search(context.Background(), "Jujutsu Kaisen", credentials)
-	if err != nil || len(hits) != 1 || hits[0].ID != "95479" || hits[0].Year != "2020" {
+	if err != nil || len(hits) != 2 || hits[1].MediaType != "Movie" || hits[0].ID != "95479" || hits[0].Year != "2020" {
 		t.Fatalf("search = %+v, %v", hits, err)
 	}
 	details, err := provider.LoadSeasonDetails(context.Background(), "95479", credentials)

@@ -67,7 +67,7 @@ func (p *TVDB) Search(ctx context.Context, query string, credentials Credentials
 			Status          string `json:"status"`
 		} `json:"data"`
 	}
-	path := "/search?type=series&query=" + url.QueryEscape(query)
+	path := "/search?query=" + url.QueryEscape(query)
 	if err := p.authorizedJSON(ctx, path, "search", credentials, &response); err != nil {
 		return nil, err
 	}
@@ -81,16 +81,23 @@ func (p *TVDB) Search(ctx context.Context, query string, credentials Credentials
 		title := name
 		summary := strings.TrimSpace(item.Overview)
 		language := strings.TrimSpace(item.PrimaryLanguage)
-		if translation, translationErr := p.loadEnglishTranslation(ctx, id, credentials); translationErr == nil {
-			if translation.Name != "" {
-				title = translation.Name
+		isMovie := strings.EqualFold(strings.TrimSpace(item.Type), "movie")
+		if !isMovie {
+			if translation, translationErr := p.loadEnglishTranslation(ctx, id, credentials); translationErr == nil {
+				if translation.Name != "" {
+					title = translation.Name
+				}
+				if translation.Overview != "" {
+					summary = translation.Overview
+				}
+				if translation.Name != "" || translation.Overview != "" {
+					language = "eng"
+				}
 			}
-			if translation.Overview != "" {
-				summary = translation.Overview
-			}
-			if translation.Name != "" || translation.Overview != "" {
-				language = "eng"
-			}
+		}
+		contentType, mediaType := "TV series", "TV"
+		if isMovie {
+			contentType, mediaType = "Movie", "Movie"
 		}
 		result = append(result, SearchHit{
 			ID:          id,
@@ -99,8 +106,8 @@ func (p *TVDB) Search(ctx context.Context, query string, credentials Credentials
 			Provider:    p.Name(),
 			Poster:      strings.TrimSpace(item.ImageURL),
 			Summary:     summary,
-			ContentType: "TV series",
-			MediaType:   "TV",
+			ContentType: contentType,
+			MediaType:   mediaType,
 			Language:    language,
 			Status:      strings.TrimSpace(item.Status),
 		})

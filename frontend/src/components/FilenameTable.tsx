@@ -20,7 +20,7 @@ type FilenameTableProps = {
     column: FilenameColumn,
     event: ReactPointerEvent<HTMLElement>,
   ) => void;
-  onAddFolder: () => void;
+  onAddMedia: () => void;
 };
 
 const headingClass =
@@ -57,7 +57,7 @@ export function FilenameTable({
   onToggleRow,
   onEpisodeTitleChange,
   onColumnResize,
-  onAddFolder,
+  onAddMedia,
 }: FilenameTableProps) {
   const hasRows = rows.length > 0;
   const tableColumns = `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px minmax(${columnWidths.renamed}px, 1fr)`;
@@ -144,18 +144,18 @@ export function FilenameTable({
           <button
             type="button"
             className="drop-empty-state group grid! h-full! min-h-[220px]! w-full! place-content-center! justify-items-center! gap-2! border-0! bg-transparent! p-6! text-[var(--muted)]! focus-visible:outline-none! focus-visible:shadow-[inset_0_0_0_1px_var(--border-strong)]!"
-            onClick={onAddFolder}
+            onClick={onAddMedia}
           >
             <FolderOpen className="h-[52px]! w-[52px]! stroke-[1.15]! transition-colors! duration-150! group-hover:text-[var(--text)]!" />
             <strong className="drop-idle text-[14px]! font-[550]! transition-colors! duration-150! group-hover:text-[var(--text)]!">
-              Add a folder to preview filenames
+              Add media to preview filenames
             </strong>
             <span className="drop-idle text-[12px]!">
-              Click to browse or drop a folder here
+              Click to select a folder, or use the menu for video files
             </span>
             <span className="drop-active hidden text-center!">
               <strong className="block! text-[15px]! font-[600]! text-[var(--text)]!">
-                Drop folder to scan files
+                Drop folder to scan video files
               </strong>
               <span className="mt-[4px]! block! text-[12px]! font-[450]! text-[var(--muted)]!">
                 Files will not be copied or moved

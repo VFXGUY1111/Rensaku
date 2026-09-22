@@ -43,13 +43,14 @@ import {
 } from "./utils/seasonVerification.js";
 import {
   DEFAULT_CUSTOM_TEMPLATE,
+  DEFAULT_MOVIE_TEMPLATE,
   DEFAULT_SPECIAL_TEMPLATE,
   isCustomTemplateValid,
   renderTemplatePreview,
   safeTemplatePreview,
 } from "./utils/filenameTemplate.js";
 import { buildSeasonMetadata } from "./utils/seasonMetadata.js";
-import { isSpecialFilenameTemplate } from "./utils/mediaTemplate.js";
+import { filenameTemplateKind } from "./utils/mediaTemplate.js";
 import {
   kitsuBaseTitle,
   relatedKitsuReleases,
@@ -279,6 +280,12 @@ const formats = [
     label: "Title.S01E01.Episode.Title",
     value: "{title}.S{season}E{episode}.{episodeTitle}",
   },
+];
+const movieFormats = [
+  { label: "Title (Year)", value: DEFAULT_MOVIE_TEMPLATE },
+  { label: "Title - Year", value: "{series_title} - {year}" },
+  { label: "Title [Year]", value: "{series_title} [{year}]" },
+  { label: "Title", value: "{series_title}" },
 ];
 const specialFormats = [
   {
@@ -602,8 +609,12 @@ export default function App() {
   const [specialCustomNaming, setSpecialCustomNaming] = useState(
     DEFAULT_SPECIAL_TEMPLATE,
   );
+  const [movieFormat, setMovieFormat] = useState(DEFAULT_MOVIE_TEMPLATE);
+  const [movieCustomNaming, setMovieCustomNaming] = useState(
+    DEFAULT_MOVIE_TEMPLATE,
+  );
 
-  const [status, setStatusState] = useState("Ready. Add a folder to begin.");
+  const [status, setStatusState] = useState("Ready. Add media to begin.");
   const [providerFailure, setProviderFailure] =
     useState<ProviderFailure | null>(null);
   const [appVersion, setAppVersion] = useState("1.5.1");
@@ -917,6 +928,14 @@ export default function App() {
         : savedSpecialFormat || DEFAULT_SPECIAL_TEMPLATE,
     );
     setSpecialCustomNaming(savedSpecialCustomNaming);
+    setMovieFormat(
+      localStorage.getItem("aniloom-movie-filename-format") ||
+        DEFAULT_MOVIE_TEMPLATE,
+    );
+    setMovieCustomNaming(
+      localStorage.getItem("aniloom-movie-custom-naming") ||
+        DEFAULT_MOVIE_TEMPLATE,
+    );
     setQuotes(localStorage.getItem("aniloom-filename-quotes") === "true");
     setUseFullMetadataTitle(
       localStorage.getItem("aniloom-full-metadata-title") === "true",
@@ -968,6 +987,8 @@ export default function App() {
   const seasonMismatch = Boolean(
     importedEvidence &&
     selectedHit &&
+    filenameTemplateKind(selectedHit.mediaType, selectedHit.contentType) !==
+      "movie" &&
     importedEvidence.season !== season &&
     mismatchOverrideKey !== mismatchKey,
   );
@@ -1033,14 +1054,23 @@ export default function App() {
 
   const someRowsIncluded = ready > 0 && ready < rows.length;
 
-  const selectedUsesSpecialTemplate = isSpecialFilenameTemplate(
+  const activeTemplateKind = filenameTemplateKind(
     selectedHit?.mediaType,
     selectedHit?.contentType,
   );
-  const activeFormat = selectedUsesSpecialTemplate ? specialFormat : format;
-  const activeCustomNaming = selectedUsesSpecialTemplate
-    ? specialCustomNaming
-    : customNaming;
+  const movieSelectionInvalid = activeTemplateKind === "movie" && ready !== 1;
+  const activeFormat =
+    activeTemplateKind === "movie"
+      ? movieFormat
+      : activeTemplateKind === "special"
+        ? specialFormat
+        : format;
+  const activeCustomNaming =
+    activeTemplateKind === "movie"
+      ? movieCustomNaming
+      : activeTemplateKind === "special"
+        ? specialCustomNaming
+        : customNaming;
   const customTemplateValid = isCustomTemplateValid(
     activeFormat,
     activeCustomNaming,
@@ -1050,22 +1080,27 @@ export default function App() {
     specialFormat,
     specialCustomNaming,
   );
+  const movieTemplateValid = isCustomTemplateValid(
+    movieFormat,
+    movieCustomNaming,
+  );
 
   const hasPendingRenames = useMemo(
     () =>
       customTemplateValid &&
       !seasonMismatch &&
+      !movieSelectionInvalid &&
       rows.some((row) => row.included && row.original !== row.newName),
-    [rows, seasonMismatch, customTemplateValid],
+    [rows, seasonMismatch, movieSelectionInvalid, customTemplateValid],
   );
 
   const pendingRenameCount = useMemo(
     () =>
-      seasonMismatch
+      seasonMismatch || movieSelectionInvalid
         ? 0
         : rows.filter((row) => row.included && row.original !== row.newName)
             .length,
-    [rows, seasonMismatch],
+    [rows, seasonMismatch, movieSelectionInvalid],
   );
   const duplicateRenameTargets = useMemo(() => {
     const pendingRows = rows.filter(
@@ -1119,7 +1154,7 @@ export default function App() {
 
   const renameActionMessage = useMemo(() => {
     if (!rows.length) {
-      return "Add a folder to begin";
+      return "Add media to begin";
     }
 
     if (ready === 0) {
@@ -1130,6 +1165,9 @@ export default function App() {
       return "Resolve the metadata mismatch before renaming";
     }
 
+    if (movieSelectionInvalid) {
+      return "Movie metadata can be applied to one selected file only.";
+    }
     if (!customTemplateValid) {
       return "Enter a custom template or reset to the default";
     }
@@ -1145,7 +1183,15 @@ export default function App() {
     }
 
     return "No filename changes pending";
-  }, [rows.length, ready, pendingRenameCount, canUndo, seasonMismatch]);
+  }, [
+    rows.length,
+    ready,
+    pendingRenameCount,
+    canUndo,
+    seasonMismatch,
+    movieSelectionInvalid,
+    customTemplateValid,
+  ]);
 
   const settingsDirty = useMemo(() => {
     const savedFonts = localStorage.getItem("aniloom-added-fonts") || "[]";
@@ -1162,7 +1208,13 @@ export default function App() {
           DEFAULT_SPECIAL_TEMPLATE) ||
       specialCustomNaming !==
         (localStorage.getItem("aniloom-special-custom-naming") ||
-          DEFAULT_SPECIAL_TEMPLATE)
+          DEFAULT_SPECIAL_TEMPLATE) ||
+      movieFormat !==
+        (localStorage.getItem("aniloom-movie-filename-format") ||
+          DEFAULT_MOVIE_TEMPLATE) ||
+      movieCustomNaming !==
+        (localStorage.getItem("aniloom-movie-custom-naming") ||
+          DEFAULT_MOVIE_TEMPLATE)
     );
   }, [
     draft,
@@ -1171,6 +1223,8 @@ export default function App() {
     customNaming,
     specialFormat,
     specialCustomNaming,
+    movieFormat,
+    movieCustomNaming,
   ]);
 
   const filenameTemplateContext = useMemo(
@@ -1267,10 +1321,26 @@ export default function App() {
     quotes,
     filenameTemplateContext,
   ]);
+  const movieTemplatePreview = useMemo(() => {
+    const template = safeTemplatePreview(
+      movieFormat,
+      movieCustomNaming,
+      "Current filename",
+    );
+    const rendered = renderTemplatePreview(template, {
+      series_title: title || "Movie Title",
+      year: filenameTemplateContext.templateYear || "Year",
+      provider: filenameTemplateContext.templateProvider || "Provider",
+      type: filenameTemplateContext.templateType || "Movie",
+      language: filenameTemplateContext.templateLanguage || "Language",
+      extension: "mkv",
+    });
+    return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
+  }, [movieFormat, movieCustomNaming, title, filenameTemplateContext]);
   async function applyFolderResult(result: any) {
     if (!result) return;
 
-    setFolderWatchActive(true);
+    setFolderWatchActive(Boolean(result.watchFolder));
 
     const enrichedRows: FilenameRow[] = (result.rows || []).map(
       (row: FilenameRow) => ({
@@ -1302,19 +1372,21 @@ export default function App() {
     );
 
     setStatus(
-      `Preparing ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} MKV files...`,
+      `Preparing ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} video files...`,
     );
 
     let finalRows = enrichedRows;
     try {
-      const preview = await api.preview(
-        rowsWithFilenameTemplateContext(enrichedRows),
-        result.title,
-        detectedSeason,
-        detectedFirstEpisode,
-        activeFormat === "custom" ? activeCustomNaming : activeFormat,
-        quotes,
-      );
+      const preview = result.needsMetadata
+        ? enrichedRows
+        : await api.preview(
+            rowsWithFilenameTemplateContext(enrichedRows),
+            result.title,
+            detectedSeason,
+            detectedFirstEpisode,
+            activeFormat === "custom" ? activeCustomNaming : activeFormat,
+            quotes,
+          );
       if (Array.isArray(preview)) {
         finalRows = preview;
       }
@@ -1336,10 +1408,24 @@ export default function App() {
       },
     ]);
     setStatus(
-      `Detected ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} MKV files.`,
+      result.needsMetadata
+        ? `Selected ${enrichedRows.length} video file. Search metadata to identify the release.`
+        : `Detected ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} video files.`,
     );
   }
 
+  async function chooseFiles() {
+    try {
+      const result = await api.pickFiles();
+      if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
+        return;
+      }
+      await applyFolderResult(result);
+    } catch (error) {
+      setStatus(cleanStatusError(error));
+      playErrorSound();
+    }
+  }
   async function chooseFolder() {
     try {
       const result = await api.pickFolder();
@@ -1448,7 +1534,7 @@ export default function App() {
         setCanUndo(false);
         setRowsBeforeRename(null);
         setStatus(
-          "The selected folder no longer contains MKV files. Waiting for new files.",
+          "The selected folder no longer contains video files. Waiting for new files.",
         );
         return;
       }
@@ -1502,7 +1588,7 @@ export default function App() {
       }
 
       if (reason === "manual") {
-        manualRefreshSuccessMessage = `Folder refreshed: ${finalRows.length} MKV file${
+        manualRefreshSuccessMessage = `Folder refreshed: ${finalRows.length} video file${
           finalRows.length === 1 ? "" : "s"
         }.`;
       } else if (reason === "focus") {
@@ -1510,13 +1596,13 @@ export default function App() {
           setTemporaryStatus(
             `Folder updated after returning to AniLoom: ${
               finalRows.length
-            } MKV file${finalRows.length === 1 ? "" : "s"}.`,
+            } video file${finalRows.length === 1 ? "" : "s"}.`,
             renameActionMessage,
           );
         }
       } else if (folderContentsChanged) {
         setTemporaryStatus(
-          `Folder updated automatically: ${finalRows.length} MKV file${
+          `Folder updated automatically: ${finalRows.length} video file${
             finalRows.length === 1 ? "" : "s"
           }.`,
           renameActionMessage,
@@ -1652,7 +1738,7 @@ export default function App() {
     setSeasonDetails([{ season: 1, episodes: 0 }]);
     setSeason(1);
     setFirst(1);
-    setStatus("List cleared. Add a folder to begin.");
+    setStatus("List cleared. Add media to begin.");
   }
 
   async function search(queryOverride?: string) {
@@ -1704,8 +1790,8 @@ export default function App() {
       setHits(nextHits);
       setStatus(
         nextHits.length
-          ? `Found ${nextHits.length} matching shows. Choose the correct show.`
-          : "No matching shows found.",
+          ? `Found ${nextHits.length} matching titles. Choose the correct title.`
+          : "No matching titles found.",
       );
 
       if (provider.name === "AniDB" && nextHits.length > 0) {
@@ -1966,6 +2052,50 @@ export default function App() {
       newName: row.original,
     }));
 
+    const nextTemplateKind = filenameTemplateKind(
+      nextHit.mediaType,
+      nextHit.contentType,
+    );
+    if (nextTemplateKind === "movie") {
+      const movieRows = resetRows.map((row) => ({
+        ...row,
+        templateYear: nextHit.year || "",
+        templateProvider: nextHit.provider,
+        templateType: nextHit.mediaType || nextHit.contentType || "Movie",
+        templateLanguage: nextHit.language || "",
+      }));
+      let finalRows = movieRows;
+      try {
+        const preview = await api.preview(
+          movieRows,
+          filenameTitle,
+          1,
+          1,
+          movieFormat === "custom" ? movieCustomNaming : movieFormat,
+          false,
+        );
+        finalRows = Array.isArray(preview) ? preview : movieRows;
+      } catch {
+        finalRows = movieRows;
+      }
+      flushSync(() => {
+        setRows(finalRows);
+        setSearchResult(nextHit.id);
+        setSelectedHit(nextHit);
+        setPendingHit(nextHit);
+        setTitle(filenameTitle);
+        setSeason(1);
+        setFirst(1);
+        setSeasonDetails([]);
+        setDetectedSeasons([1]);
+        setMismatchOpen(false);
+        setMetadataDialogOpen(false);
+      });
+      setStatus(
+        `Selected movie metadata: ${nextHit.title}${nextHit.year ? ` (${nextHit.year})` : ""}.`,
+      );
+      return;
+    }
     try {
       const details = await api.seasonDetails(provider.name, nextHit.id);
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
@@ -2155,6 +2285,13 @@ export default function App() {
       return;
     }
 
+    if (
+      filenameTemplateKind(selectedHit.mediaType, selectedHit.contentType) ===
+      "movie"
+    ) {
+      setStatus("Movies do not use episode titles.");
+      return;
+    }
     const episodeLoadRequest = ++episodeLoadRequestRef.current;
     const rowsBeforeEpisodeLoad = rows.map((row) => ({ ...row }));
     episodeLoadStartedAtRef.current = performance.now();
@@ -2288,6 +2425,12 @@ export default function App() {
   }
 
   async function rename() {
+    if (movieSelectionInvalid) {
+      setRenameConfirmOpen(false);
+      setStatus("Movie metadata can be applied to one selected file only.");
+      playErrorSound();
+      return;
+    }
     if (seasonMismatch) {
       setMismatchEvidence(importedEvidence);
       setMismatchHit(selectedHit);
@@ -2468,6 +2611,8 @@ export default function App() {
         "aniloom-special-custom-naming",
         specialCustomNaming,
       );
+      localStorage.setItem("aniloom-movie-filename-format", movieFormat);
+      localStorage.setItem("aniloom-movie-custom-naming", movieCustomNaming);
       localStorage.setItem("aniloom-filename-quotes", String(quotes));
       localStorage.setItem(
         "aniloom-full-metadata-title",
@@ -2540,6 +2685,8 @@ export default function App() {
     setFormat(formats[0].value);
     setSpecialFormat(DEFAULT_SPECIAL_TEMPLATE);
     setSpecialCustomNaming(DEFAULT_SPECIAL_TEMPLATE);
+    setMovieFormat(DEFAULT_MOVIE_TEMPLATE);
+    setMovieCustomNaming(DEFAULT_MOVIE_TEMPLATE);
     setQuotes(false);
     setUseFullMetadataTitle(false);
     setStatus("Defaults prepared. Save Changes to apply them.");
@@ -2616,6 +2763,8 @@ export default function App() {
         fullMetadataTitle: useFullMetadataTitle,
         specialFilenameFormat: specialFormat,
         specialCustomNaming,
+        movieFilenameFormat: movieFormat,
+        movieCustomNaming,
       });
       if (exported) setStatus("Settings backup exported.");
     } catch (error) {
@@ -2642,6 +2791,8 @@ export default function App() {
       setSpecialCustomNaming(
         backup.specialCustomNaming || DEFAULT_SPECIAL_TEMPLATE,
       );
+      setMovieFormat(backup.movieFilenameFormat || DEFAULT_MOVIE_TEMPLATE);
+      setMovieCustomNaming(backup.movieCustomNaming || DEFAULT_MOVIE_TEMPLATE);
       setQuotes(Boolean(backup.filenameQuotes));
       setUseFullMetadataTitle(Boolean(backup.fullMetadataTitle));
       localStorage.setItem(
@@ -2663,6 +2814,14 @@ export default function App() {
       localStorage.setItem(
         "aniloom-special-custom-naming",
         backup.specialCustomNaming || DEFAULT_SPECIAL_TEMPLATE,
+      );
+      localStorage.setItem(
+        "aniloom-movie-filename-format",
+        backup.movieFilenameFormat || DEFAULT_MOVIE_TEMPLATE,
+      );
+      localStorage.setItem(
+        "aniloom-movie-custom-naming",
+        backup.movieCustomNaming || DEFAULT_MOVIE_TEMPLATE,
       );
       localStorage.setItem(
         "aniloom-filename-quotes",
@@ -2713,6 +2872,14 @@ export default function App() {
         : savedSpecialFormat || DEFAULT_SPECIAL_TEMPLATE,
     );
     setSpecialCustomNaming(savedSpecialCustomNaming);
+    setMovieFormat(
+      localStorage.getItem("aniloom-movie-filename-format") ||
+        DEFAULT_MOVIE_TEMPLATE,
+    );
+    setMovieCustomNaming(
+      localStorage.getItem("aniloom-movie-custom-naming") ||
+        DEFAULT_MOVIE_TEMPLATE,
+    );
     setQuotes(localStorage.getItem("aniloom-filename-quotes") === "true");
     setUseFullMetadataTitle(
       localStorage.getItem("aniloom-full-metadata-title") === "true",
@@ -3024,6 +3191,23 @@ export default function App() {
     setSettingsOpen(true);
   }
 
+  function nextEpisodeTitleForMetadata() {
+    if (!selectedHit || activeTemplateKind !== "movie") return title;
+    const movieTitle = normalizedSeriesTitle(selectedHit.title);
+    const relatedSeries = hits
+      .filter(
+        (hit) =>
+          filenameTemplateKind(hit.mediaType, hit.contentType) === "series" &&
+          normalizedSeriesTitle(hit.title) !== movieTitle &&
+          movieTitle.startsWith(`${normalizedSeriesTitle(hit.title)} `),
+      )
+      .sort(
+        (left, right) =>
+          normalizedSeriesTitle(right.title).length -
+          normalizedSeriesTitle(left.title).length,
+      )[0];
+    return relatedSeries ? filenameTitleForMetadata(relatedSeries) : title;
+  }
   function addGoogleFont() {
     const inputIsValid =
       isValidGoogleFontUrl(fontUrl) || isInstalledFontFamily(fontUrl);
@@ -3154,103 +3338,126 @@ export default function App() {
                   });
                 }}
                 onLoadTitles={() => void loadTitles()}
-                onNextEpisode={() => api.nextEpisode(title)}
+                onNextEpisode={() =>
+                  api.nextEpisode(nextEpisodeTitleForMetadata())
+                }
               />
-              <SidebarEpisodeControls
-                season={Math.max(1, season || 1)}
-                seasons={(() => {
-                  const validSeasonDetails = seasonDetails
-                    .filter((item) => item.season >= 1)
-                    .map((item) => ({
-                      ...item,
-                      season: Math.max(1, item.season || 1),
-                    }));
+              {activeTemplateKind !== "movie" ? (
+                <SidebarEpisodeControls
+                  season={Math.max(1, season || 1)}
+                  seasons={(() => {
+                    const validSeasonDetails = seasonDetails
+                      .filter((item) => item.season >= 1)
+                      .map((item) => ({
+                        ...item,
+                        season: Math.max(1, item.season || 1),
+                      }));
 
-                  if (validSeasonDetails.length) {
-                    return validSeasonDetails;
-                  }
+                    if (validSeasonDetails.length) {
+                      return validSeasonDetails;
+                    }
 
-                  const validDetectedSeasons = detectedSeasons
-                    .filter((value) => value >= 1)
-                    .map((value) => ({
-                      season: Math.max(1, value || 1),
-                      episodes: 0,
-                    }));
+                    const validDetectedSeasons = detectedSeasons
+                      .filter((value) => value >= 1)
+                      .map((value) => ({
+                        season: Math.max(1, value || 1),
+                        episodes: 0,
+                      }));
 
-                  return validDetectedSeasons.length
-                    ? validDetectedSeasons
-                    : [{ season: 1, episodes: 0 }];
-                })()}
-                selectedShow={selectedHit}
-                firstEpisode={first}
-                maxFirstEpisode={maxFirstEpisode}
-                disabled={!rows.length || Boolean(sidebarMetadataApplying)}
-                onSeasonChange={(requestedSeason) => {
-                  const nextSeason = Math.max(1, requestedSeason || 1);
-                  const nextDetail = seasonDetails.find(
-                    (item) => item.season === nextSeason,
-                  ) as
-                    | (SeasonDetail & {
-                        title?: string;
-                        poster?: string;
-                        year?: number;
-                      })
-                    | undefined;
-                  const seasonalHit: Hit | null = selectedHit
-                    ? {
-                        ...selectedHit,
-                        title: nextDetail?.title || selectedHit.title,
-                        poster: nextDetail?.poster || selectedHit.poster,
-                        year: nextDetail?.year || selectedHit.year,
-                        episodeCount:
-                          nextDetail?.episodes || selectedHit.episodeCount,
-                      }
-                    : null;
-                  const evidence = detectImportedEvidence(rows);
+                    return validDetectedSeasons.length
+                      ? validDetectedSeasons
+                      : [{ season: 1, episodes: 0 }];
+                  })()}
+                  selectedShow={selectedHit}
+                  firstEpisode={first}
+                  maxFirstEpisode={maxFirstEpisode}
+                  disabled={!rows.length || Boolean(sidebarMetadataApplying)}
+                  onSeasonChange={(requestedSeason) => {
+                    const nextSeason = Math.max(1, requestedSeason || 1);
+                    const nextDetail = seasonDetails.find(
+                      (item) => item.season === nextSeason,
+                    ) as
+                      | (SeasonDetail & {
+                          title?: string;
+                          poster?: string;
+                          year?: number;
+                        })
+                      | undefined;
+                    const seasonalHit: Hit | null = selectedHit
+                      ? {
+                          ...selectedHit,
+                          title: nextDetail?.title || selectedHit.title,
+                          poster: nextDetail?.poster || selectedHit.poster,
+                          year: nextDetail?.year || selectedHit.year,
+                          episodeCount:
+                            nextDetail?.episodes || selectedHit.episodeCount,
+                        }
+                      : null;
+                    const evidence = detectImportedEvidence(rows);
 
-                  if (
-                    evidence &&
-                    evidence.season !== nextSeason &&
-                    seasonalHit
-                  ) {
-                    setMismatchVerification(null);
-                    setMismatchEvidence(evidence);
-                    setMismatchHit(seasonalHit);
-                    setMismatchSeason(nextSeason);
-                    setMismatchOverrideKey("");
-                    setMismatchFromSeasonSelector(true);
-                    setMismatchOpen(true);
-                    setStatus(
-                      `Season mismatch: imported files indicate Season ${evidence.season}, but the selected season is Season ${nextSeason}.`,
-                    );
-                    return;
-                  }
+                    if (
+                      evidence &&
+                      evidence.season !== nextSeason &&
+                      seasonalHit
+                    ) {
+                      setMismatchVerification(null);
+                      setMismatchEvidence(evidence);
+                      setMismatchHit(seasonalHit);
+                      setMismatchSeason(nextSeason);
+                      setMismatchOverrideKey("");
+                      setMismatchFromSeasonSelector(true);
+                      setMismatchOpen(true);
+                      setStatus(
+                        `Season mismatch: imported files indicate Season ${evidence.season}, but the selected season is Season ${nextSeason}.`,
+                      );
+                      return;
+                    }
 
-                  setMismatchFromSeasonSelector(false);
-                  setMismatchOpen(false);
-                  applyApprovedSeason(nextSeason, seasonalHit);
-                }}
-                onFirstEpisodeChange={updateFirstEpisode}
-              />
+                    setMismatchFromSeasonSelector(false);
+                    setMismatchOpen(false);
+                    applyApprovedSeason(nextSeason, seasonalHit);
+                  }}
+                  onFirstEpisodeChange={updateFirstEpisode}
+                />
+              ) : null}
               <SidebarNamingControls
-                format={format}
+                format={activeFormat}
                 formatOptions={[
-                  ...formats.map((item) => ({
+                  ...(activeTemplateKind === "movie"
+                    ? movieFormats
+                    : activeTemplateKind === "special"
+                      ? specialFormats
+                      : formats
+                  ).map((item) => ({
                     value: item.value,
                     label: item.label,
                   })),
                   { value: "custom", label: "Custom format..." },
                 ]}
-                customNaming={customNaming}
+                customNaming={activeCustomNaming}
                 templatePreview={templatePreview}
                 customTemplateValid={customTemplateValid}
                 quotes={quotes}
                 useFullMetadataTitle={useFullMetadataTitle}
                 onFormatChange={(nextValue) => {
-                  setFormat(nextValue);
+                  if (activeTemplateKind === "movie") setMovieFormat(nextValue);
+                  else if (activeTemplateKind === "special")
+                    setSpecialFormat(nextValue);
+                  else setFormat(nextValue);
                   void rebuild(rows, quotes, title, season, false, nextValue);
                 }}
-                onCustomNamingChange={setCustomNaming}
+                onCustomNamingChange={(value) => {
+                  if (activeTemplateKind === "movie") {
+                    setMovieCustomNaming(value);
+                    setMovieFormat("custom");
+                  } else if (activeTemplateKind === "special") {
+                    setSpecialCustomNaming(value);
+                    setSpecialFormat("custom");
+                  } else {
+                    setCustomNaming(value);
+                    setFormat("custom");
+                  }
+                }}
                 onCustomNamingBlur={() => {
                   if (!customTemplateValid) {
                     setRows((current) =>
@@ -3261,9 +3468,30 @@ export default function App() {
                   void rebuild();
                 }}
                 onResetCustomNaming={() => {
-                  setCustomNaming(DEFAULT_CUSTOM_TEMPLATE);
-                  setFormat("custom");
-                  void rebuild(rows, quotes, title, season, false, "custom");
+                  const defaultTemplate =
+                    activeTemplateKind === "movie"
+                      ? DEFAULT_MOVIE_TEMPLATE
+                      : activeTemplateKind === "special"
+                        ? DEFAULT_SPECIAL_TEMPLATE
+                        : DEFAULT_CUSTOM_TEMPLATE;
+                  if (activeTemplateKind === "movie") {
+                    setMovieCustomNaming(defaultTemplate);
+                    setMovieFormat(defaultTemplate);
+                  } else if (activeTemplateKind === "special") {
+                    setSpecialCustomNaming(defaultTemplate);
+                    setSpecialFormat(defaultTemplate);
+                  } else {
+                    setCustomNaming(defaultTemplate);
+                    setFormat(defaultTemplate);
+                  }
+                  void rebuild(
+                    rows,
+                    quotes,
+                    title,
+                    season,
+                    false,
+                    defaultTemplate,
+                  );
                 }}
                 onQuotesChange={(checked) => {
                   setQuotes(checked);
@@ -3316,6 +3544,7 @@ export default function App() {
               refreshing={manualFolderRefreshing}
               onClear={clearList}
               onRefresh={() => void refreshWatchedFolder("manual")}
+              onAddFiles={chooseFiles}
               onAddFolder={chooseFolder}
             />
 
@@ -3348,7 +3577,7 @@ export default function App() {
                 void updateEpisodeTitle(index, episodeTitle)
               }
               onColumnResize={startColumnResize}
-              onAddFolder={() => void chooseFolder()}
+              onAddMedia={() => void chooseFolder()}
             />
           </section>
         </main>
@@ -3619,6 +3848,10 @@ export default function App() {
           specialCustomNaming={specialCustomNaming}
           specialTemplatePreview={specialTemplatePreview}
           specialTemplateValid={specialTemplateValid}
+          movieFormat={movieFormat}
+          movieCustomNaming={movieCustomNaming}
+          movieTemplatePreview={movieTemplatePreview}
+          movieTemplateValid={movieTemplateValid}
           quotes={quotes}
           useFullMetadataTitle={useFullMetadataTitle}
           valid={valid}
@@ -3684,6 +3917,15 @@ export default function App() {
           onResetSpecialCustomNaming={() => {
             setSpecialCustomNaming(DEFAULT_SPECIAL_TEMPLATE);
             setSpecialFormat(DEFAULT_SPECIAL_TEMPLATE);
+          }}
+          onMovieFormatChange={setMovieFormat}
+          onMovieCustomNamingChange={(value) => {
+            setMovieCustomNaming(value);
+            setMovieFormat("custom");
+          }}
+          onResetMovieCustomNaming={() => {
+            setMovieCustomNaming(DEFAULT_MOVIE_TEMPLATE);
+            setMovieFormat(DEFAULT_MOVIE_TEMPLATE);
           }}
           onQuotesChange={setQuotes}
           onUseFullMetadataTitleChange={setUseFullMetadataTitle}

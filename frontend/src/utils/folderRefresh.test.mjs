@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  mergeFolderRows,
-  normalizeFolderPath,
-} from "./folderRefresh.js";
+import { mergeFolderRows, normalizeFolderPath } from "./folderRefresh.js";
 
 test("normalizes Windows paths case-insensitively", () => {
   assert.equal(

@@ -82,7 +82,7 @@ func (p *AniList) Search(ctx context.Context, query string, _ Credentials) ([]Se
 	}
 	result := make([]SearchHit, 0, len(response.Data.Page.Media))
 	for _, item := range response.Data.Page.Media {
-		if item.ID <= 0 || item.Format == "MOVIE" {
+		if item.ID <= 0 {
 			continue
 		}
 		title := preferredAniListTitle(item.Title)

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_CUSTOM_TEMPLATE,
   DEFAULT_SPECIAL_TEMPLATE,
+  DEFAULT_MOVIE_TEMPLATE,
   FILENAME_TOKEN_DETAILS,
   isCustomTemplateValid,
   renderTemplatePreview,
@@ -52,4 +53,8 @@ test("provides a dedicated default for specials", () => {
     DEFAULT_SPECIAL_TEMPLATE,
     "{series_title} - Special {episode:02} - {episode_title}",
   );
+});
+
+test("provides a dedicated default for movies", () => {
+  assert.equal(DEFAULT_MOVIE_TEMPLATE, "{series_title} ({year})");
 });

@@ -37,6 +37,8 @@ export function OpenConfigFolder():Promise<void>;
 
 export function OpenNextEpisode(arg1:string):Promise<void>;
 
+export function PickFiles():Promise<main.ScanResult>;
+
 export function PickFolder():Promise<main.ScanResult>;
 
 export function RefreshCurrentFolder():Promise<main.ScanResult>;

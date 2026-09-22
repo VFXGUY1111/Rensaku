@@ -170,7 +170,12 @@ func relevantEvent(event fsnotify.Event) bool {
 		return false
 	}
 
-	return strings.EqualFold(filepath.Ext(event.Name), ".mkv")
+	switch strings.ToLower(filepath.Ext(event.Name)) {
+	case ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".m2ts":
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *Watcher) schedule(folder string) {

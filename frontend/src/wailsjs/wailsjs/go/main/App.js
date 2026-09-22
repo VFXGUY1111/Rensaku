@@ -66,6 +66,10 @@ export function OpenNextEpisode(arg1) {
   return window['go']['main']['App']['OpenNextEpisode'](arg1);
 }
 
+export function PickFiles() {
+  return window['go']['main']['App']['PickFiles']();
+}
+
 export function PickFolder() {
   return window['go']['main']['App']['PickFolder']();
 }
