@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { AppCheckbox } from "../AppCheckbox";
 import { PolishedSelect } from "../PolishedSelect";
@@ -8,17 +8,26 @@ import {
   templateValidationError,
 } from "../../utils/filenameTemplate.js";
 
+type TemplateSection = "series" | "special";
+
 export function NamingSettingsTab({
   format,
   formats,
   customNaming,
   preview,
   customTemplateValid,
+  specialFormat,
+  specialCustomNaming,
+  specialPreview,
+  specialTemplateValid,
   quotes,
   useFullMetadataTitle,
   onFormatChange,
   onCustomNamingChange,
   onResetCustomNaming,
+  onSpecialFormatChange,
+  onSpecialCustomNamingChange,
+  onResetSpecialCustomNaming,
   onQuotesChange,
   onUseFullMetadataTitleChange,
 }: {
@@ -27,25 +36,57 @@ export function NamingSettingsTab({
   customNaming: string;
   preview: string;
   customTemplateValid: boolean;
+  specialFormat: string;
+  specialCustomNaming: string;
+  specialPreview: string;
+  specialTemplateValid: boolean;
   quotes: boolean;
   useFullMetadataTitle: boolean;
   onFormatChange: (v: string) => void;
   onCustomNamingChange: (v: string) => void;
   onResetCustomNaming: () => void;
+  onSpecialFormatChange: (v: string) => void;
+  onSpecialCustomNamingChange: (v: string) => void;
+  onResetSpecialCustomNaming: () => void;
   onQuotesChange: (checked: boolean) => void;
   onUseFullMetadataTitleChange: (checked: boolean) => void;
 }) {
+  const [templateSection, setTemplateSection] =
+    useState<TemplateSection>("series");
+  const editingSpecials = templateSection === "special";
   const tokens = FILENAME_TOKEN_DETAILS;
-  const customSelected = format === "custom";
-  const validationError = templateValidationError(format, customNaming);
+  const specialFormats = [
+    {
+      label: "Title - Special 01 - Special Title",
+      value: "{series_title} - Special {episode:02} - {episode_title}",
+    },
+    ...formats,
+  ];
+  const selectedFormats = editingSpecials ? specialFormats : formats;
+  const selectedFormat = editingSpecials ? specialFormat : format;
+  const selectedCustomNaming = editingSpecials
+    ? specialCustomNaming
+    : customNaming;
+  const selectedTemplateValid = editingSpecials
+    ? specialTemplateValid
+    : customTemplateValid;
+  const customSelected = selectedFormat === "custom";
+  const validationError = templateValidationError(
+    selectedFormat,
+    selectedCustomNaming,
+  );
   const templateInputRef = useRef<HTMLInputElement>(null);
+
   const insertTemplateToken = (token: string) => {
     const input = templateInputRef.current;
-    const start = input?.selectionStart ?? customNaming.length;
+    const start = input?.selectionStart ?? selectedCustomNaming.length;
     const end = input?.selectionEnd ?? start;
     const nextValue =
-      customNaming.slice(0, start) + token + customNaming.slice(end);
-    onCustomNamingChange(nextValue);
+      selectedCustomNaming.slice(0, start) +
+      token +
+      selectedCustomNaming.slice(end);
+    if (editingSpecials) onSpecialCustomNamingChange(nextValue);
+    else onCustomNamingChange(nextValue);
     window.requestAnimationFrame(() => {
       if (!input) return;
       const caret = start + token.length;
@@ -62,18 +103,39 @@ export function NamingSettingsTab({
           Choose a preset or build a custom filename template.
         </p>
       </header>
-
+      <div
+        className="inline-flex w-fit items-center rounded-[7px] border border-[var(--border)] bg-[var(--surface)] p-[3px]"
+        role="group"
+        aria-label="Template type"
+      >
+        {(["series", "special"] as const).map((section) => (
+          <button
+            key={section}
+            type="button"
+            className={`h-8! min-h-8! min-w-[104px]! rounded-[5px]! border! px-4! text-[12px]! font-[600]! ${
+              templateSection === section
+                ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!"
+                : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
+            }`}
+            aria-pressed={templateSection === section}
+            onClick={() => setTemplateSection(section)}
+          >
+            {section === "series" ? "Series" : "Specials"}
+          </button>
+        ))}
+      </div>
       <label className="grid gap-1.5 text-[11.5px] font-[550] text-[var(--secondary)]">
-        <span>Filename format</span>
+        <span>{editingSpecials ? "Specials template" : "Series template"}</span>
         <PolishedSelect
           value={
-            formats.some((item) => item.value === format) ? format : "custom"
+            selectedFormats.some((item) => item.value === selectedFormat)
+              ? selectedFormat
+              : "custom"
           }
-          options={[...formats, { value: "custom", label: "Custom" }]}
-          onChange={onFormatChange}
+          options={[...selectedFormats, { value: "custom", label: "Custom" }]}
+          onChange={editingSpecials ? onSpecialFormatChange : onFormatChange}
         />
       </label>
-
       {customSelected ? (
         <div className="grid gap-2">
           <div className="grid gap-1.5 text-[11.5px] font-[550] text-[var(--secondary)]">
@@ -82,7 +144,11 @@ export function NamingSettingsTab({
               <button
                 type="button"
                 className="border-0! bg-transparent! p-0! text-[11px]! font-[600]! text-[var(--muted)]! hover:text-[var(--accent)]! hover:underline!"
-                onClick={onResetCustomNaming}
+                onClick={
+                  editingSpecials
+                    ? onResetSpecialCustomNaming
+                    : onResetCustomNaming
+                }
               >
                 Reset to default
               </button>
@@ -90,25 +156,28 @@ export function NamingSettingsTab({
             <input
               ref={templateInputRef}
               className={`h-8! min-h-8! w-full! rounded-md! border! bg-[var(--surface)]! px-2.5! text-xs! ${
-                customTemplateValid
+                selectedTemplateValid
                   ? "border-[var(--border)]!"
                   : "border-[var(--danger)]!"
               }`}
-              value={customNaming}
-              aria-invalid={!customTemplateValid || undefined}
-              onChange={(event) => onCustomNamingChange(event.target.value)}
+              value={selectedCustomNaming}
+              aria-invalid={!selectedTemplateValid || undefined}
+              onChange={(event) =>
+                editingSpecials
+                  ? onSpecialCustomNamingChange(event.target.value)
+                  : onCustomNamingChange(event.target.value)
+              }
             />
-            {!customTemplateValid ? (
+            {!selectedTemplateValid ? (
               <span className="text-[11px] leading-4 text-[var(--danger)]">
                 {validationError}
               </span>
             ) : null}
           </div>
-
           <Tooltip.Provider delayDuration={300}>
             <div className="flex flex-wrap gap-[7px]">
               {tokens.map(({ token, description, example }) => (
-                <Tooltip.Root key={token}>
+                <Tooltip.Root key={`${templateSection}-${token}`}>
                   <Tooltip.Trigger asChild>
                     <button
                       type="button"
@@ -134,14 +203,14 @@ export function NamingSettingsTab({
           </Tooltip.Provider>
         </div>
       ) : null}
-
       <div className="grid min-h-[66px] content-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-[15px] py-[13px]">
         <small className="text-[10px] font-bold tracking-[.06em] text-[var(--muted)]">
-          PREVIEW
+          {editingSpecials ? "SPECIALS PREVIEW" : "SERIES PREVIEW"}
         </small>
-        <strong className="font-mono text-[13px] font-medium">{preview}</strong>
+        <strong className="font-mono text-[13px] font-medium">
+          {editingSpecials ? specialPreview : preview}
+        </strong>
       </div>
-
       <div className="grid gap-3 pt-1">
         <span className="text-[11.5px] font-[650] text-[var(--secondary)]">
           Naming options

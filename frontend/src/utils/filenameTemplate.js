@@ -1,5 +1,7 @@
 export const DEFAULT_CUSTOM_TEMPLATE =
   "{series_title} - S{season:02}E{episode:02} - {episode_title}";
+export const DEFAULT_SPECIAL_TEMPLATE =
+  "{series_title} - Special {episode:02} - {episode_title}";
 export const FILENAME_TOKEN_DETAILS = [
   {
     token: "{series_title}",

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_CUSTOM_TEMPLATE,
+  DEFAULT_SPECIAL_TEMPLATE,
   FILENAME_TOKEN_DETAILS,
   isCustomTemplateValid,
   renderTemplatePreview,
@@ -44,4 +45,11 @@ test("describes advanced tokens", () => {
     example: "2023",
   });
   assert.match(legacy?.description ?? "", /Legacy alias/);
+});
+
+test("provides a dedicated default for specials", () => {
+  assert.equal(
+    DEFAULT_SPECIAL_TEMPLATE,
+    "{series_title} - Special {episode:02} - {episode_title}",
+  );
 });

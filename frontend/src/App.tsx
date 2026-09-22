@@ -43,11 +43,13 @@ import {
 } from "./utils/seasonVerification.js";
 import {
   DEFAULT_CUSTOM_TEMPLATE,
+  DEFAULT_SPECIAL_TEMPLATE,
   isCustomTemplateValid,
   renderTemplatePreview,
   safeTemplatePreview,
 } from "./utils/filenameTemplate.js";
 import { buildSeasonMetadata } from "./utils/seasonMetadata.js";
+import { isSpecialFilenameTemplate } from "./utils/mediaTemplate.js";
 import {
   kitsuBaseTitle,
   relatedKitsuReleases,
@@ -277,6 +279,13 @@ const formats = [
     label: "Title.S01E01.Episode.Title",
     value: "{title}.S{season}E{episode}.{episodeTitle}",
   },
+];
+const specialFormats = [
+  {
+    label: "Title - Special 01 - Special Title",
+    value: DEFAULT_SPECIAL_TEMPLATE,
+  },
+  ...formats,
 ];
 
 const bundledFontChoices = [
@@ -589,6 +598,10 @@ export default function App() {
   const showFontInputError = Boolean(fontUrl.trim()) && !validFontInput;
   const [addedFonts, setAddedFonts] = useState<string[]>([]);
   const [customNaming, setCustomNaming] = useState(DEFAULT_CUSTOM_TEMPLATE);
+  const [specialFormat, setSpecialFormat] = useState(DEFAULT_SPECIAL_TEMPLATE);
+  const [specialCustomNaming, setSpecialCustomNaming] = useState(
+    DEFAULT_SPECIAL_TEMPLATE,
+  );
 
   const [status, setStatusState] = useState("Ready. Add a folder to begin.");
   const [providerFailure, setProviderFailure] =
@@ -889,6 +902,21 @@ export default function App() {
     setFormat(
       localStorage.getItem("aniloom-filename-format") || formats[0].value,
     );
+    const savedSpecialFormat = localStorage.getItem(
+      "aniloom-special-filename-format",
+    );
+    const savedSpecialCustomNaming =
+      localStorage.getItem("aniloom-special-custom-naming") ||
+      DEFAULT_SPECIAL_TEMPLATE;
+    const savedSpecialUsesLegacyDefault =
+      (!savedSpecialFormat || savedSpecialFormat === "custom") &&
+      savedSpecialCustomNaming === DEFAULT_SPECIAL_TEMPLATE;
+    setSpecialFormat(
+      savedSpecialUsesLegacyDefault
+        ? DEFAULT_SPECIAL_TEMPLATE
+        : savedSpecialFormat || DEFAULT_SPECIAL_TEMPLATE,
+    );
+    setSpecialCustomNaming(savedSpecialCustomNaming);
     setQuotes(localStorage.getItem("aniloom-filename-quotes") === "true");
     setUseFullMetadataTitle(
       localStorage.getItem("aniloom-full-metadata-title") === "true",
@@ -1005,7 +1033,23 @@ export default function App() {
 
   const someRowsIncluded = ready > 0 && ready < rows.length;
 
-  const customTemplateValid = isCustomTemplateValid(format, customNaming);
+  const selectedUsesSpecialTemplate = isSpecialFilenameTemplate(
+    selectedHit?.mediaType,
+    selectedHit?.contentType,
+  );
+  const activeFormat = selectedUsesSpecialTemplate ? specialFormat : format;
+  const activeCustomNaming = selectedUsesSpecialTemplate
+    ? specialCustomNaming
+    : customNaming;
+  const customTemplateValid = isCustomTemplateValid(
+    activeFormat,
+    activeCustomNaming,
+  );
+  const seriesTemplateValid = isCustomTemplateValid(format, customNaming);
+  const specialTemplateValid = isCustomTemplateValid(
+    specialFormat,
+    specialCustomNaming,
+  );
 
   const hasPendingRenames = useMemo(
     () =>
@@ -1112,9 +1156,22 @@ export default function App() {
     return (
       JSON.stringify(draft) !== JSON.stringify(settings) ||
       JSON.stringify(addedFonts) !== savedFonts ||
-      customNaming !== savedNaming
+      customNaming !== savedNaming ||
+      specialFormat !==
+        (localStorage.getItem("aniloom-special-filename-format") ||
+          DEFAULT_SPECIAL_TEMPLATE) ||
+      specialCustomNaming !==
+        (localStorage.getItem("aniloom-special-custom-naming") ||
+          DEFAULT_SPECIAL_TEMPLATE)
     );
-  }, [draft, settings, addedFonts, customNaming]);
+  }, [
+    draft,
+    settings,
+    addedFonts,
+    customNaming,
+    specialFormat,
+    specialCustomNaming,
+  ]);
 
   const filenameTemplateContext = useMemo(
     () => ({
@@ -1129,6 +1186,34 @@ export default function App() {
     return source.map((row) => ({ ...row, ...filenameTemplateContext }));
   }
   const templatePreview = useMemo(() => {
+    const template = safeTemplatePreview(
+      activeFormat,
+      activeCustomNaming,
+      "Current filename",
+    );
+    const rendered = renderTemplatePreview(template, {
+      series_title: title || "Series Title",
+      season: Math.max(1, season || 1),
+      episode: first,
+      episode_title: quotes ? "“Episode Title”" : "Episode Title",
+      year: filenameTemplateContext.templateYear || "Year",
+      provider: filenameTemplateContext.templateProvider || "Provider",
+      type: filenameTemplateContext.templateType || "Type",
+      language: filenameTemplateContext.templateLanguage || "Language",
+      extension: "mkv",
+    });
+    return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
+  }, [
+    activeFormat,
+    activeCustomNaming,
+    title,
+    season,
+    first,
+    quotes,
+    filenameTemplateContext,
+  ]);
+
+  const seriesTemplatePreview = useMemo(() => {
     const template = safeTemplatePreview(
       format,
       customNaming,
@@ -1155,7 +1240,33 @@ export default function App() {
     quotes,
     filenameTemplateContext,
   ]);
-
+  const specialTemplatePreview = useMemo(() => {
+    const template = safeTemplatePreview(
+      specialFormat,
+      specialCustomNaming,
+      "Current filename",
+    );
+    const rendered = renderTemplatePreview(template, {
+      series_title: title || "Series Title",
+      season: Math.max(1, season || 1),
+      episode: first,
+      episode_title: quotes ? "“Special Title”" : "Special Title",
+      year: filenameTemplateContext.templateYear || "Year",
+      provider: filenameTemplateContext.templateProvider || "Provider",
+      type: filenameTemplateContext.templateType || "Special",
+      language: filenameTemplateContext.templateLanguage || "Language",
+      extension: "mkv",
+    });
+    return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
+  }, [
+    specialFormat,
+    specialCustomNaming,
+    title,
+    season,
+    first,
+    quotes,
+    filenameTemplateContext,
+  ]);
   async function applyFolderResult(result: any) {
     if (!result) return;
 
@@ -1201,7 +1312,7 @@ export default function App() {
         result.title,
         detectedSeason,
         detectedFirstEpisode,
-        format === "custom" ? customNaming : format,
+        activeFormat === "custom" ? activeCustomNaming : activeFormat,
         quotes,
       );
       if (Array.isArray(preview)) {
@@ -1350,7 +1461,7 @@ export default function App() {
           title || result.title,
           season,
           first,
-          format === "custom" ? customNaming : format,
+          activeFormat === "custom" ? activeCustomNaming : activeFormat,
           quotes,
         );
 
@@ -1958,7 +2069,7 @@ export default function App() {
           filenameTitle,
           nextSeason,
           first,
-          format === "custom" ? customNaming : format,
+          activeFormat === "custom" ? activeCustomNaming : activeFormat,
           quotes,
         );
         if (selectionRequest !== metadataSelectionRequestRef.current) return;
@@ -2101,7 +2212,7 @@ export default function App() {
         title,
         season,
         first,
-        format === "custom" ? customNaming : format,
+        activeFormat === "custom" ? activeCustomNaming : activeFormat,
         quotes,
       );
 
@@ -2352,6 +2463,11 @@ export default function App() {
       localStorage.setItem("aniloom-added-fonts", JSON.stringify(addedFonts));
       localStorage.setItem("aniloom-custom-naming", customNaming);
       localStorage.setItem("aniloom-filename-format", format);
+      localStorage.setItem("aniloom-special-filename-format", specialFormat);
+      localStorage.setItem(
+        "aniloom-special-custom-naming",
+        specialCustomNaming,
+      );
       localStorage.setItem("aniloom-filename-quotes", String(quotes));
       localStorage.setItem(
         "aniloom-full-metadata-title",
@@ -2422,6 +2538,8 @@ export default function App() {
     });
     setCustomNaming(DEFAULT_CUSTOM_TEMPLATE);
     setFormat(formats[0].value);
+    setSpecialFormat(DEFAULT_SPECIAL_TEMPLATE);
+    setSpecialCustomNaming(DEFAULT_SPECIAL_TEMPLATE);
     setQuotes(false);
     setUseFullMetadataTitle(false);
     setStatus("Defaults prepared. Save Changes to apply them.");
@@ -2496,6 +2614,8 @@ export default function App() {
         filenameFormat: format,
         filenameQuotes: quotes,
         fullMetadataTitle: useFullMetadataTitle,
+        specialFilenameFormat: specialFormat,
+        specialCustomNaming,
       });
       if (exported) setStatus("Settings backup exported.");
     } catch (error) {
@@ -2516,6 +2636,12 @@ export default function App() {
       setAddedFonts(Array.isArray(backup.addedFonts) ? backup.addedFonts : []);
       setCustomNaming(backup.customNaming || DEFAULT_CUSTOM_TEMPLATE);
       setFormat(backup.filenameFormat || formats[0].value);
+      setSpecialFormat(
+        backup.specialFilenameFormat || DEFAULT_SPECIAL_TEMPLATE,
+      );
+      setSpecialCustomNaming(
+        backup.specialCustomNaming || DEFAULT_SPECIAL_TEMPLATE,
+      );
       setQuotes(Boolean(backup.filenameQuotes));
       setUseFullMetadataTitle(Boolean(backup.fullMetadataTitle));
       localStorage.setItem(
@@ -2529,6 +2655,14 @@ export default function App() {
       localStorage.setItem(
         "aniloom-filename-format",
         backup.filenameFormat || formats[0].value,
+      );
+      localStorage.setItem(
+        "aniloom-special-filename-format",
+        backup.specialFilenameFormat || DEFAULT_SPECIAL_TEMPLATE,
+      );
+      localStorage.setItem(
+        "aniloom-special-custom-naming",
+        backup.specialCustomNaming || DEFAULT_SPECIAL_TEMPLATE,
       );
       localStorage.setItem(
         "aniloom-filename-quotes",
@@ -2564,6 +2698,21 @@ export default function App() {
     setFormat(
       localStorage.getItem("aniloom-filename-format") || formats[0].value,
     );
+    const savedSpecialFormat = localStorage.getItem(
+      "aniloom-special-filename-format",
+    );
+    const savedSpecialCustomNaming =
+      localStorage.getItem("aniloom-special-custom-naming") ||
+      DEFAULT_SPECIAL_TEMPLATE;
+    const savedSpecialUsesLegacyDefault =
+      (!savedSpecialFormat || savedSpecialFormat === "custom") &&
+      savedSpecialCustomNaming === DEFAULT_SPECIAL_TEMPLATE;
+    setSpecialFormat(
+      savedSpecialUsesLegacyDefault
+        ? DEFAULT_SPECIAL_TEMPLATE
+        : savedSpecialFormat || DEFAULT_SPECIAL_TEMPLATE,
+    );
+    setSpecialCustomNaming(savedSpecialCustomNaming);
     setQuotes(localStorage.getItem("aniloom-filename-quotes") === "true");
     setUseFullMetadataTitle(
       localStorage.getItem("aniloom-full-metadata-title") === "true",
@@ -2726,7 +2875,7 @@ export default function App() {
         title,
         nextSeason,
         first,
-        format === "custom" ? customNaming : format,
+        activeFormat === "custom" ? activeCustomNaming : activeFormat,
         quotes,
       )
       .then((preview: FilenameRow[]) => {
@@ -2748,7 +2897,7 @@ export default function App() {
         title,
         season,
         nextFirst,
-        format === "custom" ? customNaming : format,
+        activeFormat === "custom" ? activeCustomNaming : activeFormat,
         quotes,
       )
       .then((preview: FilenameRow[]) => {
@@ -2774,7 +2923,7 @@ export default function App() {
         title,
         season,
         first,
-        format === "custom" ? customNaming : format,
+        activeFormat === "custom" ? activeCustomNaming : activeFormat,
         quotes,
       );
       setRows(Array.isArray(preview) ? preview : nextRows);
@@ -3386,7 +3535,9 @@ export default function App() {
                     selectedTitle,
                     mismatchSeason,
                     first,
-                    format === "custom" ? customNaming : format,
+                    activeFormat === "custom"
+                      ? activeCustomNaming
+                      : activeFormat,
                     quotes,
                   );
 
@@ -3462,8 +3613,12 @@ export default function App() {
           addedFonts={addedFonts}
           customNaming={customNaming}
           format={format}
-          templatePreview={templatePreview}
-          customTemplateValid={customTemplateValid}
+          templatePreview={seriesTemplatePreview}
+          customTemplateValid={seriesTemplateValid}
+          specialFormat={specialFormat}
+          specialCustomNaming={specialCustomNaming}
+          specialTemplatePreview={specialTemplatePreview}
+          specialTemplateValid={specialTemplateValid}
           quotes={quotes}
           useFullMetadataTitle={useFullMetadataTitle}
           valid={valid}
@@ -3518,6 +3673,17 @@ export default function App() {
           onResetCustomNaming={() => {
             setCustomNaming(DEFAULT_CUSTOM_TEMPLATE);
             setFormat("custom");
+          }}
+          onSpecialFormatChange={(nextFormat) => {
+            setSpecialFormat(nextFormat);
+          }}
+          onSpecialCustomNamingChange={(value) => {
+            setSpecialCustomNaming(value);
+            setSpecialFormat("custom");
+          }}
+          onResetSpecialCustomNaming={() => {
+            setSpecialCustomNaming(DEFAULT_SPECIAL_TEMPLATE);
+            setSpecialFormat(DEFAULT_SPECIAL_TEMPLATE);
           }}
           onQuotesChange={setQuotes}
           onUseFullMetadataTitleChange={setUseFullMetadataTitle}

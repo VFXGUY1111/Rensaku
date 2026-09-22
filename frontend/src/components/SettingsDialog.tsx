@@ -34,6 +34,10 @@ type Props = {
   format: string;
   templatePreview: string;
   customTemplateValid: boolean;
+  specialFormat: string;
+  specialCustomNaming: string;
+  specialTemplatePreview: string;
+  specialTemplateValid: boolean;
   quotes: boolean;
   useFullMetadataTitle: boolean;
   valid: Record<string, string>;
@@ -71,6 +75,9 @@ type Props = {
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (value: string) => void;
   onResetCustomNaming: () => void;
+  onSpecialFormatChange: (format: string) => void;
+  onSpecialCustomNamingChange: (value: string) => void;
+  onResetSpecialCustomNaming: () => void;
   onQuotesChange: (checked: boolean) => void;
   onUseFullMetadataTitleChange: (checked: boolean) => void;
   onValidate: (key: CredentialKey) => void;
@@ -165,11 +172,18 @@ export function SettingsDialog(p: Props) {
                   customNaming={p.customNaming}
                   preview={p.templatePreview}
                   customTemplateValid={p.customTemplateValid}
+                  specialFormat={p.specialFormat}
+                  specialCustomNaming={p.specialCustomNaming}
+                  specialPreview={p.specialTemplatePreview}
+                  specialTemplateValid={p.specialTemplateValid}
                   quotes={p.quotes}
                   useFullMetadataTitle={p.useFullMetadataTitle}
                   onFormatChange={p.onFormatChange}
                   onCustomNamingChange={p.onCustomNamingChange}
                   onResetCustomNaming={p.onResetCustomNaming}
+                  onSpecialFormatChange={p.onSpecialFormatChange}
+                  onSpecialCustomNamingChange={p.onSpecialCustomNamingChange}
+                  onResetSpecialCustomNaming={p.onResetSpecialCustomNaming}
                   onQuotesChange={p.onQuotesChange}
                   onUseFullMetadataTitleChange={p.onUseFullMetadataTitleChange}
                 />
