@@ -58,6 +58,15 @@ type Props = {
   onExportSettings: () => void;
   onRestoreSettings: () => void;
   onOpenConfigFolder: () => void;
+  diagnostics: Array<{
+    id: string;
+    timestamp: string;
+    operation: string;
+    reason: string;
+  }>;
+  onCopyDiagnostics: () => void;
+  onExportDiagnostics: () => void;
+  onClearDiagnostics: () => void;
   onVersionClick: () => void;
   onFormatChange: (format: string) => void;
   onCustomNamingChange: (value: string) => void;
@@ -195,6 +204,10 @@ export function SettingsDialog(p: Props) {
                   onExportSettings={p.onExportSettings}
                   onRestoreSettings={p.onRestoreSettings}
                   onOpenConfigFolder={p.onOpenConfigFolder}
+                  diagnostics={p.diagnostics}
+                  onCopyDiagnostics={p.onCopyDiagnostics}
+                  onExportDiagnostics={p.onExportDiagnostics}
+                  onClearDiagnostics={p.onClearDiagnostics}
                   onVersionClick={p.onVersionClick}
                 />
               )}

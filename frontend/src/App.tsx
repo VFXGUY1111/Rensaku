@@ -80,6 +80,17 @@ type Config = {
   renameConflictBehavior: "stop" | "skip" | "suffix";
 };
 
+type DiagnosticEntry = {
+  id: string;
+  timestamp: string;
+  operation: string;
+  provider?: string;
+  query?: string;
+  originalFile?: string;
+  proposedFile?: string;
+  conflictBehavior?: string;
+  reason: string;
+};
 type CredentialKey = "tmdb" | "tvdb" | "omdb" | "mal" | "anidb";
 type SettingsTab = "general" | "naming" | "providers" | "status" | "about";
 
@@ -412,6 +423,40 @@ function cleanStatusError(error: unknown) {
   return message.replace(/^error:\s*/i, "").trim();
 }
 
+function diagnosticFilename(value: string | undefined) {
+  if (!value) return undefined;
+  return value.split(/[\\/]/).pop() || undefined;
+}
+function sanitizedDiagnosticReason(error: unknown) {
+  const rawReason = cleanStatusError(error);
+
+  if (
+    /timed? out|timeout|connection attempt failed|failed to respond|network is unreachable|no such host|connection refused|wsarecv|read tcp|dial tcp/i.test(
+      rawReason,
+    )
+  ) {
+    return "Network connection timed out or the provider could not be reached.";
+  }
+
+  return rawReason
+    .replace(
+      /((?:api[_ -]?key|token|password|authorization|client[_ -]?id)\s*[:=]\s*)\S+/gi,
+      "$1[redacted]",
+    )
+    .replace(/https?:\/\/\S+/gi, "[request URL redacted]")
+    .replace(
+      /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g,
+      "[network address redacted]",
+    )
+    .replace(
+      /\b(?:[a-f0-9]{0,4}:){2,7}[a-f0-9]{0,4}\b/gi,
+      "[network address redacted]",
+    )
+    .replace(/[A-Za-z]:\\[^\r\n"'<>|]+/g, "[local path redacted]")
+    .replace(/\\\\[^\r\n"'<>|]+/g, "[network path redacted]")
+    .slice(0, 1000);
+}
+
 function replacePathFilename(fullPath: string, filename: string) {
   const separatorIndex = Math.max(
     fullPath.lastIndexOf("\\"),
@@ -590,6 +635,7 @@ export default function App() {
   const [aniDBPasswordSaved, setAniDBPasswordSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [settingsDataBusy, setSettingsDataBusy] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticEntry[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [rowsBeforeRename, setRowsBeforeRename] = useState<
     FilenameRow[] | null
@@ -1179,6 +1225,10 @@ export default function App() {
       const result = await api.scanFolder(paths[0]);
       await applyFolderResult(result);
     } catch (error) {
+      recordDiagnostic({
+        operation: "Scan dropped folder",
+        reason: sanitizedDiagnosticReason(error),
+      });
       setStatus(`Folder drop failed: ${cleanStatusError(error)}`);
       playErrorSound();
     }
@@ -1418,6 +1468,11 @@ export default function App() {
         }
       }
     } catch (error) {
+      recordDiagnostic({
+        operation: "Build filename preview",
+        provider: provider.name,
+        reason: sanitizedDiagnosticReason(error),
+      });
       setStatus(`Preview failed: ${String(error)}`);
     }
   }
@@ -1518,6 +1573,12 @@ export default function App() {
         void previewMetadataHit(nextHits[0], nextHits);
       }
     } catch (error) {
+      recordDiagnostic({
+        operation: "Search metadata",
+        provider: provider.name,
+        query,
+        reason: sanitizedDiagnosticReason(error),
+      });
       setHits([]);
 
       const rawError = String(error);
@@ -1525,10 +1586,23 @@ export default function App() {
       const timedOut =
         rawError.includes("HTTP 504") ||
         normalizedError.includes("deadline exceeded") ||
-        normalizedError.includes("timeout");
+        normalizedError.includes("timeout") ||
+        normalizedError.includes("timed out");
+      const networkUnavailable =
+        normalizedError.includes("no such host") ||
+        normalizedError.includes("connection refused") ||
+        normalizedError.includes("connection attempt failed") ||
+        normalizedError.includes("failed to respond") ||
+        normalizedError.includes("network is unreachable") ||
+        normalizedError.includes("dial tcp") ||
+        normalizedError.includes("read tcp") ||
+        normalizedError.includes("wsarecv");
+
       const searchError = timedOut
         ? `${provider.name} did not respond in time. Try searching again in a moment.`
-        : `Search could not be completed. ${rawError}`;
+        : networkUnavailable
+          ? `${provider.name} could not be reached. Check the internet connection and try again.`
+          : `Search could not be completed. ${sanitizedDiagnosticReason(error)}`;
 
       setMetadataSearchError(searchError);
       setStatus(searchError);
@@ -1913,6 +1987,12 @@ export default function App() {
       );
     } catch (error) {
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
+      recordDiagnostic({
+        operation: "Apply metadata selection",
+        provider: nextHit.provider,
+        query: nextHit.title,
+        reason: sanitizedDiagnosticReason(error),
+      });
       setStatus(`Metadata selection failed: ${String(error)}`);
       playErrorSound();
     }
@@ -2040,6 +2120,12 @@ export default function App() {
         ),
       );
       completionStatus = `Episode loading failed after ${formatElapsedDuration(elapsedSeconds)}: ${failure.message}`;
+      recordDiagnostic({
+        operation: "Load episode titles",
+        provider: selectedHit.provider,
+        query: title,
+        reason: failure.message,
+      });
       setProviderFailure(failure);
       playErrorSound();
     } finally {
@@ -2138,6 +2224,17 @@ export default function App() {
       setCanUndo(false);
       setRowsBeforeRename(null);
 
+      const pending = rows.find(
+        (row) => row.included && row.original !== row.newName,
+      );
+      recordDiagnostic({
+        operation: "Rename files",
+        provider: provider.name,
+        originalFile: pending?.original,
+        proposedFile: pending?.newName,
+        conflictBehavior: settings.renameConflictBehavior,
+        reason: sanitizedDiagnosticReason(error),
+      });
       setStatus(`Rename failed: ${cleanStatusError(error)}`);
 
       playErrorSound();
@@ -2166,6 +2263,10 @@ export default function App() {
       setStatus("Last rename undone.");
       playSuccessSound();
     } catch (error) {
+      recordDiagnostic({
+        operation: "Undo rename",
+        reason: sanitizedDiagnosticReason(error),
+      });
       setStatus(`Undo failed: ${cleanStatusError(error)}`);
 
       playErrorSound();
@@ -2296,6 +2397,66 @@ export default function App() {
     setQuotes(false);
     setUseFullMetadataTitle(false);
     setStatus("Defaults prepared. Save Changes to apply them.");
+  }
+
+  function recordDiagnostic(entry: Omit<DiagnosticEntry, "id" | "timestamp">) {
+    const diagnostic: DiagnosticEntry = {
+      ...entry,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      timestamp: new Date().toISOString(),
+      originalFile: diagnosticFilename(entry.originalFile),
+      proposedFile: diagnosticFilename(entry.proposedFile),
+      reason: sanitizedDiagnosticReason(entry.reason),
+    };
+    setDiagnostics((current) => [diagnostic, ...current].slice(0, 100));
+  }
+  function diagnosticsReport() {
+    const lines = [
+      "AniLoom Failed-Operation Diagnostics",
+      `Generated: ${new Date().toISOString()}`,
+      `Version: ${appVersion}`,
+      "Privacy: credentials, passwords, authorization headers, and full folder paths are excluded.",
+      "",
+    ];
+    for (const entry of diagnostics) {
+      lines.push(`[${entry.timestamp}]`, `Operation: ${entry.operation}`);
+      if (entry.provider) lines.push(`Provider: ${entry.provider}`);
+      if (entry.query) lines.push(`Search query: ${entry.query}`);
+      if (entry.originalFile)
+        lines.push(`Original file: ${entry.originalFile}`);
+      if (entry.proposedFile)
+        lines.push(`Proposed file: ${entry.proposedFile}`);
+      if (entry.conflictBehavior)
+        lines.push(`Conflict behavior: ${entry.conflictBehavior}`);
+      lines.push(`Reason: ${entry.reason}`, "");
+    }
+    return lines.join("\n").trim();
+  }
+  async function copyDiagnostics() {
+    if (!diagnostics.length) return;
+    await navigator.clipboard.writeText(diagnosticsReport());
+    setTemporaryStatus(
+      "Diagnostics copied to clipboard.",
+      renameActionMessage,
+      3000,
+    );
+  }
+  async function exportDiagnostics() {
+    if (!diagnostics.length) return;
+    setSettingsDataBusy(true);
+    try {
+      if (await api.exportDiagnostics(diagnosticsReport())) {
+        setTemporaryStatus(
+          "Diagnostics exported successfully.",
+          renameActionMessage,
+          3000,
+        );
+      }
+    } catch (error) {
+      setStatus(`Could not export diagnostics: ${cleanStatusError(error)}`);
+    } finally {
+      setSettingsDataBusy(false);
+    }
   }
 
   async function exportSettingsBackup() {
@@ -3301,6 +3462,17 @@ export default function App() {
           onExportSettings={() => void exportSettingsBackup()}
           onRestoreSettings={() => void restoreSettingsBackup()}
           onOpenConfigFolder={() => void api.openConfigFolder()}
+          diagnostics={diagnostics}
+          onCopyDiagnostics={() => void copyDiagnostics()}
+          onExportDiagnostics={() => void exportDiagnostics()}
+          onClearDiagnostics={() => {
+            setDiagnostics([]);
+            setTemporaryStatus(
+              "Diagnostics cleared.",
+              renameActionMessage,
+              3000,
+            );
+          }}
           onVersionClick={() => {
             if (updateInfo?.updateAvailable) setUpdateDialogOpen(true);
             else api.openAniLoomReleases();

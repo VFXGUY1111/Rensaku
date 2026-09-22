@@ -1,18 +1,18 @@
 <div align="center">
   <img src="build/appicon.png" alt="AniLoom logo" width="112" height="112" />
 
-  # AniLoom
+# AniLoom
 
-  **A modern Windows desktop application for preparing, previewing, and safely renaming anime episode files.**
+**A modern Windows desktop application for preparing, previewing, and safely renaming anime episode files.**
 
-  [![Version](https://img.shields.io/badge/version-1.5.1-46bff2?style=flat-square)](#)
-  [![Wails](https://img.shields.io/badge/Wails-v2-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
-  [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111827)](https://react.dev/)
-  [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-  [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-  [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white)](#)
+[![Version](https://img.shields.io/badge/version-1.5.1-46bff2?style=flat-square)](#)
+[![Wails](https://img.shields.io/badge/Wails-v2-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111827)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white)](#)
 
-  Built with **Go**, **Wails**, **React**, **TypeScript**, **Tailwind CSS**, and **Radix UI**.
+Built with **Go**, **Wails**, **React**, **TypeScript**, **Tailwind CSS**, and **Radix UI**.
 </div>
 
 ---
@@ -28,8 +28,9 @@ The application uses a frameless Wails window with a Go backend and a React/Type
 - Scan folders for supported anime video files
 - Build a rename preview before changing files
 - Detect filename collisions before execution
-- Apply two-phase safe rename operations
-- Undo the latest rename session
+- Choose Stop, Skip, or Numeric suffix behavior for filename conflicts
+- Apply two-phase safe rename operations with rollback
+- Undo the latest rename session, including after minimizing or switching apps
 - Load episode titles and season information from metadata providers
 - Search and select metadata results
 - Configure provider credentials independently
@@ -40,6 +41,9 @@ The application uses a frameless Wails window with a Go backend and a React/Type
 - Resize the sidebar and filename-table columns
 - Use keyboard-accessible dialogs, checkboxes, switches, tabs, tooltips, and Select menus
 - Persist application and provider settings under `%APPDATA%\AniLoom\settings.json`
+- Protect remembered AniDB session passwords with Windows DPAPI
+- Reset, export, and restore non-secret settings
+- Record sanitized, session-only failed-operation diagnostics for support
 
 ## Metadata providers
 
@@ -52,7 +56,7 @@ Current integrations include providers such as:
 - TVmaze
 - OMDb
 - AniDB
-- Jikan / MyAnimeList
+- MyAnimeList
 
 Some providers work without credentials, while others require an API key or provider-specific configuration in **Settings**.
 
@@ -77,7 +81,7 @@ The Settings interface is divided into focused tabs for:
 - Filename naming rules
 - Metadata provider configuration
 
-Settings are saved outside the repository and restored when AniLoom starts.
+Settings are saved outside the repository and restored when AniLoom starts. The About tab provides Reset, Backup/Restore, Open Config Folder, and session-only Debug Logs. Diagnostic reports remain local until the user explicitly copies or exports them.
 
 ### Fonts
 
@@ -270,20 +274,18 @@ The settings file can include visual preferences, naming options, provider selec
 
 ## Contributing
 
-1. Create a branch from `main`.
-2. Keep changes focused and maintain the existing component structure.
-3. Run the frontend production build before committing.
-4. Test relevant workflows with `wails dev`.
-5. Avoid committing generated build output, local settings, credentials, or temporary scripts.
-6. Open a pull request with a clear summary and validation notes.
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Use the GitHub issue forms for bug reports and feature requests, and follow [SECURITY.md](SECURITY.md) for security vulnerabilities.
 
 Recommended validation:
 
 ```powershell
 git diff --check
+npm run format:check --prefix frontend
 npm run build --prefix frontend
-wails dev
+go test ./...
 ```
+
+When a failure is difficult to reproduce, export AniLoom's sanitized Debug Log and attach it to the bug report. Review the report before sharing it.
 
 ## Version
 
@@ -293,4 +295,6 @@ The version is configured in `wails.json` under `info.productVersion`.
 
 ## License
 
-No license file is currently documented in this repository. Add a `LICENSE` file before distributing or accepting third-party contributions under a specific open-source license.
+AniLoom is available under the [MIT License](LICENSE).
+
+Copyright (c) 2026 VFXGUY1111.

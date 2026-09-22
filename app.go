@@ -413,6 +413,25 @@ func (a *App) RestoreSettingsBackup() (SettingsBackup, error) {
 	return backup, nil
 }
 
+func (a *App) ExportDiagnostics(report string) (bool, error) {
+	report = strings.TrimSpace(report)
+	if report == "" {
+		return false, errors.New("there are no failed operations to export")
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Export AniLoom failed-operation log",
+		DefaultFilename: "AniLoom-Diagnostics-" + time.Now().Format("2006-01-02-150405") + ".txt",
+		Filters:         []runtime.FileFilter{{DisplayName: "Text log", Pattern: "*.txt"}},
+	})
+	if err != nil || path == "" {
+		return false, err
+	}
+	if err := os.WriteFile(path, []byte(report+"\n"), 0600); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (a *App) OpenConfigFolder() error {
 	configDir := appDir()
 

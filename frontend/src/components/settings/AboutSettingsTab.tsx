@@ -6,6 +6,9 @@ import {
   FolderOpen,
   RefreshCw,
   Upload,
+  Copy,
+  FileWarning,
+  Trash2,
 } from "lucide-react";
 import type { UpdateCheckState } from "../../types/updates";
 
@@ -18,6 +21,10 @@ export function AboutSettingsTab({
   onExportSettings,
   onRestoreSettings,
   onOpenConfigFolder,
+  diagnostics,
+  onCopyDiagnostics,
+  onExportDiagnostics,
+  onClearDiagnostics,
   onVersionClick,
 }: {
   version: string;
@@ -28,6 +35,15 @@ export function AboutSettingsTab({
   onExportSettings: () => void;
   onRestoreSettings: () => void;
   onOpenConfigFolder: () => void;
+  diagnostics: Array<{
+    id: string;
+    timestamp: string;
+    operation: string;
+    reason: string;
+  }>;
+  onCopyDiagnostics: () => void;
+  onExportDiagnostics: () => void;
+  onClearDiagnostics: () => void;
   onVersionClick: () => void;
 }) {
   const statusTone =
@@ -149,6 +165,65 @@ export function AboutSettingsTab({
           >
             <FolderOpen className="h-3.5 w-3.5" />
             Open Config Folder
+          </button>
+        </div>
+      </div>
+      <div className="grid gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <strong className="text-sm">Debug logs</strong>
+            <p className="mt-1 mb-0 text-[11px] text-[var(--muted)]">
+              Failed operations from this session only. Export the sanitized
+              report when creating a GitHub issue.
+            </p>
+          </div>
+          <span className="rounded-full border border-[var(--border)] px-2 py-1 text-[10px] text-[var(--muted)]">
+            {diagnostics.length} failed
+          </span>
+        </div>
+        <div className="max-h-40 overflow-auto rounded-md border border-[var(--border)] bg-[var(--panel)] p-3 font-mono text-[10.5px] leading-5 text-[var(--muted)]">
+          {diagnostics.length
+            ? diagnostics.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="border-b border-[var(--border)] py-1.5 last:border-0"
+                >
+                  <span className="text-[var(--secondary)]">
+                    {new Date(entry.timestamp).toLocaleString()} ·{" "}
+                    {entry.operation}
+                  </span>
+                  <div>{entry.reason}</div>
+                </div>
+              ))
+            : "No failed operations recorded in this session."}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <button
+            type="button"
+            className="inline-flex! h-9! items-center! justify-center! gap-2!"
+            disabled={!diagnostics.length || settingsDataBusy}
+            onClick={onExportDiagnostics}
+          >
+            <FileWarning className="h-3.5 w-3.5" />
+            Export Failed
+          </button>
+          <button
+            type="button"
+            className="inline-flex! h-9! items-center! justify-center! gap-2!"
+            disabled={!diagnostics.length || settingsDataBusy}
+            onClick={onCopyDiagnostics}
+          >
+            <Copy className="h-3.5 w-3.5" />
+            Copy
+          </button>
+          <button
+            type="button"
+            className="inline-flex! h-9! items-center! justify-center! gap-2! text-[var(--danger)]!"
+            disabled={!diagnostics.length || settingsDataBusy}
+            onClick={onClearDiagnostics}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear
           </button>
         </div>
       </div>

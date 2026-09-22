@@ -28,6 +28,7 @@ export const api = {
   exportSettingsBackup: (payload: any) => app()?.ExportSettingsBackup(payload),
   restoreSettingsBackup: () => app()?.RestoreSettingsBackup(),
   openConfigFolder: () => app()?.OpenConfigFolder(),
+  exportDiagnostics: (report: string) => app()?.ExportDiagnostics(report),
   appVersion: () => app()?.AppVersion(),
   checkForUpdates: () => app()?.CheckForUpdates(),
   openAniLoomReleases: () => app()?.OpenAniLoomReleases(),
