@@ -1,6 +1,12 @@
+import { useRef } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { AppCheckbox } from "../AppCheckbox";
 import { PolishedSelect } from "../PolishedSelect";
 import type { FormatChoice } from "../../types/settings";
+import {
+  FILENAME_TOKEN_DETAILS,
+  templateValidationError,
+} from "../../utils/filenameTemplate.js";
 
 export function NamingSettingsTab({
   format,
@@ -29,8 +35,24 @@ export function NamingSettingsTab({
   onQuotesChange: (checked: boolean) => void;
   onUseFullMetadataTitleChange: (checked: boolean) => void;
 }) {
-  const tokens = ["{title}", "{season}", "{episode}", "{episodeTitle}"];
+  const tokens = FILENAME_TOKEN_DETAILS;
   const customSelected = format === "custom";
+  const validationError = templateValidationError(format, customNaming);
+  const templateInputRef = useRef<HTMLInputElement>(null);
+  const insertTemplateToken = (token: string) => {
+    const input = templateInputRef.current;
+    const start = input?.selectionStart ?? customNaming.length;
+    const end = input?.selectionEnd ?? start;
+    const nextValue =
+      customNaming.slice(0, start) + token + customNaming.slice(end);
+    onCustomNamingChange(nextValue);
+    window.requestAnimationFrame(() => {
+      if (!input) return;
+      const caret = start + token.length;
+      input.focus();
+      input.setSelectionRange(caret, caret);
+    });
+  };
 
   return (
     <section className="grid max-w-[650px] gap-4">
@@ -66,6 +88,7 @@ export function NamingSettingsTab({
               </button>
             </span>
             <input
+              ref={templateInputRef}
               className={`h-8! min-h-8! w-full! rounded-md! border! bg-[var(--surface)]! px-2.5! text-xs! ${
                 customTemplateValid
                   ? "border-[var(--border)]!"
@@ -77,23 +100,38 @@ export function NamingSettingsTab({
             />
             {!customTemplateValid ? (
               <span className="text-[11px] leading-4 text-[var(--danger)]">
-                Enter a filename template or reset to the default.
+                {validationError}
               </span>
             ) : null}
           </div>
 
-          <div className="flex flex-wrap gap-[7px]">
-            {tokens.map((token) => (
-              <button
-                type="button"
-                key={token}
-                className="h-7! min-h-7! rounded-md! border! border-[var(--border)]! px-[9px]! font-mono! text-[10.5px]!"
-                onClick={() => onCustomNamingChange(customNaming + token)}
-              >
-                {token}
-              </button>
-            ))}
-          </div>
+          <Tooltip.Provider delayDuration={300}>
+            <div className="flex flex-wrap gap-[7px]">
+              {tokens.map(({ token, description, example }) => (
+                <Tooltip.Root key={token}>
+                  <Tooltip.Trigger asChild>
+                    <button
+                      type="button"
+                      className="h-7! min-h-7! rounded-md! border! border-[var(--border)]! px-[9px]! font-mono! text-[10.5px]!"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => insertTemplateToken(token)}
+                    >
+                      {token}
+                    </button>
+                  </Tooltip.Trigger>
+                  <Tooltip.Portal>
+                    <Tooltip.Content className="radix-tooltip" sideOffset={6}>
+                      <span>{description}</span>
+                      <span className="ml-1 font-mono text-[10.5px] opacity-80">
+                        Example: {example}
+                      </span>
+                      <Tooltip.Arrow className="radix-tooltip-arrow" />
+                    </Tooltip.Content>
+                  </Tooltip.Portal>
+                </Tooltip.Root>
+              ))}
+            </div>
+          </Tooltip.Provider>
         </div>
       ) : null}
 
@@ -101,10 +139,7 @@ export function NamingSettingsTab({
         <small className="text-[10px] font-bold tracking-[.06em] text-[var(--muted)]">
           PREVIEW
         </small>
-        <strong className="font-mono text-[13px] font-medium">
-          {preview}
-          {customTemplateValid ? ".mkv" : ""}
-        </strong>
+        <strong className="font-mono text-[13px] font-medium">{preview}</strong>
       </div>
 
       <div className="grid gap-3 pt-1">

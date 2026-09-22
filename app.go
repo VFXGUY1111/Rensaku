@@ -46,13 +46,17 @@ type App struct {
 	watcher   *folderwatch.Watcher
 }
 type FileRow struct {
-	Original        string `json:"original"`
-	NewName         string `json:"newName"`
-	FullPath        string `json:"fullPath"`
-	Included        bool   `json:"included"`
-	Episode         int    `json:"episode"`
-	DetectedEpisode int    `json:"detectedEpisode"`
-	EpisodeTitle    string `json:"episodeTitle"`
+	Original         string `json:"original"`
+	NewName          string `json:"newName"`
+	FullPath         string `json:"fullPath"`
+	Included         bool   `json:"included"`
+	Episode          int    `json:"episode"`
+	DetectedEpisode  int    `json:"detectedEpisode"`
+	EpisodeTitle     string `json:"episodeTitle"`
+	TemplateYear     string `json:"templateYear,omitempty"`
+	TemplateProvider string `json:"templateProvider,omitempty"`
+	TemplateType     string `json:"templateType,omitempty"`
+	TemplateLanguage string `json:"templateLanguage,omitempty"`
 }
 type RenamePair struct {
 	Old string `json:"old"`
@@ -784,6 +788,38 @@ func dottedFilenamePart(v string) string {
 	v = regexp.MustCompile(`\.{2,}`).ReplaceAllString(v, ".")
 	return strings.Trim(v, ".")
 }
+func renderFilenameTemplate(format string, values map[string]string, season, episode int) string {
+	rx := regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)(?::(\d+))?\}`)
+	return rx.ReplaceAllStringFunc(format, func(token string) string {
+		m := rx.FindStringSubmatch(token)
+		name := m[1]
+		width := 0
+		if m[2] != "" {
+			width, _ = strconv.Atoi(m[2])
+		}
+		switch name {
+		case "title", "series_title":
+			return values["series_title"]
+		case "episodeTitle", "episode_title":
+			return values["episode_title"]
+		case "season":
+			if width == 0 {
+				width = 2
+			}
+			return fmt.Sprintf("%0*d", width, season)
+		case "episode":
+			if width == 0 {
+				width = 2
+			}
+			return fmt.Sprintf("%0*d", width, episode)
+		case "year", "provider", "type", "language", "extension":
+			return values[name]
+		default:
+			return token
+		}
+	})
+}
+
 func (a *App) BuildPreview(
 	rows []FileRow,
 	title string,
@@ -927,30 +963,13 @@ func (a *App) BuildPreview(
 				"“" + formattedEpisodeTitle + "”"
 		}
 
-		name := format
-		name = strings.ReplaceAll(
-			name,
-			"{title}",
-			title,
-		)
-		name = strings.ReplaceAll(
-			name,
-			"{season}",
-			fmt.Sprintf("%02d", season),
-		)
-		name = strings.ReplaceAll(
-			name,
-			"{episode}",
-			fmt.Sprintf("%02d", episodeNumber),
-		)
-		name = strings.ReplaceAll(
-			name,
-			"{episodeTitle}",
-			formattedEpisodeTitle,
-		)
-
-		rows[index].NewName =
-			sanitize(name) + ".mkv"
+		values := map[string]string{"series_title": title, "episode_title": formattedEpisodeTitle, "year": sanitize(rows[index].TemplateYear), "provider": sanitize(rows[index].TemplateProvider), "type": sanitize(rows[index].TemplateType), "language": sanitize(rows[index].TemplateLanguage), "extension": "mkv"}
+		name := renderFilenameTemplate(format, values, season, episodeNumber)
+		if strings.Contains(format, "{extension}") {
+			rows[index].NewName = sanitize(name)
+		} else {
+			rows[index].NewName = sanitize(name) + ".mkv"
+		}
 	}
 
 	return rows

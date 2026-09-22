@@ -6,6 +6,10 @@ export type FilenameRow = {
   episode: number;
   detectedEpisode?: number;
   episodeTitle?: string;
+  templateYear?: string;
+  templateProvider?: string;
+  templateType?: string;
+  templateLanguage?: string;
 };
 
 export type FilenameColumn =

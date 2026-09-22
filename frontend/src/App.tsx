@@ -44,6 +44,7 @@ import {
 import {
   DEFAULT_CUSTOM_TEMPLATE,
   isCustomTemplateValid,
+  renderTemplatePreview,
   safeTemplatePreview,
 } from "./utils/filenameTemplate.js";
 import { buildSeasonMetadata } from "./utils/seasonMetadata.js";
@@ -1115,18 +1116,45 @@ export default function App() {
     );
   }, [draft, settings, addedFonts, customNaming]);
 
-  const templatePreview = useMemo(
-    () =>
-      safeTemplatePreview(format, customNaming, "Current filename")
-        .replace("{title}", title || "Title")
-        .replace("{season}", String(Math.max(1, season || 1)).padStart(2, "0"))
-        .replace("{episode}", String(first).padStart(2, "0"))
-        .replace(
-          "{episodeTitle}",
-          quotes ? "“Episode Title”" : "Episode Title",
-        ),
-    [format, customNaming, title, season, first, quotes],
+  const filenameTemplateContext = useMemo(
+    () => ({
+      templateYear: selectedHit?.year || "",
+      templateProvider: selectedHit?.provider || provider.name,
+      templateType: selectedHit?.mediaType || selectedHit?.contentType || "",
+      templateLanguage: selectedHit?.language || "",
+    }),
+    [provider.name, selectedHit],
   );
+  function rowsWithFilenameTemplateContext(source: FilenameRow[]) {
+    return source.map((row) => ({ ...row, ...filenameTemplateContext }));
+  }
+  const templatePreview = useMemo(() => {
+    const template = safeTemplatePreview(
+      format,
+      customNaming,
+      "Current filename",
+    );
+    const rendered = renderTemplatePreview(template, {
+      series_title: title || "Series Title",
+      season: Math.max(1, season || 1),
+      episode: first,
+      episode_title: quotes ? "“Episode Title”" : "Episode Title",
+      year: filenameTemplateContext.templateYear || "Year",
+      provider: filenameTemplateContext.templateProvider || "Provider",
+      type: filenameTemplateContext.templateType || "Type",
+      language: filenameTemplateContext.templateLanguage || "Language",
+      extension: "mkv",
+    });
+    return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
+  }, [
+    format,
+    customNaming,
+    title,
+    season,
+    first,
+    quotes,
+    filenameTemplateContext,
+  ]);
 
   async function applyFolderResult(result: any) {
     if (!result) return;
@@ -1169,7 +1197,7 @@ export default function App() {
     let finalRows = enrichedRows;
     try {
       const preview = await api.preview(
-        enrichedRows,
+        rowsWithFilenameTemplateContext(enrichedRows),
         result.title,
         detectedSeason,
         detectedFirstEpisode,
@@ -1318,7 +1346,7 @@ export default function App() {
 
       try {
         const preview = await api.preview(
-          mergedRows,
+          rowsWithFilenameTemplateContext(mergedRows),
           title || result.title,
           season,
           first,
@@ -1444,7 +1472,7 @@ export default function App() {
     const previewRequest = ++previewRequestRef.current;
     try {
       const preview = await api.preview(
-        source,
+        rowsWithFilenameTemplateContext(source),
         titleOverride,
         seasonOverride,
         first,
@@ -1926,7 +1954,7 @@ export default function App() {
       let finalRows = resetRows;
       try {
         const preview = await api.preview(
-          resetRows,
+          rowsWithFilenameTemplateContext(resetRows),
           filenameTitle,
           nextSeason,
           first,
@@ -2069,7 +2097,7 @@ export default function App() {
       }));
 
       const preview = await api.preview(
-        updated,
+        rowsWithFilenameTemplateContext(updated),
         title,
         season,
         first,
@@ -2742,7 +2770,7 @@ export default function App() {
     setRows(nextRows);
     try {
       const preview = await api.preview(
-        nextRows,
+        rowsWithFilenameTemplateContext(nextRows),
         title,
         season,
         first,
@@ -3354,7 +3382,7 @@ export default function App() {
 
                 try {
                   const preview = await api.preview(
-                    placeholderRows,
+                    rowsWithFilenameTemplateContext(placeholderRows),
                     selectedTitle,
                     mismatchSeason,
                     first,

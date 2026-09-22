@@ -2,23 +2,46 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_CUSTOM_TEMPLATE,
+  FILENAME_TOKEN_DETAILS,
   isCustomTemplateValid,
-  safeTemplatePreview,
+  renderTemplatePreview,
+  templateValidationError,
 } from "./filenameTemplate.js";
-
-test("defines the shared default custom template", () => {
+test("accepts advanced tokens", () =>
   assert.equal(
-    DEFAULT_CUSTOM_TEMPLATE,
-    "{title} S{season} E{episode} - {episodeTitle}",
+    isCustomTemplateValid(
+      "custom",
+      "{series_title} {year} {provider} {type} {language}.{extension}",
+    ),
+    true,
+  ));
+test("keeps legacy aliases", () =>
+  assert.equal(
+    isCustomTemplateValid("custom", "{title} {episodeTitle}"),
+    true,
+  ));
+test("rejects bad tokens", () =>
+  assert.match(templateValidationError("custom", "{bad}"), /Unsupported/));
+test("renders padding", () =>
+  assert.equal(
+    renderTemplatePreview("{title} S{season:02}E{episode:03}.{extension}", {
+      series_title: "JJK",
+      season: 2,
+      episode: 5,
+      extension: "mkv",
+    }),
+    "JJK S02E005.mkv",
+  ));
+
+test("describes advanced tokens", () => {
+  const year = FILENAME_TOKEN_DETAILS.find(({ token }) => token === "{year}");
+  const legacy = FILENAME_TOKEN_DETAILS.find(
+    ({ token }) => token === "{title}",
   );
-});
-
-test("rejects only an empty active custom template", () => {
-  assert.equal(isCustomTemplateValid("custom", "   "), false);
-  assert.equal(isCustomTemplateValid("custom", DEFAULT_CUSTOM_TEMPLATE), true);
-  assert.equal(isCustomTemplateValid("preset", ""), true);
-});
-
-test("keeps preview safe when custom input is empty", () => {
-  assert.equal(safeTemplatePreview("custom", "", "Current filename"), "Current filename");
+  assert.deepEqual(year, {
+    token: "{year}",
+    description: "Release year from selected metadata",
+    example: "2023",
+  });
+  assert.match(legacy?.description ?? "", /Legacy alias/);
 });
