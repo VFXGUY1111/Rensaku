@@ -13,6 +13,16 @@ export function CheckForUpdates():Promise<update.Result>;
 
 export function CheckSources(arg1:main.Settings):Promise<Array<main.SourceStatus>>;
 
+export function ConfigureAniDBSessionPassword(arg1:string,arg2:boolean):Promise<void>;
+
+export function ExportDiagnostics(arg1:string):Promise<boolean>;
+
+export function ExportSettingsBackup(arg1:main.SettingsBackupPayload):Promise<boolean>;
+
+export function ForgetSavedAniDBSessionPassword():Promise<void>;
+
+export function HasSavedAniDBSessionPassword():Promise<boolean>;
+
 export function LoadEpisodes(arg1:string,arg2:string,arg3:number):Promise<Array<metadata.EpisodeInfo>>;
 
 export function LoadSeasonDetails(arg1:string,arg2:string):Promise<Array<metadata.SeasonDetail>>;
@@ -23,13 +33,17 @@ export function LoadSettings():Promise<main.Settings>;
 
 export function OpenAniLoomReleases():Promise<void>;
 
+export function OpenConfigFolder():Promise<void>;
+
 export function OpenNextEpisode(arg1:string):Promise<void>;
 
 export function PickFolder():Promise<main.ScanResult>;
 
 export function RefreshCurrentFolder():Promise<main.ScanResult>;
 
-export function Rename(arg1:Array<main.FileRow>):Promise<number>;
+export function Rename(arg1:Array<main.FileRow>,arg2:string):Promise<main.RenameResult>;
+
+export function RestoreSettingsBackup():Promise<main.SettingsBackup>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;
 

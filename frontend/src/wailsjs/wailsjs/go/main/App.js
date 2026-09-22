@@ -18,6 +18,26 @@ export function CheckSources(arg1) {
   return window['go']['main']['App']['CheckSources'](arg1);
 }
 
+export function ConfigureAniDBSessionPassword(arg1, arg2) {
+  return window['go']['main']['App']['ConfigureAniDBSessionPassword'](arg1, arg2);
+}
+
+export function ExportDiagnostics(arg1) {
+  return window['go']['main']['App']['ExportDiagnostics'](arg1);
+}
+
+export function ExportSettingsBackup(arg1) {
+  return window['go']['main']['App']['ExportSettingsBackup'](arg1);
+}
+
+export function ForgetSavedAniDBSessionPassword() {
+  return window['go']['main']['App']['ForgetSavedAniDBSessionPassword']();
+}
+
+export function HasSavedAniDBSessionPassword() {
+  return window['go']['main']['App']['HasSavedAniDBSessionPassword']();
+}
+
 export function LoadEpisodes(arg1, arg2, arg3) {
   return window['go']['main']['App']['LoadEpisodes'](arg1, arg2, arg3);
 }
@@ -38,6 +58,10 @@ export function OpenAniLoomReleases() {
   return window['go']['main']['App']['OpenAniLoomReleases']();
 }
 
+export function OpenConfigFolder() {
+  return window['go']['main']['App']['OpenConfigFolder']();
+}
+
 export function OpenNextEpisode(arg1) {
   return window['go']['main']['App']['OpenNextEpisode'](arg1);
 }
@@ -50,8 +74,12 @@ export function RefreshCurrentFolder() {
   return window['go']['main']['App']['RefreshCurrentFolder']();
 }
 
-export function Rename(arg1) {
-  return window['go']['main']['App']['Rename'](arg1);
+export function Rename(arg1, arg2) {
+  return window['go']['main']['App']['Rename'](arg1, arg2);
+}
+
+export function RestoreSettingsBackup() {
+  return window['go']['main']['App']['RestoreSettingsBackup']();
 }
 
 export function SaveSettings(arg1) {

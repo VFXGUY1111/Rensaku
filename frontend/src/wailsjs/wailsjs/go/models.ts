@@ -8,6 +8,10 @@ export namespace main {
 	    episode: number;
 	    detectedEpisode: number;
 	    episodeTitle: string;
+	    templateYear?: string;
+	    templateProvider?: string;
+	    templateType?: string;
+	    templateLanguage?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileRow(source);
@@ -22,7 +26,59 @@ export namespace main {
 	        this.episode = source["episode"];
 	        this.detectedEpisode = source["detectedEpisode"];
 	        this.episodeTitle = source["episodeTitle"];
+	        this.templateYear = source["templateYear"];
+	        this.templateProvider = source["templateProvider"];
+	        this.templateType = source["templateType"];
+	        this.templateLanguage = source["templateLanguage"];
 	    }
+	}
+	export class RenamePair {
+	    old: string;
+	    new: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RenamePair(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.old = source["old"];
+	        this.new = source["new"];
+	    }
+	}
+	export class RenameResult {
+	    renamed: RenamePair[];
+	    skipped: string[];
+	    resolvedConflicts: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RenameResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.renamed = this.convertValues(source["renamed"], RenamePair);
+	        this.skipped = source["skipped"];
+	        this.resolvedConflicts = source["resolvedConflicts"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class ScanResult {
 	    rows: FileRow[];
@@ -62,6 +118,8 @@ export namespace main {
 	}
 	export class Settings {
 	    theme: string;
+	    baseColor: string;
+	    defaultMetadataProvider: string;
 	    accent: string;
 	    font: string;
 	    customFont: string;
@@ -73,6 +131,8 @@ export namespace main {
 	    mal: string;
 	    anidb: string;
 	    anidbUsername: string;
+	    rememberAniDBPassword: boolean;
+	    renameConflictBehavior: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -81,6 +141,8 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.theme = source["theme"];
+	        this.baseColor = source["baseColor"];
+	        this.defaultMetadataProvider = source["defaultMetadataProvider"];
 	        this.accent = source["accent"];
 	        this.font = source["font"];
 	        this.customFont = source["customFont"];
@@ -92,6 +154,70 @@ export namespace main {
 	        this.mal = source["mal"];
 	        this.anidb = source["anidb"];
 	        this.anidbUsername = source["anidbUsername"];
+	        this.rememberAniDBPassword = source["rememberAniDBPassword"];
+	        this.renameConflictBehavior = source["renameConflictBehavior"];
+	    }
+	}
+	export class SettingsBackup {
+	    version: number;
+	    settings: Settings;
+	    addedFonts: string[];
+	    customNaming: string;
+	    filenameFormat: string;
+	    filenameQuotes: boolean;
+	    fullMetadataTitle: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsBackup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.settings = this.convertValues(source["settings"], Settings);
+	        this.addedFonts = source["addedFonts"];
+	        this.customNaming = source["customNaming"];
+	        this.filenameFormat = source["filenameFormat"];
+	        this.filenameQuotes = source["filenameQuotes"];
+	        this.fullMetadataTitle = source["fullMetadataTitle"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class SettingsBackupPayload {
+	    addedFonts: string[];
+	    customNaming: string;
+	    filenameFormat: string;
+	    filenameQuotes: boolean;
+	    fullMetadataTitle: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SettingsBackupPayload(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.addedFonts = source["addedFonts"];
+	        this.customNaming = source["customNaming"];
+	        this.filenameFormat = source["filenameFormat"];
+	        this.filenameQuotes = source["filenameQuotes"];
+	        this.fullMetadataTitle = source["fullMetadataTitle"];
 	    }
 	}
 	export class SourceStatus {
