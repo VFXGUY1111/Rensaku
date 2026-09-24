@@ -28,6 +28,7 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { AddFontDialog } from "./components/settings/AddFontDialog";
 import { FilenameTable } from "./components/FilenameTable";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
+import { SubtitleLanguageDialog } from "./components/SubtitleLanguageDialog";
 import { MetadataMismatchDialog } from "./components/MetadataMismatchDialog";
 import { useResizableSidebar } from "./hooks/useResizableSidebar";
 import { SidebarMetadataControls } from "./components/SidebarMetadataControls";
@@ -57,6 +58,7 @@ import {
   findKitsuReleaseForSeason,
 } from "./utils/kitsuReleaseVerification.js";
 import { mergeFolderRows } from "./utils/folderRefresh.js";
+import { applySubtitleLanguage } from "./utils/subtitleLanguage.js";
 import { formatElapsedDuration } from "./utils/duration";
 import type {
   FilenameColumn,
@@ -255,6 +257,8 @@ const googleFontFamilies = new Set([
   "Montserrat",
 ]);
 
+const LEGACY_DEFAULT_CUSTOM_TEMPLATE =
+  "{series_title} - S{season:02}E{episode:02} - {episode_title}";
 const formats = [
   {
     label: "Title S01 E01 - Episode Title",
@@ -588,6 +592,32 @@ export default function App() {
   const [draft, setDraft] = useState<Config>(defaults);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [renameConfirmOpen, setRenameConfirmOpen] = useState(false);
+  const [subtitleLanguageOpen, setSubtitleLanguageOpen] = useState(false);
+  const [subtitleDialogMode, setSubtitleDialogMode] = useState<
+    "detected" | "selected"
+  >("selected");
+  const [subtitleLanguage, setSubtitleLanguage] = useState("en");
+  const [subtitleCustomLanguage, setSubtitleCustomLanguage] = useState("");
+  const [pendingSubtitleRows, setPendingSubtitleRows] = useState<
+    FilenameRow[] | null
+  >(null);
+  const [pendingSubtitleMatched, setPendingSubtitleMatched] = useState(0);
+  const [pendingSubtitleUnmatched, setPendingSubtitleUnmatched] = useState(0);
+  const [pendingSubtitleContext, setPendingSubtitleContext] = useState<{
+    title: string;
+    season: number;
+    first: number;
+    seasons: number[];
+  } | null>(null);
+  const [subtitlePreviewSnapshot, setSubtitlePreviewSnapshot] = useState<{
+    rows: FilenameRow[];
+    title: string;
+    season: number;
+    first: number;
+    seasons: number[];
+    seasonDetails: SeasonDetail[];
+    folderWatchActive: boolean;
+  } | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [focusCredential, setFocusCredential] = useState<CredentialKey | null>(
     null,
@@ -907,11 +937,18 @@ export default function App() {
     setAddedFonts(
       JSON.parse(localStorage.getItem("aniloom-added-fonts") || "[]"),
     );
+    const savedCustomNaming = localStorage.getItem("aniloom-custom-naming");
+    const savedFilenameFormat = localStorage.getItem("aniloom-filename-format");
     setCustomNaming(
-      localStorage.getItem("aniloom-custom-naming") || DEFAULT_CUSTOM_TEMPLATE,
+      !savedCustomNaming || savedCustomNaming === LEGACY_DEFAULT_CUSTOM_TEMPLATE
+        ? DEFAULT_CUSTOM_TEMPLATE
+        : savedCustomNaming,
     );
     setFormat(
-      localStorage.getItem("aniloom-filename-format") || formats[0].value,
+      !savedFilenameFormat ||
+        savedFilenameFormat === LEGACY_DEFAULT_CUSTOM_TEMPLATE
+        ? formats[0].value
+        : savedFilenameFormat,
     );
     const savedSpecialFormat = localStorage.getItem(
       "aniloom-special-filename-format",
@@ -1085,16 +1122,7 @@ export default function App() {
     movieCustomNaming,
   );
 
-  const hasPendingRenames = useMemo(
-    () =>
-      customTemplateValid &&
-      !seasonMismatch &&
-      !movieSelectionInvalid &&
-      rows.some((row) => row.included && row.original !== row.newName),
-    [rows, seasonMismatch, movieSelectionInvalid, customTemplateValid],
-  );
-
-  const pendingRenameCount = useMemo(
+  const pendingVideoRenameCount = useMemo(
     () =>
       seasonMismatch || movieSelectionInvalid
         ? 0
@@ -1102,6 +1130,31 @@ export default function App() {
             .length,
     [rows, seasonMismatch, movieSelectionInvalid],
   );
+  const pendingSubtitleRenameCount = useMemo(
+    () =>
+      seasonMismatch || movieSelectionInvalid
+        ? 0
+        : rows.reduce(
+            (count, row) =>
+              count +
+              (row.included
+                ? row.subtitleSidecars?.filter(
+                    (subtitle) =>
+                      subtitle.matched &&
+                      subtitle.original !== subtitle.newName,
+                  ).length || 0
+                : 0),
+            0,
+          ),
+    [rows, seasonMismatch, movieSelectionInvalid],
+  );
+  const pendingRenameCount =
+    pendingVideoRenameCount + pendingSubtitleRenameCount;
+  const hasPendingRenames =
+    customTemplateValid &&
+    !seasonMismatch &&
+    !movieSelectionInvalid &&
+    pendingRenameCount > 0;
   const duplicateRenameTargets = useMemo(() => {
     const pendingRows = rows.filter(
       (row) => row.included && row.original !== row.newName,
@@ -1173,8 +1226,20 @@ export default function App() {
     }
 
     if (pendingRenameCount > 0) {
-      return `${pendingRenameCount} file${
-        pendingRenameCount === 1 ? "" : "s"
+      if (pendingVideoRenameCount === 0) {
+        return `${pendingSubtitleRenameCount} subtitle file${
+          pendingSubtitleRenameCount === 1 ? "" : "s"
+        } ready to rename`;
+      }
+      if (pendingSubtitleRenameCount > 0) {
+        return `${pendingVideoRenameCount} video file${
+          pendingVideoRenameCount === 1 ? "" : "s"
+        } + ${pendingSubtitleRenameCount} subtitle file${
+          pendingSubtitleRenameCount === 1 ? "" : "s"
+        } ready to rename`;
+      }
+      return `${pendingVideoRenameCount} file${
+        pendingVideoRenameCount === 1 ? "" : "s"
       } ready to rename`;
     }
 
@@ -1187,6 +1252,8 @@ export default function App() {
     rows.length,
     ready,
     pendingRenameCount,
+    pendingVideoRenameCount,
+    pendingSubtitleRenameCount,
     canUndo,
     seasonMismatch,
     movieSelectionInvalid,
@@ -1239,6 +1306,13 @@ export default function App() {
   function rowsWithFilenameTemplateContext(source: FilenameRow[]) {
     return source.map((row) => ({ ...row, ...filenameTemplateContext }));
   }
+  const subtitleOnlyMode =
+    rows.length > 0 && rows.every((row) => row.subtitleOnly);
+  const subtitlePreviewExtension =
+    rows.find((row) => row.subtitleOnly)?.original.match(/(\.[^.]+)$/)?.[1] ||
+    ".ass";
+  const subtitlePreviewLanguage =
+    rows.find((row) => row.subtitleOnly)?.subtitleLanguage || "en";
   const templatePreview = useMemo(() => {
     const template = safeTemplatePreview(
       activeFormat,
@@ -1254,10 +1328,21 @@ export default function App() {
       provider: filenameTemplateContext.templateProvider || "Provider",
       type: filenameTemplateContext.templateType || "Type",
       language: filenameTemplateContext.templateLanguage || "Language",
-      extension: "mkv",
+      extension: subtitleOnlyMode
+        ? subtitlePreviewExtension.replace(/^\./, "")
+        : "mkv",
     });
-    return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
+    if (!subtitleOnlyMode) {
+      return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
+    }
+    const base = template.includes("{extension}")
+      ? rendered.replace(/\.[^.]+$/, "")
+      : rendered;
+    return `${base}.${subtitlePreviewLanguage}${subtitlePreviewExtension}`;
   }, [
+    subtitleOnlyMode,
+    subtitlePreviewExtension,
+    subtitlePreviewLanguage,
     activeFormat,
     activeCustomNaming,
     title,
@@ -1395,6 +1480,23 @@ export default function App() {
     }
 
     setRows(finalRows);
+    const subtitlesNeedingLanguage = finalRows.reduce(
+      (count, row) =>
+        count +
+        (row.subtitleSidecars?.filter(
+          (subtitle) => subtitle.matched && subtitle.language === "und",
+        ).length || 0),
+      0,
+    );
+    if ((result.subtitleMatched || 0) > 0 && subtitlesNeedingLanguage > 0) {
+      setPendingSubtitleRows(finalRows);
+      setPendingSubtitleMatched(result.subtitleMatched || 0);
+      setPendingSubtitleUnmatched(result.subtitleUnmatched || 0);
+      setSubtitleDialogMode("detected");
+      setSubtitleLanguage("en");
+      setSubtitleCustomLanguage("");
+      setSubtitleLanguageOpen(true);
+    }
     setTitle(result.title);
     setSeason(detectedSeason);
     setFirst(detectedFirstEpisode);
@@ -1423,6 +1525,134 @@ export default function App() {
       await applyFolderResult(result);
     } catch (error) {
       setStatus(cleanStatusError(error));
+      playErrorSound();
+    }
+  }
+  async function chooseSubtitleFolder() {
+    try {
+      const result = await api.pickSubtitleFolder(rows, "und");
+      if (!result?.rows) return;
+      if (!rows.length) {
+        const nextContext = {
+          title: result.title || "",
+          season: Math.max(1, result.selectedSeason || 1),
+          first: result.rows[0]?.episode || 1,
+          seasons: result.seasons?.length ? result.seasons : [1],
+        };
+        setSubtitlePreviewSnapshot({
+          rows,
+          title,
+          season,
+          first,
+          seasons: detectedSeasons,
+          seasonDetails,
+          folderWatchActive,
+        });
+        setPendingSubtitleContext(nextContext);
+        setRows(result.rows);
+        setTitle(nextContext.title);
+        setSeason(nextContext.season);
+        setFirst(nextContext.first);
+        setDetectedSeasons(nextContext.seasons);
+        setSeasonDetails([
+          { season: nextContext.season, episodes: result.rows.length },
+        ]);
+        setFolderWatchActive(false);
+      } else {
+        setPendingSubtitleContext(null);
+        setSubtitlePreviewSnapshot(null);
+      }
+      setPendingSubtitleRows(result.rows);
+      setPendingSubtitleMatched(result.subtitleMatched || 0);
+      setPendingSubtitleUnmatched(result.subtitleUnmatched || 0);
+      setSubtitleDialogMode("selected");
+      setSubtitleLanguage("en");
+      setSubtitleCustomLanguage("");
+      setSubtitleLanguageOpen(true);
+    } catch (error) {
+      setStatus(
+        `Subtitle folder could not be added: ${cleanStatusError(error)}`,
+      );
+      playErrorSound();
+    }
+  }
+  function closeSubtitleDialog() {
+    if (subtitleDialogMode === "selected" && subtitlePreviewSnapshot) {
+      setRows(subtitlePreviewSnapshot.rows);
+      setTitle(subtitlePreviewSnapshot.title);
+      setSeason(subtitlePreviewSnapshot.season);
+      setFirst(subtitlePreviewSnapshot.first);
+      setDetectedSeasons(subtitlePreviewSnapshot.seasons);
+      setSeasonDetails(subtitlePreviewSnapshot.seasonDetails);
+      setFolderWatchActive(subtitlePreviewSnapshot.folderWatchActive);
+    }
+    setSubtitleLanguageOpen(false);
+    setPendingSubtitleRows(null);
+    setPendingSubtitleContext(null);
+    setSubtitlePreviewSnapshot(null);
+  }
+  function ignoreDetectedSubtitles() {
+    if (subtitleDialogMode !== "detected") return;
+    setRows((current) =>
+      current.map((row) => ({ ...row, subtitleSidecars: [] })),
+    );
+    closeSubtitleDialog();
+    setStatus("Loaded video files without external subtitles.");
+  }
+  function keepDetectedSubtitles() {
+    if (subtitleDialogMode !== "detected") return;
+    closeSubtitleDialog();
+    setStatus(
+      `Kept ${pendingSubtitleMatched} detected subtitle file${pendingSubtitleMatched === 1 ? "" : "s"} as detected.`,
+    );
+  }
+  async function confirmSubtitleLanguage() {
+    if (!pendingSubtitleRows) return;
+    const language =
+      subtitleLanguage === "custom"
+        ? subtitleCustomLanguage.trim().toLowerCase()
+        : subtitleLanguage;
+    const localizedRows = applySubtitleLanguage(pendingSubtitleRows, language);
+    const subtitleOnly = localizedRows.every((row) => row.subtitleOnly);
+    try {
+      if (subtitleOnly) {
+        const context = pendingSubtitleContext ?? {
+          title: "",
+          season: 1,
+          first: localizedRows[0]?.episode || 1,
+          seasons: [1],
+        };
+        setRows(localizedRows);
+        setTitle(context.title);
+        setSeason(context.season);
+        setFirst(context.first);
+        setDetectedSeasons(context.seasons);
+        setSeasonDetails([
+          { season: context.season, episodes: localizedRows.length },
+        ]);
+        setFolderWatchActive(false);
+      } else {
+        const preview = await api.preview(
+          localizedRows,
+          title,
+          season,
+          first,
+          activeFormat === "custom" ? activeCustomNaming : activeFormat,
+          quotes,
+        );
+        setRows(Array.isArray(preview) ? preview : localizedRows);
+      }
+      setSubtitleLanguageOpen(false);
+      setPendingSubtitleRows(null);
+      setPendingSubtitleContext(null);
+      setSubtitlePreviewSnapshot(null);
+      setStatus(
+        subtitleOnly
+          ? `Loaded ${localizedRows.length} subtitle file${localizedRows.length === 1 ? "" : "s"}. Metadata can now be selected for template naming.`
+          : `Matched ${pendingSubtitleMatched} subtitle file${pendingSubtitleMatched === 1 ? "" : "s"}${pendingSubtitleUnmatched ? `; left ${pendingSubtitleUnmatched} unmatched` : ""}.`,
+      );
+    } catch (error) {
+      setStatus(`Subtitle preview failed: ${cleanStatusError(error)}`);
       playErrorSound();
     }
   }
@@ -2472,17 +2702,41 @@ export default function App() {
       setRows((current) =>
         current.map((row) => {
           const destination = renamedByOldPath.get(
-            row.fullPath.replace(/\\/g, "/").toLowerCase(),
+            row.fullPath.replaceAll(String.fromCharCode(92), "/").toLowerCase(),
           );
-          if (!destination) return row;
-
-          const finalName = destination.split(/[\\/]/).pop() || row.newName;
-
+          const updatedSubtitles = row.subtitleSidecars?.map((subtitle) => {
+            const subtitleDestination = renamedByOldPath.get(
+              subtitle.fullPath
+                .replaceAll(String.fromCharCode(92), "/")
+                .toLowerCase(),
+            );
+            if (!subtitleDestination) return subtitle;
+            const finalSubtitleName =
+              subtitleDestination
+                .replaceAll(String.fromCharCode(92), "/")
+                .split("/")
+                .pop() || subtitle.newName;
+            return {
+              ...subtitle,
+              original: finalSubtitleName,
+              fullPath: subtitleDestination,
+              newName: finalSubtitleName,
+            };
+          });
+          if (!destination) {
+            return { ...row, subtitleSidecars: updatedSubtitles };
+          }
+          const finalName =
+            destination
+              .replaceAll(String.fromCharCode(92), "/")
+              .split("/")
+              .pop() || row.newName;
           return {
             ...row,
             original: finalName,
             fullPath: destination,
             newName: finalName,
+            subtitleSidecars: updatedSubtitles,
           };
         }),
       );
@@ -2851,11 +3105,18 @@ export default function App() {
     setAddedFonts(
       JSON.parse(localStorage.getItem("aniloom-added-fonts") || "[]"),
     );
+    const savedCustomNaming = localStorage.getItem("aniloom-custom-naming");
+    const savedFilenameFormat = localStorage.getItem("aniloom-filename-format");
     setCustomNaming(
-      localStorage.getItem("aniloom-custom-naming") || DEFAULT_CUSTOM_TEMPLATE,
+      !savedCustomNaming || savedCustomNaming === LEGACY_DEFAULT_CUSTOM_TEMPLATE
+        ? DEFAULT_CUSTOM_TEMPLATE
+        : savedCustomNaming,
     );
     setFormat(
-      localStorage.getItem("aniloom-filename-format") || formats[0].value,
+      !savedFilenameFormat ||
+        savedFilenameFormat === LEGACY_DEFAULT_CUSTOM_TEMPLATE
+        ? formats[0].value
+        : savedFilenameFormat,
     );
     const savedSpecialFormat = localStorage.getItem(
       "aniloom-special-filename-format",
@@ -3546,6 +3807,7 @@ export default function App() {
               onRefresh={() => void refreshWatchedFolder("manual")}
               onAddFiles={chooseFiles}
               onAddFolder={chooseFolder}
+              onAddSubtitleFolder={chooseSubtitleFolder}
             />
 
             <FilenameTable
@@ -3818,9 +4080,32 @@ export default function App() {
             );
           }}
         />
+        <SubtitleLanguageDialog
+          open={subtitleLanguageOpen}
+          mode={subtitleDialogMode}
+          subtitleOnly={Boolean(
+            pendingSubtitleRows?.length &&
+            pendingSubtitleRows.every((row) => row.subtitleOnly),
+          )}
+          matched={pendingSubtitleMatched}
+          unmatched={pendingSubtitleUnmatched}
+          language={subtitleLanguage}
+          customLanguage={subtitleCustomLanguage}
+          onLanguageChange={setSubtitleLanguage}
+          onCustomLanguageChange={setSubtitleCustomLanguage}
+          onOpenChange={(open) => {
+            if (open) setSubtitleLanguageOpen(true);
+            else closeSubtitleDialog();
+          }}
+          onIgnore={ignoreDetectedSubtitles}
+          onKeep={keepDetectedSubtitles}
+          onConfirm={() => void confirmSubtitleLanguage()}
+        />
         <RenameConfirmDialog
           open={renameConfirmOpen}
-          ready={pendingRenameCount}
+          ready={pendingVideoRenameCount}
+          subtitleCount={pendingSubtitleRenameCount}
+          subtitleOnly={subtitleOnlyMode}
           title={title}
           season={season}
           duplicateTargets={duplicateRenameTargets}

@@ -1,5 +1,27 @@
 export namespace main {
 	
+	export class SubtitleSidecar {
+	    original: string;
+	    newName: string;
+	    fullPath: string;
+	    language: string;
+	    flags?: string;
+	    matched: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SubtitleSidecar(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.original = source["original"];
+	        this.newName = source["newName"];
+	        this.fullPath = source["fullPath"];
+	        this.language = source["language"];
+	        this.flags = source["flags"];
+	        this.matched = source["matched"];
+	    }
+	}
 	export class FileRow {
 	    original: string;
 	    newName: string;
@@ -12,6 +34,10 @@ export namespace main {
 	    templateProvider?: string;
 	    templateType?: string;
 	    templateLanguage?: string;
+	    subtitleSidecars?: SubtitleSidecar[];
+	    subtitleOnly?: boolean;
+	    subtitleLanguage?: string;
+	    subtitleFlags?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FileRow(source);
@@ -30,7 +56,29 @@ export namespace main {
 	        this.templateProvider = source["templateProvider"];
 	        this.templateType = source["templateType"];
 	        this.templateLanguage = source["templateLanguage"];
+	        this.subtitleSidecars = this.convertValues(source["subtitleSidecars"], SubtitleSidecar);
+	        this.subtitleOnly = source["subtitleOnly"];
+	        this.subtitleLanguage = source["subtitleLanguage"];
+	        this.subtitleFlags = source["subtitleFlags"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class RenamePair {
 	    old: string;
@@ -87,6 +135,8 @@ export namespace main {
 	    selectedSeason: number;
 	    watchFolder: boolean;
 	    needsMetadata: boolean;
+	    subtitleMatched?: number;
+	    subtitleUnmatched?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ScanResult(source);
@@ -100,6 +150,8 @@ export namespace main {
 	        this.selectedSeason = source["selectedSeason"];
 	        this.watchFolder = source["watchFolder"];
 	        this.needsMetadata = source["needsMetadata"];
+	        this.subtitleMatched = source["subtitleMatched"];
+	        this.subtitleUnmatched = source["subtitleUnmatched"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -248,6 +300,7 @@ export namespace main {
 	        this.udpMessage = source["udpMessage"];
 	    }
 	}
+	
 	export class ValidationResult {
 	    ok: boolean;
 	    message: string;

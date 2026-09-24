@@ -74,6 +74,10 @@ export function PickFolder() {
   return window['go']['main']['App']['PickFolder']();
 }
 
+export function PickSubtitleFolder(arg1, arg2) {
+  return window['go']['main']['App']['PickSubtitleFolder'](arg1, arg2);
+}
+
 export function RefreshCurrentFolder() {
   return window['go']['main']['App']['RefreshCurrentFolder']();
 }

@@ -45,18 +45,30 @@ type App struct {
 	watcherMu sync.Mutex
 	watcher   *folderwatch.Watcher
 }
+type SubtitleSidecar struct {
+	Original string `json:"original"`
+	NewName  string `json:"newName"`
+	FullPath string `json:"fullPath"`
+	Language string `json:"language"`
+	Flags    string `json:"flags,omitempty"`
+	Matched  bool   `json:"matched"`
+}
 type FileRow struct {
-	Original         string `json:"original"`
-	NewName          string `json:"newName"`
-	FullPath         string `json:"fullPath"`
-	Included         bool   `json:"included"`
-	Episode          int    `json:"episode"`
-	DetectedEpisode  int    `json:"detectedEpisode"`
-	EpisodeTitle     string `json:"episodeTitle"`
-	TemplateYear     string `json:"templateYear,omitempty"`
-	TemplateProvider string `json:"templateProvider,omitempty"`
-	TemplateType     string `json:"templateType,omitempty"`
-	TemplateLanguage string `json:"templateLanguage,omitempty"`
+	Original         string            `json:"original"`
+	NewName          string            `json:"newName"`
+	FullPath         string            `json:"fullPath"`
+	Included         bool              `json:"included"`
+	Episode          int               `json:"episode"`
+	DetectedEpisode  int               `json:"detectedEpisode"`
+	EpisodeTitle     string            `json:"episodeTitle"`
+	TemplateYear     string            `json:"templateYear,omitempty"`
+	TemplateProvider string            `json:"templateProvider,omitempty"`
+	TemplateType     string            `json:"templateType,omitempty"`
+	TemplateLanguage string            `json:"templateLanguage,omitempty"`
+	SubtitleSidecars []SubtitleSidecar `json:"subtitleSidecars,omitempty"`
+	SubtitleOnly     bool              `json:"subtitleOnly,omitempty"`
+	SubtitleLanguage string            `json:"subtitleLanguage,omitempty"`
+	SubtitleFlags    string            `json:"subtitleFlags,omitempty"`
 }
 type RenamePair struct {
 	Old string `json:"old"`
@@ -111,12 +123,14 @@ type ValidationResult struct {
 	Message string `json:"message"`
 }
 type ScanResult struct {
-	Rows           []FileRow `json:"rows"`
-	Title          string    `json:"title"`
-	Seasons        []int     `json:"seasons"`
-	SelectedSeason int       `json:"selectedSeason"`
-	WatchFolder    bool      `json:"watchFolder"`
-	NeedsMetadata  bool      `json:"needsMetadata"`
+	Rows              []FileRow `json:"rows"`
+	Title             string    `json:"title"`
+	Seasons           []int     `json:"seasons"`
+	SelectedSeason    int       `json:"selectedSeason"`
+	WatchFolder       bool      `json:"watchFolder"`
+	NeedsMetadata     bool      `json:"needsMetadata"`
+	SubtitleMatched   int       `json:"subtitleMatched,omitempty"`
+	SubtitleUnmatched int       `json:"subtitleUnmatched,omitempty"`
 }
 type SearchHit = metadata.SearchHit
 type EpisodeInfo = metadata.EpisodeInfo
@@ -500,6 +514,137 @@ func titleFromVideoFilename(name string) string {
 	title = regexp.MustCompile(`\s+`).ReplaceAllString(title, " ")
 	return strings.TrimSpace(title)
 }
+
+var supportedSubtitleExtensions = map[string]bool{
+	".srt": true, ".ass": true, ".ssa": true, ".vtt": true, ".sub": true,
+}
+
+func supportedSubtitleExtension(path string) bool {
+	return supportedSubtitleExtensions[strings.ToLower(filepath.Ext(path))]
+}
+
+var subtitleLanguageAliases = map[string]string{
+	"en": "en", "eng": "en", "en-us": "en-us", "en-gb": "en-gb",
+	"ja": "ja", "jpn": "ja", "hi": "hi", "hin": "hi",
+	"es": "es", "spa": "es", "fr": "fr", "fra": "fr", "fre": "fr",
+	"de": "de", "deu": "de", "ger": "de", "pt": "pt", "por": "pt",
+	"ar": "ar", "ara": "ar", "zh": "zh", "zho": "zh", "chi": "zh",
+	"ko": "ko", "kor": "ko", "und": "und",
+}
+
+func normalizedMediaStem(value string) string {
+	stem := strings.TrimSuffix(filepath.Base(value), filepath.Ext(value))
+	stem = regexp.MustCompile(`(?i)(?:[._ -]+track\s*\d+)$`).ReplaceAllString(stem, "")
+	languageTokens := make([]string, 0, len(subtitleLanguageAliases))
+	for token := range subtitleLanguageAliases {
+		languageTokens = append(languageTokens, regexp.QuoteMeta(token))
+	}
+	sort.Slice(languageTokens, func(i, j int) bool { return len(languageTokens[i]) > len(languageTokens[j]) })
+	stem = regexp.MustCompile(`(?i)(?:[._ -]+(?:`+strings.Join(languageTokens, "|")+`|forced|default|sdh))+$`).ReplaceAllString(stem, "")
+	stem = strings.ToLower(stem)
+	stem = regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(stem, "")
+	return stem
+}
+func mediaEpisodeKey(value string) string {
+	stem := strings.TrimSuffix(filepath.Base(value), filepath.Ext(value))
+	match := regexp.MustCompile(`(?i)^(.*?)[ ._-]+S(?:eason)?[ ._-]*0*(\d{1,3})[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})(?:[ ._-]|$)`).FindStringSubmatch(stem)
+	if len(match) != 4 {
+		return ""
+	}
+	series := regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(match[1]), "")
+	season, seasonErr := strconv.Atoi(match[2])
+	episode, episodeErr := strconv.Atoi(match[3])
+	if series == "" || seasonErr != nil || episodeErr != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s:s%d:e%d", series, season, episode)
+}
+func subtitleFlags(value string) string {
+	lower := strings.ToLower(strings.TrimSuffix(filepath.Base(value), filepath.Ext(value)))
+	flags := []string{}
+	for _, flag := range []string{"forced", "default", "sdh"} {
+		if regexp.MustCompile(`(?:^|[._ -])` + flag + `(?:$|[._ -])`).MatchString(lower) {
+			flags = append(flags, flag)
+		}
+	}
+	return strings.Join(flags, ".")
+}
+func subtitleLanguage(value, fallback string) string {
+	lower := strings.ToLower(strings.TrimSuffix(filepath.Base(value), filepath.Ext(value)))
+	tokens := make([]string, 0, len(subtitleLanguageAliases))
+	for token := range subtitleLanguageAliases {
+		tokens = append(tokens, token)
+	}
+	sort.Slice(tokens, func(i, j int) bool { return len(tokens[i]) > len(tokens[j]) })
+	for _, token := range tokens {
+		if regexp.MustCompile(`(?:^|[._ -])` + regexp.QuoteMeta(token) + `(?:$|[._ -])`).MatchString(lower) {
+			return subtitleLanguageAliases[token]
+		}
+	}
+	fallback = strings.ToLower(strings.TrimSpace(fallback))
+	if alias, exists := subtitleLanguageAliases[fallback]; exists {
+		return alias
+	}
+	if !regexp.MustCompile(`^[a-z]{2,3}(?:-[a-z]{2})?$`).MatchString(fallback) {
+		return "und"
+	}
+	return fallback
+}
+func matchSubtitleRows(rows []FileRow, subtitlePaths []string, language string) ([]FileRow, int, int) {
+	matched, unmatched := 0, 0
+	for _, subtitlePath := range subtitlePaths {
+		needle := normalizedMediaStem(subtitlePath)
+		subtitleEpisodeKey := mediaEpisodeKey(subtitlePath)
+		candidates := []int{}
+		for index, row := range rows {
+			matchedName := false
+			for _, name := range []string{row.Original, row.NewName} {
+				stem := normalizedMediaStem(name)
+				if stem != "" && (needle == stem || strings.HasPrefix(needle, stem) || strings.HasPrefix(stem, needle)) {
+					matchedName = true
+					break
+				}
+			}
+			if matchedName {
+				candidates = append(candidates, index)
+			}
+		}
+		if len(candidates) == 0 && subtitleEpisodeKey != "" {
+			for index, row := range rows {
+				if mediaEpisodeKey(row.Original) == subtitleEpisodeKey || mediaEpisodeKey(row.NewName) == subtitleEpisodeKey {
+					candidates = append(candidates, index)
+				}
+			}
+		}
+		if len(candidates) != 1 {
+			unmatched++
+			continue
+		}
+		index := candidates[0]
+		lang := subtitleLanguage(subtitlePath, language)
+		flags := subtitleFlags(subtitlePath)
+		ext := strings.ToLower(filepath.Ext(subtitlePath))
+		base := strings.TrimSuffix(rows[index].NewName, filepath.Ext(rows[index].NewName))
+		suffix := "." + lang
+		if flags != "" {
+			suffix += "." + flags
+		}
+		sidecar := SubtitleSidecar{Original: filepath.Base(subtitlePath), NewName: base + suffix + ext, FullPath: subtitlePath, Language: lang, Flags: flags, Matched: true}
+		exists := false
+		for i, current := range rows[index].SubtitleSidecars {
+			if strings.EqualFold(current.FullPath, subtitlePath) {
+				rows[index].SubtitleSidecars[i] = sidecar
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			rows[index].SubtitleSidecars = append(rows[index].SubtitleSidecars, sidecar)
+		}
+		matched++
+	}
+	return rows, matched, unmatched
+}
 func (a *App) PickFolder() (ScanResult, error) {
 	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Select anime show or movie folder"})
 	if err != nil || dir == "" {
@@ -520,7 +665,103 @@ func (a *App) PickFiles() (ScanResult, error) {
 	}
 	return a.loadFiles(paths)
 }
-
+func normalizeTrailingNumericTitlePart(stem string) string {
+	// Extraction tools may separate a final numbered title part as " - 2".
+	// Normalize only a terminal numeric continuation. Other title dashes remain.
+	return regexp.MustCompile(`\s+-\s+(\d+)$`).ReplaceAllString(stem, " $1")
+}
+func cleanedSubtitleFilename(name, language string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	stem := strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
+	stem = regexp.MustCompile(`(?i)(?:[._ -]+track\s*\d+)$`).ReplaceAllString(stem, "")
+	flags := subtitleFlags(name)
+	lang := subtitleLanguage(name, language)
+	languageTokens := make([]string, 0, len(subtitleLanguageAliases))
+	for token := range subtitleLanguageAliases {
+		languageTokens = append(languageTokens, regexp.QuoteMeta(token))
+	}
+	sort.Slice(languageTokens, func(i, j int) bool { return len(languageTokens[i]) > len(languageTokens[j]) })
+	stem = regexp.MustCompile(`(?i)(?:[._ -]+(?:`+strings.Join(languageTokens, "|")+`|forced|default|sdh))+$`).ReplaceAllString(stem, "")
+	stem = strings.TrimSpace(strings.TrimRight(stem, "._ -"))
+	stem = normalizeTrailingNumericTitlePart(stem)
+	if stem == "" || regexp.MustCompile(`(?i)^track\s*\d+$`).MatchString(stem) {
+		return filepath.Base(name)
+	}
+	suffix := "." + lang
+	if flags != "" {
+		suffix += "." + flags
+	}
+	return stem + suffix + ext
+}
+func subtitleOnlyRows(paths []string, language string) ScanResult {
+	rows := make([]FileRow, 0, len(paths))
+	title := ""
+	seasons := map[int]bool{}
+	selectedSeason := 1
+	for index, path := range paths {
+		name := filepath.Base(path)
+		episode := index + 1
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		if key := mediaEpisodeKey(name); key != "" {
+			parts := strings.Split(key, ":")
+			if len(parts) == 3 {
+				fmt.Sscanf(parts[1], "s%d", &selectedSeason)
+				fmt.Sscanf(parts[2], "e%d", &episode)
+				seasons[selectedSeason] = true
+				if title == "" {
+					title = strings.TrimSpace(regexp.MustCompile(`(?i)[ ._-]+S(?:eason)?[ ._-]*0*\d{1,3}[ ._-]*(?:E|EP|Episode)[ ._-]*0*\d{1,4}.*$`).ReplaceAllString(stem, ""))
+				}
+			}
+		}
+		lang := subtitleLanguage(name, language)
+		flags := subtitleFlags(name)
+		cleaned := cleanedSubtitleFilename(name, lang)
+		rows = append(rows, FileRow{Original: name, NewName: cleaned, FullPath: path, Included: true, Episode: episode, DetectedEpisode: episode, EpisodeTitle: "Episode " + strconv.Itoa(episode), SubtitleOnly: true, SubtitleLanguage: lang, SubtitleFlags: flags})
+	}
+	if title == "" && len(paths) > 0 {
+		title = strings.TrimSpace(regexp.MustCompile(`[._]+`).ReplaceAllString(strings.TrimSuffix(filepath.Base(paths[0]), filepath.Ext(paths[0])), " "))
+	}
+	seasonList := []int{}
+	for season := range seasons {
+		seasonList = append(seasonList, season)
+	}
+	if len(seasonList) == 0 {
+		seasonList = []int{1}
+	}
+	sort.Ints(seasonList)
+	return ScanResult{Rows: rows, Title: title, Seasons: seasonList, SelectedSeason: selectedSeason, NeedsMetadata: true, SubtitleMatched: len(rows)}
+}
+func (a *App) PickSubtitleFolder(rows []FileRow, language string) (ScanResult, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Select extracted subtitle folder"})
+	if err != nil || dir == "" {
+		return ScanResult{}, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ScanResult{}, err
+	}
+	paths := []string{}
+	for _, entry := range entries {
+		if !entry.IsDir() && supportedSubtitleExtension(entry.Name()) {
+			paths = append(paths, filepath.Join(dir, entry.Name()))
+		}
+	}
+	if len(paths) == 0 {
+		return ScanResult{}, errors.New("the selected folder does not contain supported subtitle files")
+	}
+	if len(rows) == 0 {
+		result := subtitleOnlyRows(paths, language)
+		a.stopFolderWatcher()
+		a.folder = filepath.Clean(dir)
+		result.WatchFolder = false
+		return result, nil
+	}
+	updated, matched, unmatched := matchSubtitleRows(rows, paths, language)
+	if matched == 0 {
+		return ScanResult{}, fmt.Errorf("no subtitle files matched the loaded videos; %d left unchanged", unmatched)
+	}
+	return ScanResult{Rows: updated, SubtitleMatched: matched, SubtitleUnmatched: unmatched}, nil
+}
 func (a *App) ScanFolder(path string) (ScanResult, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -680,7 +921,15 @@ func scanFolderContents(dir string) (ScanResult, error) {
 	for index, name := range names {
 		paths[index] = filepath.Join(dir, name)
 	}
-	return buildScanResult(paths, names, filepath.Base(dir)), nil
+	result := buildScanResult(paths, names, filepath.Base(dir))
+	subtitles := []string{}
+	for _, entry := range entries {
+		if !entry.IsDir() && supportedSubtitleExtension(entry.Name()) {
+			subtitles = append(subtitles, filepath.Join(dir, entry.Name()))
+		}
+	}
+	result.Rows, result.SubtitleMatched, result.SubtitleUnmatched = matchSubtitleRows(result.Rows, subtitles, "und")
+	return result, nil
 }
 func buildScanResult(paths, names []string, fallbackTitle string) ScanResult {
 	rows := make([]FileRow, 0, len(names))
@@ -1063,6 +1312,27 @@ func (a *App) BuildPreview(
 		} else {
 			rows[index].NewName = sanitize(name) + "." + extension
 		}
+		if rows[index].SubtitleOnly {
+			base := strings.TrimSuffix(rows[index].NewName, filepath.Ext(rows[index].NewName))
+			lang := rows[index].SubtitleLanguage
+			if lang == "" {
+				lang = "und"
+			}
+			suffix := "." + lang
+			if rows[index].SubtitleFlags != "" {
+				suffix += "." + rows[index].SubtitleFlags
+			}
+			rows[index].NewName = base + suffix + strings.ToLower(filepath.Ext(rows[index].Original))
+		}
+		videoBase := strings.TrimSuffix(rows[index].NewName, filepath.Ext(rows[index].NewName))
+		for sidecarIndex := range rows[index].SubtitleSidecars {
+			sidecar := &rows[index].SubtitleSidecars[sidecarIndex]
+			suffix := "." + sidecar.Language
+			if sidecar.Flags != "" {
+				suffix += "." + sidecar.Flags
+			}
+			sidecar.NewName = videoBase + suffix + strings.ToLower(filepath.Ext(sidecar.Original))
+		}
 	}
 
 	return rows
@@ -1145,6 +1415,26 @@ func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
 		}
 		reserved[normalized] = true
 		todo = append(todo, RenamePair{Old: row.FullPath, New: destination})
+		for _, sidecar := range row.SubtitleSidecars {
+			if !sidecar.Matched || strings.TrimSpace(sidecar.NewName) == "" {
+				continue
+			}
+			sidecarDestination := filepath.Join(filepath.Dir(sidecar.FullPath), sidecar.NewName)
+			if filepath.Clean(sidecar.FullPath) == filepath.Clean(sidecarDestination) {
+				continue
+			}
+			sidecarNormalized := strings.ToLower(filepath.Clean(sidecarDestination))
+			if reserved[sidecarNormalized] {
+				return result, errors.New("duplicate target filename: " + sidecar.NewName)
+			}
+			if _, err := os.Stat(sidecarDestination); err == nil {
+				return result, errors.New("target already exists: " + sidecar.NewName)
+			} else if !os.IsNotExist(err) {
+				return result, err
+			}
+			reserved[sidecarNormalized] = true
+			todo = append(todo, RenamePair{Old: sidecar.FullPath, New: sidecarDestination})
+		}
 	}
 	if len(todo) == 0 {
 		return result, nil

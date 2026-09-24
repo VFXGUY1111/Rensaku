@@ -6,6 +6,8 @@ const actionButton =
 type RenameConfirmDialogProps = {
   open: boolean;
   ready: number;
+  subtitleCount: number;
+  subtitleOnly: boolean;
   title: string;
   season: number;
   duplicateTargets: Array<{
@@ -21,6 +23,8 @@ type RenameConfirmDialogProps = {
 export function RenameConfirmDialog({
   open,
   ready,
+  subtitleCount,
+  subtitleOnly,
   title,
   season,
   duplicateTargets,
@@ -28,13 +32,27 @@ export function RenameConfirmDialog({
   conflictBehavior,
   onConfirm,
 }: RenameConfirmDialogProps) {
+  const totalRenameCount = ready + subtitleCount;
+  const matchedSubtitleOnlyRename =
+    !subtitleOnly && ready === 0 && subtitleCount > 0;
+  const selectedSubtitleOnlyRename = subtitleOnly && ready > 0;
+  const summaryCountLabel = selectedSubtitleOnlyRename
+    ? `${ready} subtitle file${ready === 1 ? "" : "s"}`
+    : matchedSubtitleOnlyRename
+      ? `${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
+      : `${ready} file${ready === 1 ? "" : "s"}${
+          subtitleCount
+            ? ` + ${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
+            : ""
+        }`;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[20000]! bg-black/50! p-0!" />
         <Dialog.Content
-          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[20002]! w-[min(540px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! box-border! rounded-[10px]! border! border-[var(--border)]! bg-[var(--bg)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!"
+          className={`aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[20002]! ${duplicateTargets.length > 0 ? "w-[min(540px,calc(100vw-40px))]!" : "w-[min(500px,calc(100vw-40px))]!"} -translate-x-1/2! -translate-y-1/2! box-border! rounded-[10px]! border! border-[var(--border)]! bg-[var(--bg)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!`}
           aria-describedby="rename-confirm-description"
+          aria-label={`Confirm rename of ${totalRenameCount} file${totalRenameCount === 1 ? "" : "s"}`}
         >
           <Dialog.Title className="m-0! mb-2! text-[21px]! font-semibold! leading-tight!">
             Confirm rename
@@ -43,8 +61,16 @@ export function RenameConfirmDialog({
             id="rename-confirm-description"
             className="m-0! text-[var(--muted)]! leading-6!"
           >
-            AniLoom will rename {ready} selected file
-            {ready === 1 ? "" : "s"}. Only the outer filenames will change.
+            {selectedSubtitleOnlyRename
+              ? `AniLoom will rename ${ready} selected subtitle file${ready === 1 ? "" : "s"}.`
+              : matchedSubtitleOnlyRename
+                ? `AniLoom will rename ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}.`
+                : `AniLoom will rename ${ready} selected file${ready === 1 ? "" : "s"}${
+                    subtitleCount
+                      ? ` and ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}`
+                      : ""
+                  }.`}{" "}
+            Only filenames will change.
           </Dialog.Description>
 
           <div className="my-[18px]! mb-[22px]! grid! gap-[5px]! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! px-4! py-3.5!">
@@ -52,8 +78,7 @@ export function RenameConfirmDialog({
               {title || "Selected show"}
             </strong>
             <span className="text-[var(--muted)]!">
-              Season {String(season).padStart(2, "0")} · {ready} file
-              {ready === 1 ? "" : "s"}
+              Season {String(season).padStart(2, "0")} · {summaryCountLabel}
             </span>
           </div>
 
@@ -129,14 +154,16 @@ export function RenameConfirmDialog({
               </small>
             </div>
           ) : null}
-          <p className="mt-0! mb-4! text-[11.5px]! text-[var(--muted)]!">
-            Conflict handling:{" "}
-            {conflictBehavior === "stop"
-              ? "Stop and report"
-              : conflictBehavior === "skip"
-                ? "Skip conflicting files"
-                : "Add numeric suffix"}
-          </p>
+          {duplicateTargets.length > 0 ? (
+            <p className="mt-0! mb-4! text-[11.5px]! text-[var(--muted)]!">
+              Conflict handling:{" "}
+              {conflictBehavior === "stop"
+                ? "Stop and report"
+                : conflictBehavior === "skip"
+                  ? "Skip conflicting files"
+                  : "Add numeric suffix"}
+            </p>
+          ) : null}
           <div className="flex! justify-end! gap-2.5!">
             {!(conflictBehavior === "stop" && duplicateTargets.length > 0) ? (
               <Dialog.Close asChild>

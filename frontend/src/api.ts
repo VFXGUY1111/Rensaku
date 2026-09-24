@@ -5,6 +5,8 @@ export const api = {
   close: () => app()?.WindowClose(),
   pickFolder: () => app()?.PickFolder(),
   pickFiles: () => app()?.PickFiles(),
+  pickSubtitleFolder: (rows: any, language: string) =>
+    app()?.PickSubtitleFolder(rows, language),
   scanFolder: (path: string) => app()?.ScanFolder(path),
   refreshCurrentFolder: () => app()?.RefreshCurrentFolder(),
   stopFolderWatch: () => app()?.StopFolderWatch(),

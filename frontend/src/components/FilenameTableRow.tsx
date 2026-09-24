@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { Captions } from "lucide-react";
 import { AppCheckbox } from "./AppCheckbox";
 import type { FilenameRow } from "../types/filename";
 
@@ -35,48 +36,84 @@ export function FilenameTableRow({
   }, [resolvedEpisodeTitle, row.fullPath]);
 
   return (
-    <div className={rowClass}>
-      <span className={`${stickyCellClass} left-0! grid! place-items-center!`}>
-        <AppCheckbox
-          checked={row.included}
-          label={`Include ${row.original}`}
-          onCheckedChange={(checked) => onIncludedChange(index, checked)}
-        />
-      </span>
+    <Fragment>
+      <div className={rowClass}>
+        <span
+          className={`${stickyCellClass} left-0! grid! place-items-center!`}
+        >
+          <AppCheckbox
+            checked={row.included}
+            label={`Include ${row.original}`}
+            onCheckedChange={(checked) => onIncludedChange(index, checked)}
+          />
+        </span>
 
-      <span
-        className={`${cellClass} ${stickyCellClass} left-[var(--table-select-width)]! flex! items-center! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]!`}
-      >
-        {index + 1}
-      </span>
+        <span
+          className={`${cellClass} ${stickyCellClass} left-[var(--table-select-width)]! flex! items-center! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]!`}
+        >
+          {index + 1}
+        </span>
 
-      <span className={cellClass} title={row.original}>
-        {row.original}
-      </span>
+        <span className={cellClass} title={row.original}>
+          {row.original}
+        </span>
 
-      <span className="min-w-0! px-[7px]! py-[3px]!">
-        <input
-          className={episodeInputClass}
-          aria-label={`Episode title ${index + 1}`}
-          value={episodeTitle}
-          onChange={(event) => setEpisodeTitle(event.currentTarget.value)}
-          onBlur={(event) =>
-            onEpisodeTitleChange(index, event.currentTarget.value)
-          }
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.currentTarget.blur();
-            }
-          }}
-        />
-      </span>
+        <span className="min-w-0! px-[7px]! py-[3px]!">
+          {row.subtitleOnly ? (
+            <span className="block! px-[8px]! py-[6px]! text-[var(--muted)]!">
+              {row.subtitleLanguage || "und"}
+              {row.subtitleFlags ? ` · ${row.subtitleFlags}` : ""}
+            </span>
+          ) : (
+            <input
+              className={episodeInputClass}
+              aria-label={`Episode title ${index + 1}`}
+              value={episodeTitle}
+              onChange={(event) => setEpisodeTitle(event.currentTarget.value)}
+              onBlur={(event) =>
+                onEpisodeTitleChange(index, event.currentTarget.value)
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+            />
+          )}
+        </span>
 
-      <span
-        className={`${cellClass} w-full! max-w-none! justify-self-stretch! pr-[12px]! pl-[10px]!`}
-        title={row.newName}
-      >
-        {row.newName}
-      </span>
-    </div>
+        <span
+          className={`${cellClass} w-full! max-w-none! justify-self-stretch! pr-[12px]! pl-[10px]!`}
+          title={row.newName}
+        >
+          {row.newName}
+        </span>
+      </div>
+      {(row.subtitleSidecars || []).map((subtitle) => (
+        <div
+          key={subtitle.fullPath}
+          className="subtitle-sidecar-row grid! h-[31px]! w-full! min-w-[var(--table-min-width)]! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[color-mix(in_srgb,var(--surface)_18%,var(--bg))]! text-[11.5px]! text-[var(--muted)]!"
+        >
+          <span className={`${stickyCellClass} left-0!`} />
+          <span
+            className={`${stickyCellClass} left-[var(--table-select-width)]! flex! h-full! items-center! justify-center! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]!`}
+            title="Matched external subtitle"
+          >
+            <Captions className="h-[13px]! w-[13px]! text-[var(--accent)]!" />
+          </span>
+          <span className={`${cellClass} pl-[18px]!`} title={subtitle.original}>
+            ↳ {subtitle.original}
+          </span>
+          <span className={cellClass}>
+            {subtitle.language || "und"}
+            {subtitle.flags ? ` · ${subtitle.flags}` : ""}
+          </span>
+          <span
+            className={`${cellClass} w-full! max-w-none! justify-self-stretch! pr-[12px]! pl-[10px]!`}
+            title={subtitle.newName}
+          >
+            {subtitle.newName}
+          </span>
+        </div>
+      ))}
+    </Fragment>
   );
 }

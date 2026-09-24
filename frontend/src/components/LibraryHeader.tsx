@@ -17,6 +17,7 @@ type LibraryHeaderProps = {
   onRefresh: () => void | Promise<void>;
   onAddFiles: () => void | Promise<void>;
   onAddFolder: () => void | Promise<void>;
+  onAddSubtitleFolder: () => void | Promise<void>;
 };
 
 export function LibraryHeader({
@@ -29,6 +30,7 @@ export function LibraryHeader({
   onRefresh,
   onAddFiles,
   onAddFolder,
+  onAddSubtitleFolder,
 }: LibraryHeaderProps) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -82,7 +84,10 @@ export function LibraryHeader({
           <button
             type="button"
             className="group h-[31px]! min-h-[31px]! rounded-r-none! border-[var(--accent)]! bg-[var(--accent)]! px-[10px]! text-[var(--surface)]! hover:bg-[color-mix(in_srgb,var(--accent)_88%,white)]!"
-            onClick={() => void onAddFolder()}
+            onClick={() => {
+              setAddMenuOpen(false);
+              void onAddFolder();
+            }}
           >
             <FolderOpen />
             Add media
@@ -117,6 +122,16 @@ export function LibraryHeader({
                 }}
               >
                 <FilePlus2 /> Select video files
+              </button>
+              <button
+                type="button"
+                className="justify-start! border-0! bg-transparent! px-2.5! text-[var(--text)]! hover:bg-[var(--surface-hover)]!"
+                onClick={() => {
+                  setAddMenuOpen(false);
+                  void onAddSubtitleFolder();
+                }}
+              >
+                <FilePlus2 /> Select subtitle folder
               </button>
             </div>
           ) : null}

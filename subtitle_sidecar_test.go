@@ -1,0 +1,87 @@
+package main
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestMatchSubtitleRowsTrackSuffixAndLanguage(t *testing.T) {
+	dir := t.TempDir()
+	video := filepath.Join(dir, "Jujutsu Kaisen - S01E24 - Accomplices.mkv")
+	sub := filepath.Join(dir, "Jujutsu Kaisen S01 E24 - Accomplices_Track05.ass")
+	rows := []FileRow{{Original: filepath.Base(video), NewName: filepath.Base(video), FullPath: video, Included: true, Episode: 24}}
+	updated, matched, unmatched := matchSubtitleRows(rows, []string{sub}, "en")
+	if matched != 1 || unmatched != 0 || len(updated[0].SubtitleSidecars) != 1 {
+		t.Fatalf("match failed: %#v %d %d", updated, matched, unmatched)
+	}
+	if got := updated[0].SubtitleSidecars[0].NewName; got != "Jujutsu Kaisen - S01E24 - Accomplices.en.ass" {
+		t.Fatalf("new name=%q", got)
+	}
+}
+func TestSubtitleDoesNotMatchAmbiguousVideos(t *testing.T) {
+	rows := []FileRow{{Original: "Show S01E01.mkv", NewName: "Show S01E01.mkv"}, {Original: "Show S01 E01.mp4", NewName: "Show S01 E01.mp4"}}
+	_, matched, unmatched := matchSubtitleRows(rows, []string{"Show S01E01_Track02.srt"}, "en")
+	if matched != 0 || unmatched != 1 {
+		t.Fatalf("matched=%d unmatched=%d", matched, unmatched)
+	}
+}
+
+func TestMatchSubtitleRowsBySeasonEpisodeAndThreeLetterLanguage(t *testing.T) {
+	dir := t.TempDir()
+	video := filepath.Join(dir, "Jujutsu Kaisen S02 E01 - Hidden Inventory.mkv")
+	subtitle := filepath.Join(dir, "Jujutsu Kaisen S02 E01.eng.ass")
+	rows := []FileRow{{Original: filepath.Base(video), NewName: filepath.Base(video), FullPath: video, Included: true, Episode: 1}}
+	updated, matched, unmatched := matchSubtitleRows(rows, []string{subtitle}, "und")
+	if matched != 1 || unmatched != 0 {
+		t.Fatalf("matched=%d unmatched=%d", matched, unmatched)
+	}
+	sidecar := updated[0].SubtitleSidecars[0]
+	if sidecar.Language != "en" {
+		t.Fatalf("language=%q", sidecar.Language)
+	}
+	if sidecar.NewName != "Jujutsu Kaisen S02 E01 - Hidden Inventory.en.ass" {
+		t.Fatalf("new name=%q", sidecar.NewName)
+	}
+}
+func TestSubtitleLanguageAliases(t *testing.T) {
+	cases := map[string]string{"eng": "en", "jpn": "ja", "hin": "hi", "spa": "es", "fra": "fr", "ger": "de", "por": "pt", "ara": "ar", "zho": "zh", "kor": "ko"}
+	for token, expected := range cases {
+		if got := subtitleLanguage("Show S01E01."+token+".ass", "und"); got != expected {
+			t.Fatalf("%s=%s, want %s", token, got, expected)
+		}
+	}
+}
+
+func TestSubtitleOnlyRowsCleanTrackAndPreserveEpisode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Jujutsu Kaisen S01 E24 - Accomplices_Track05.ass")
+	result := subtitleOnlyRows([]string{path}, "en")
+	if len(result.Rows) != 1 || !result.Rows[0].SubtitleOnly {
+		t.Fatalf("unexpected rows: %#v", result.Rows)
+	}
+	if result.Rows[0].Episode != 24 {
+		t.Fatalf("episode=%d", result.Rows[0].Episode)
+	}
+	if result.Rows[0].NewName != "Jujutsu Kaisen S01 E24 - Accomplices.en.ass" {
+		t.Fatalf("name=%q", result.Rows[0].NewName)
+	}
+}
+func TestSubtitleOnlyGenericTrackRemainsUnchanged(t *testing.T) {
+	result := subtitleOnlyRows([]string{"Track05.ass"}, "en")
+	if result.Rows[0].NewName != "Track05.ass" {
+		t.Fatalf("name=%q", result.Rows[0].NewName)
+	}
+}
+
+func TestSubtitleOnlyTrailingNumericTitlePart(t *testing.T) {
+	result := subtitleOnlyRows([]string{"Jujutsu Kaisen S01 E23 - The Origin of Blind Obedience - 2.en.ass"}, "en")
+	if got := result.Rows[0].NewName; got != "Jujutsu Kaisen S01 E23 - The Origin of Blind Obedience 2.en.ass" {
+		t.Fatalf("name=%q", got)
+	}
+}
+func TestSubtitleOnlyPreservesInternalTitleDashes(t *testing.T) {
+	result := subtitleOnlyRows([]string{"Show S01 E01 - Part A - Final Battle.en.ass"}, "en")
+	if got := result.Rows[0].NewName; got != "Show S01 E01 - Part A - Final Battle.en.ass" {
+		t.Fatalf("name=%q", got)
+	}
+}

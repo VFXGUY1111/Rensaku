@@ -60,6 +60,7 @@ export function FilenameTable({
   onAddMedia,
 }: FilenameTableProps) {
   const hasRows = rows.length > 0;
+  const subtitleOnly = hasRows && rows.every((row) => row.subtitleOnly);
   const tableColumns = `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px minmax(${columnWidths.renamed}px, 1fr)`;
 
   const tableMinimumWidth = Object.values(columnWidths).reduce(
@@ -117,7 +118,7 @@ export function FilenameTable({
         </span>
 
         <span className={headingClass}>
-          Episode title
+          {subtitleOnly ? "Language" : "Episode title"}
           <ColumnResizer column="episode" onColumnResize={onColumnResize} />
         </span>
 

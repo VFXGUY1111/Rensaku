@@ -106,3 +106,35 @@ test("adds new files and removes deleted files", () => {
     ["Added E02.mkv"],
   );
 });
+
+test("preserves matched subtitle sidecars during folder refresh", () => {
+  const sidecar = {
+    original: "Show S01E01_Track05.ass",
+    newName: "Show S01E01.en.ass",
+    fullPath: "C:\\Anime\\Show S01E01_Track05.ass",
+    language: "en",
+    matched: true,
+  };
+  const merged = mergeFolderRows(
+    [
+      {
+        original: "Show S01E01.mkv",
+        newName: "Show S01E01.mkv",
+        fullPath: "C:\\Anime\\Show S01E01.mkv",
+        included: true,
+        episode: 1,
+        subtitleSidecars: [sidecar],
+      },
+    ],
+    [
+      {
+        original: "Show S01E01.mkv",
+        newName: "Show S01E01.mkv",
+        fullPath: "C:\\Anime\\Show S01E01.mkv",
+        included: true,
+        episode: 1,
+      },
+    ],
+  );
+  assert.equal(merged[0].subtitleSidecars[0].language, "en");
+});

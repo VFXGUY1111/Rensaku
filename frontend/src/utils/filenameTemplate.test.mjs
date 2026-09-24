@@ -48,6 +48,12 @@ test("describes advanced tokens", () => {
   assert.match(legacy?.description ?? "", /Legacy alias/);
 });
 
+test("provides the label-matching default for series", () => {
+  assert.equal(
+    DEFAULT_CUSTOM_TEMPLATE,
+    "{series_title} S{season:02} E{episode:02} - {episode_title}",
+  );
+});
 test("provides a dedicated default for specials", () => {
   assert.equal(
     DEFAULT_SPECIAL_TEMPLATE,

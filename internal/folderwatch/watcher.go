@@ -171,7 +171,7 @@ func relevantEvent(event fsnotify.Event) bool {
 	}
 
 	switch strings.ToLower(filepath.Ext(event.Name)) {
-	case ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".m2ts":
+	case ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".m2ts", ".srt", ".ass", ".ssa", ".vtt", ".sub":
 		return true
 	default:
 		return false

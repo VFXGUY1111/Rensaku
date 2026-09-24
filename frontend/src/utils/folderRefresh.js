@@ -33,6 +33,8 @@ export function mergeFolderRows(currentRows, scannedRows) {
         scanned.episodeTitle ||
         `Episode ${scanned.episode || 1}`,
       newName: existing.newName || scanned.original,
+      subtitleSidecars:
+        scanned.subtitleSidecars || existing.subtitleSidecars || [],
     };
   });
 }

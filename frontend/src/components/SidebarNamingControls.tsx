@@ -108,8 +108,9 @@ export function SidebarNamingControls({
         <span>Use full metadata title in filenames</span>
       </label>
       <div className="box-border w-full min-w-0 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-[13px] py-[11px] text-[11.5px] leading-[1.45] whitespace-normal text-[var(--muted)] [overflow-wrap:break-word]">
-        Only the outer filename changes. MKV video, audio, embedded subtitles,
-        chapters, and metadata stay untouched.
+        Only filenames change. Video, audio, embedded subtitles, chapters, and
+        metadata inside each media file remain untouched. Matching external
+        subtitle files can optionally be renamed alongside their video.
       </div>
       <button className={buttonClass} onClick={onOpenSettings}>
         <Settings />

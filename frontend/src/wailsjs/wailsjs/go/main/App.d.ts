@@ -41,6 +41,8 @@ export function PickFiles():Promise<main.ScanResult>;
 
 export function PickFolder():Promise<main.ScanResult>;
 
+export function PickSubtitleFolder(arg1:Array<main.FileRow>,arg2:string):Promise<main.ScanResult>;
+
 export function RefreshCurrentFolder():Promise<main.ScanResult>;
 
 export function Rename(arg1:Array<main.FileRow>,arg2:string):Promise<main.RenameResult>;

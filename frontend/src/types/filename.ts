@@ -10,6 +10,17 @@ export type FilenameRow = {
   templateProvider?: string;
   templateType?: string;
   templateLanguage?: string;
+  subtitleOnly?: boolean;
+  subtitleLanguage?: string;
+  subtitleFlags?: string;
+  subtitleSidecars?: Array<{
+    original: string;
+    newName: string;
+    fullPath: string;
+    language: string;
+    flags?: string;
+    matched: boolean;
+  }>;
 };
 
 export type FilenameColumn =

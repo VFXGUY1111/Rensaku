@@ -152,3 +152,21 @@ func TestWatcherStartReplacesPreviousFolder(t *testing.T) {
 		t.Fatal("timed out waiting for replacement watcher event")
 	}
 }
+
+func TestWatcherIncludesSubtitleChanges(t *testing.T) {
+	folder := t.TempDir()
+	events := make(chan string, 1)
+	watcher := New(60*time.Millisecond, func(path string) { events <- path })
+	defer watcher.Stop()
+	if err := watcher.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "Show S01E01.en.ass"), []byte("sub"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-events:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for subtitle event")
+	}
+}
