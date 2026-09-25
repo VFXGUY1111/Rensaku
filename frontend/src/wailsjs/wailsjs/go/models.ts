@@ -222,6 +222,10 @@ export namespace main {
 	    filenameFormat: string;
 	    filenameQuotes: boolean;
 	    fullMetadataTitle: boolean;
+	    specialFilenameFormat?: string;
+	    specialCustomNaming?: string;
+	    movieFilenameFormat?: string;
+	    movieCustomNaming?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SettingsBackup(source);
@@ -236,6 +240,10 @@ export namespace main {
 	        this.filenameFormat = source["filenameFormat"];
 	        this.filenameQuotes = source["filenameQuotes"];
 	        this.fullMetadataTitle = source["fullMetadataTitle"];
+	        this.specialFilenameFormat = source["specialFilenameFormat"];
+	        this.specialCustomNaming = source["specialCustomNaming"];
+	        this.movieFilenameFormat = source["movieFilenameFormat"];
+	        this.movieCustomNaming = source["movieCustomNaming"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -262,6 +270,10 @@ export namespace main {
 	    filenameFormat: string;
 	    filenameQuotes: boolean;
 	    fullMetadataTitle: boolean;
+	    specialFilenameFormat: string;
+	    specialCustomNaming: string;
+	    movieFilenameFormat: string;
+	    movieCustomNaming: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SettingsBackupPayload(source);
@@ -274,6 +286,10 @@ export namespace main {
 	        this.filenameFormat = source["filenameFormat"];
 	        this.filenameQuotes = source["filenameQuotes"];
 	        this.fullMetadataTitle = source["fullMetadataTitle"];
+	        this.specialFilenameFormat = source["specialFilenameFormat"];
+	        this.specialCustomNaming = source["specialCustomNaming"];
+	        this.movieFilenameFormat = source["movieFilenameFormat"];
+	        this.movieCustomNaming = source["movieCustomNaming"];
 	    }
 	}
 	export class SourceStatus {

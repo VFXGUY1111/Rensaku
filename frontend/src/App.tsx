@@ -115,11 +115,26 @@ type SourceStatus = {
     | "not-checked";
   message: string;
   latencyMs: number;
+  lastSuccessfulCheck?: string;
   udpStatus?: SourceStatus["status"];
   udpMessage?: string;
   logo?: string;
 };
 
+const SOURCE_SUCCESS_TIMESTAMPS_KEY = "aniloom-provider-last-successful-checks";
+function loadSourceSuccessTimestamps(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem(SOURCE_SUCCESS_TIMESTAMPS_KEY) || "{}",
+    );
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+function successfulSourceStatus(status: SourceStatus["status"]) {
+  return status === "online" || status === "configured";
+}
 const defaults: Config = {
   theme: "system",
   baseColor: "neutral",
@@ -747,17 +762,30 @@ export default function App() {
   const [folderWatchActive, setFolderWatchActive] = useState(false);
   const [manualFolderRefreshing, setManualFolderRefreshing] = useState(false);
 
-  const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(
-    providers.map((item) => ({
+  const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(() => {
+    const savedTimestamps = loadSourceSuccessTimestamps();
+    return providers.map((item) => ({
       name: item.name,
       description: item.note,
       status: "not-checked",
       message: "Ready to check",
       latencyMs: 0,
+      lastSuccessfulCheck: savedTimestamps[item.name],
       logo: item.logo,
-    })),
-  );
+    }));
+  });
   const [checkingSources, setCheckingSources] = useState(false);
+  useEffect(() => {
+    const timestamps = Object.fromEntries(
+      sourceStatuses
+        .filter((source) => Boolean(source.lastSuccessfulCheck))
+        .map((source) => [source.name, source.lastSuccessfulCheck]),
+    );
+    localStorage.setItem(
+      SOURCE_SUCCESS_TIMESTAMPS_KEY,
+      JSON.stringify(timestamps),
+    );
+  }, [sourceStatuses]);
   const sourceStatusAutoCheckStartedRef = useRef(false);
   const sourceStatusCheckRunningRef = useRef(false);
   const displaySourceStatuses = useMemo(
@@ -3378,6 +3406,9 @@ export default function App() {
               ? {
                   ...source,
                   ...update,
+                  lastSuccessfulCheck: successfulSourceStatus(update.status)
+                    ? new Date().toISOString()
+                    : source.lastSuccessfulCheck,
                   logo:
                     source.logo ||
                     providers.find((item) => item.name === source.name)?.logo,

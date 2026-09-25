@@ -101,21 +101,28 @@ type Settings struct {
 }
 
 type SettingsBackup struct {
-	Version           int      `json:"version"`
-	Settings          Settings `json:"settings"`
-	AddedFonts        []string `json:"addedFonts"`
-	CustomNaming      string   `json:"customNaming"`
-	FilenameFormat    string   `json:"filenameFormat"`
-	FilenameQuotes    bool     `json:"filenameQuotes"`
-	FullMetadataTitle bool     `json:"fullMetadataTitle"`
+	Version               int      `json:"version"`
+	Settings              Settings `json:"settings"`
+	AddedFonts            []string `json:"addedFonts"`
+	CustomNaming          string   `json:"customNaming"`
+	FilenameFormat        string   `json:"filenameFormat"`
+	FilenameQuotes        bool     `json:"filenameQuotes"`
+	FullMetadataTitle     bool     `json:"fullMetadataTitle"`
+	SpecialFilenameFormat string   `json:"specialFilenameFormat,omitempty"`
+	SpecialCustomNaming   string   `json:"specialCustomNaming,omitempty"`
+	MovieFilenameFormat   string   `json:"movieFilenameFormat,omitempty"`
+	MovieCustomNaming     string   `json:"movieCustomNaming,omitempty"`
 }
-
 type SettingsBackupPayload struct {
-	AddedFonts        []string `json:"addedFonts"`
-	CustomNaming      string   `json:"customNaming"`
-	FilenameFormat    string   `json:"filenameFormat"`
-	FilenameQuotes    bool     `json:"filenameQuotes"`
-	FullMetadataTitle bool     `json:"fullMetadataTitle"`
+	AddedFonts            []string `json:"addedFonts"`
+	CustomNaming          string   `json:"customNaming"`
+	FilenameFormat        string   `json:"filenameFormat"`
+	FilenameQuotes        bool     `json:"filenameQuotes"`
+	FullMetadataTitle     bool     `json:"fullMetadataTitle"`
+	SpecialFilenameFormat string   `json:"specialFilenameFormat"`
+	SpecialCustomNaming   string   `json:"specialCustomNaming"`
+	MovieFilenameFormat   string   `json:"movieFilenameFormat"`
+	MovieCustomNaming     string   `json:"movieCustomNaming"`
 }
 
 type ValidationResult struct {
@@ -367,13 +374,17 @@ func backupSafeSettings(settings Settings) Settings {
 
 func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) {
 	backup := SettingsBackup{
-		Version:           1,
-		Settings:          backupSafeSettings(a.LoadSettings()),
-		AddedFonts:        payload.AddedFonts,
-		CustomNaming:      payload.CustomNaming,
-		FilenameFormat:    payload.FilenameFormat,
-		FilenameQuotes:    payload.FilenameQuotes,
-		FullMetadataTitle: payload.FullMetadataTitle,
+		Version:               1,
+		Settings:              backupSafeSettings(a.LoadSettings()),
+		AddedFonts:            payload.AddedFonts,
+		CustomNaming:          payload.CustomNaming,
+		FilenameFormat:        payload.FilenameFormat,
+		FilenameQuotes:        payload.FilenameQuotes,
+		FullMetadataTitle:     payload.FullMetadataTitle,
+		SpecialFilenameFormat: payload.SpecialFilenameFormat,
+		SpecialCustomNaming:   payload.SpecialCustomNaming,
+		MovieFilenameFormat:   payload.MovieFilenameFormat,
+		MovieCustomNaming:     payload.MovieCustomNaming,
 	}
 	data, err := json.MarshalIndent(backup, "", "  ")
 	if err != nil {

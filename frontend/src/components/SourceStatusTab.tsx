@@ -25,6 +25,7 @@ export type SourceStatusItem = {
     | "not-checked";
   message: string;
   latencyMs: number;
+  lastSuccessfulCheck?: string;
   udpStatus?: SourceStatusItem["status"];
   udpMessage?: string;
   logo?: string;
@@ -169,6 +170,18 @@ function DetailIndicator({
   return <Activity aria-hidden="true" />;
 }
 
+function formatLastSuccessfulCheck(value?: string) {
+  if (!value) return "Never";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Never";
+  return date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 function SourceLogo({ source }: { source: SourceStatusItem }) {
   const frameClasses =
     "grid h-7! min-h-7! max-h-7! w-7! min-w-7! max-w-7! flex-[0_0_28px]! place-items-center! overflow-hidden! rounded-[6px] border border-[var(--border)] bg-[var(--surface-2,var(--surface2))] p-0.5! text-[var(--secondary)]!";
@@ -301,6 +314,21 @@ export function SourceStatusTab({
                     {source.latencyMs} ms
                   </small>
                 )}
+              </div>
+              <div className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] items-center gap-2 border-t border-[var(--border)] pt-[10px]">
+                <span
+                  className={`grid h-4 w-4 place-items-center [&_svg]:h-[14px]! [&_svg]:w-[14px]! [&_svg]:stroke-[2]! ${MUTED}`}
+                  aria-hidden="true"
+                >
+                  <Clock3 />
+                </span>
+                <span
+                  className="min-w-0 text-[10.5px] leading-[15px] text-[var(--muted)]"
+                  title={formatLastSuccessfulCheck(source.lastSuccessfulCheck)}
+                >
+                  Last successful check:{" "}
+                  {formatLastSuccessfulCheck(source.lastSuccessfulCheck)}
+                </span>
               </div>
               {source.name === "AniDB" && source.udpStatus && (
                 <div className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] items-center gap-2 border-t border-[var(--border)] pt-[10px]">
