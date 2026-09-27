@@ -22,8 +22,9 @@ type SearchHit struct {
 
 // EpisodeInfo contains the provider's title for one episode.
 type EpisodeInfo struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
+	Number          int    `json:"number"`
+	AbsoluteEpisode int    `json:"absoluteEpisode,omitempty"`
+	Title           string `json:"title"`
 }
 
 // SeasonDetail contains normalized information about one season.

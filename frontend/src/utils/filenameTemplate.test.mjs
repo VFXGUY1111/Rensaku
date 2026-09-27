@@ -64,3 +64,43 @@ test("provides a dedicated default for specials", () => {
 test("provides a dedicated default for movies", () => {
   assert.equal(DEFAULT_MOVIE_TEMPLATE, "{series_title} ({year})");
 });
+
+test("renders verified absolute episode padding", () => {
+  assert.equal(
+    renderTemplatePreview("{title} - {absolute_episode:03}", {
+      series_title: "AOT",
+      absolute_episode: 86,
+    }),
+    "AOT - 086",
+  );
+});
+
+test("uses continuous absolute numbering for seasonless preset semantics", () => {
+  assert.equal(
+    renderTemplatePreview(
+      "{series_title} - {absolute_episode:02} - {episode_title}",
+      {
+        series_title: "Attack on Titan",
+        absolute_episode: 60,
+        episode_title: "Other Side of the Sea",
+      },
+    ),
+    "Attack on Titan - 60 - Other Side of the Sea",
+  );
+});
+
+test("preserves ranges parts and versions in rendered filenames", () => {
+  assert.equal(
+    renderTemplatePreview(
+      "S{season:02}E{episode:02}-{episode_end:02}{episode_part}{version}",
+      {
+        season: 1,
+        episode: 1,
+        episode_end: 3,
+        episode_part: "a",
+        version: "v2",
+      },
+    ),
+    "S01E01-03av2",
+  );
+});

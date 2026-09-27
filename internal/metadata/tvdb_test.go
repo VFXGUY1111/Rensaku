@@ -47,7 +47,9 @@ func TestTVDBWorkflowAndTokenReuse(t *testing.T) {
 		case "/series/123/translations/eng":
 			_, _ = w.Write([]byte(`{"data":{"name":"Jujutsu Kaisen","overview":"English story"}}`))
 		case "/series/123/episodes/default/eng":
-			_, _ = w.Write([]byte(`{"data":{"episodes":[{"seasonNumber":0,"number":1,"name":"Special"},{"seasonNumber":1,"number":2,"name":"For Myself","aired":"2020-10-10"},{"seasonNumber":1,"number":1,"name":"Ryomen Sukuna","aired":"2020-10-03"}]},"links":{"next":null}}`))
+			_, _ = w.Write([]byte(`{"data":{"episodes":[{"seasonNumber":0,"number":1,"name":"Special"},{"id":102,"seasonNumber":1,"number":2,"name":"For Myself","aired":"2020-10-10"},{"id":101,"seasonNumber":1,"number":1,"name":"Ryomen Sukuna","aired":"2020-10-03"}]},"links":{"next":null}}`))
+		case "/series/123/episodes/absolute":
+			_, _ = w.Write([]byte(`{"data":{"episodes":[{"id":101,"number":25},{"id":102,"number":26}]},"links":{"next":null}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -67,7 +69,7 @@ func TestTVDBWorkflowAndTokenReuse(t *testing.T) {
 		t.Fatalf("details = %+v, %v", details, err)
 	}
 	episodes, err := provider.LoadEpisodes(context.Background(), "123", 1, credentials)
-	if err != nil || len(episodes) != 2 || episodes[0].Number != 1 || episodes[1].Title != "For Myself" {
+	if err != nil || len(episodes) != 2 || episodes[0].Number != 1 || episodes[0].AbsoluteEpisode != 25 || episodes[1].AbsoluteEpisode != 26 || episodes[1].Title != "For Myself" {
 		t.Fatalf("episodes = %+v, %v", episodes, err)
 	}
 	if logins.Load() != 1 {

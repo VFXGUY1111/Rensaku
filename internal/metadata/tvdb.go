@@ -132,6 +132,7 @@ func (p *TVDB) loadEnglishTranslation(ctx context.Context, id string, credential
 }
 
 type tvdbEpisode struct {
+	ID           int    `json:"id"`
 	SeasonNumber int    `json:"seasonNumber"`
 	Number       int    `json:"number"`
 	Name         string `json:"name"`
@@ -140,7 +141,7 @@ type tvdbEpisode struct {
 	Image        string `json:"image"`
 }
 
-func (p *TVDB) loadAllEpisodes(ctx context.Context, id string, credentials Credentials) ([]tvdbEpisode, error) {
+func (p *TVDB) loadEpisodesByOrder(ctx context.Context, id, order, language string, credentials Credentials) ([]tvdbEpisode, error) {
 	var all []tvdbEpisode
 	page := 0
 	for {
@@ -152,7 +153,11 @@ func (p *TVDB) loadAllEpisodes(ctx context.Context, id string, credentials Crede
 				Next string `json:"next"`
 			} `json:"links"`
 		}
-		path := "/series/" + url.PathEscape(id) + "/episodes/default/eng?page=" + strconv.Itoa(page)
+		path := "/series/" + url.PathEscape(id) + "/episodes/" + url.PathEscape(order)
+		if language != "" {
+			path += "/" + url.PathEscape(language)
+		}
+		path += "?page=" + strconv.Itoa(page)
 		if err := p.authorizedJSON(ctx, path, "load episodes", credentials, &response); err != nil {
 			return nil, err
 		}
@@ -168,6 +173,9 @@ func (p *TVDB) loadAllEpisodes(ctx context.Context, id string, credentials Crede
 	return all, nil
 }
 
+func (p *TVDB) loadAllEpisodes(ctx context.Context, id string, credentials Credentials) ([]tvdbEpisode, error) {
+	return p.loadEpisodesByOrder(ctx, id, "default", "eng", credentials)
+}
 func (p *TVDB) LoadSeasons(ctx context.Context, id string, credentials Credentials) ([]int, error) {
 	episodes, err := p.loadAllEpisodes(ctx, id, credentials)
 	if err != nil {
@@ -244,10 +252,18 @@ func (p *TVDB) LoadEpisodes(ctx context.Context, id string, season int, credenti
 	if err != nil {
 		return nil, err
 	}
+	absoluteByID := map[int]int{}
+	if absoluteEpisodes, absoluteErr := p.loadEpisodesByOrder(ctx, id, "absolute", "", credentials); absoluteErr == nil {
+		for _, episode := range absoluteEpisodes {
+			if episode.ID > 0 && episode.Number > 0 {
+				absoluteByID[episode.ID] = episode.Number
+			}
+		}
+	}
 	result := make([]EpisodeInfo, 0)
 	for _, episode := range episodes {
 		if episode.SeasonNumber == season && episode.Number > 0 {
-			result = append(result, EpisodeInfo{Number: episode.Number, Title: strings.TrimSpace(episode.Name)})
+			result = append(result, EpisodeInfo{Number: episode.Number, AbsoluteEpisode: absoluteByID[episode.ID], Title: strings.TrimSpace(episode.Name)})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Number < result[j].Number })

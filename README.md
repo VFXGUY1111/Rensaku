@@ -5,7 +5,7 @@
 
 **A modern Windows desktop application for preparing, previewing, and safely renaming anime episode files.**
 
-[![Version](https://img.shields.io/badge/version-1.5.1-46bff2?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.6.0-46bff2?style=flat-square)](#)
 [![Wails](https://img.shields.io/badge/Wails-v2-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111827)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -289,7 +289,7 @@ When a failure is difficult to reproduce, export AniLoom's sanitized Debug Log a
 
 ## Version
 
-Current application version: **1.5.1**
+Current application version: **1.6.0**
 
 The version is configured in `wails.json` under `info.productVersion`.
 

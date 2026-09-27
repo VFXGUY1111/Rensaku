@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mergeFolderRows, normalizeFolderPath } from "./folderRefresh.js";
+import {
+  applyDetectedSubtitlePreference,
+  mergeFolderRows,
+  normalizeFolderPath,
+} from "./folderRefresh.js";
 
 test("normalizes Windows paths case-insensitively", () => {
   assert.equal(
@@ -137,4 +141,30 @@ test("preserves matched subtitle sidecars during folder refresh", () => {
     ],
   );
   assert.equal(merged[0].subtitleSidecars[0].language, "en");
+});
+
+test("preserves ignored detected subtitles across refresh", () => {
+  const refreshed = applyDetectedSubtitlePreference(
+    [
+      {
+        fullPath: "C:\\Anime\\Show S01E01.mkv",
+        subtitleSidecars: [
+          {
+            original: "Show S01E01.en.ass",
+            fullPath: "C:\\Anime\\Show S01E01.en.ass",
+            matched: true,
+          },
+        ],
+      },
+    ],
+    true,
+  );
+  assert.deepEqual(refreshed[0].subtitleSidecars, []);
+});
+
+test("keeps detected subtitles when ignore preference is off", () => {
+  const rows = [
+    { fullPath: "show.mkv", subtitleSidecars: [{ original: "show.ass" }] },
+  ];
+  assert.equal(applyDetectedSubtitlePreference(rows, false), rows);
 });

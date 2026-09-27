@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  deriveAbsoluteEpisode,
+  detectSeasonFromFilename,
   normalizeEpisodeTitle,
   verifySeasonTitles,
 } from "./seasonVerification.js";
@@ -47,4 +49,38 @@ test("does not recommend weak or tied evidence", () => {
     { season: 2, episodes: imported },
   ]);
   assert.equal(tied.recommendedSeason, null);
+});
+
+test("derives absolute episode from complete prior regular seasons", () => {
+  const details = [
+    { season: 0, episodes: 8 },
+    { season: 1, episodes: 25 },
+    { season: 2, episodes: 12 },
+    { season: 3, episodes: 22 },
+    { season: 4, episodes: 30 },
+  ];
+  assert.equal(deriveAbsoluteEpisode(4, 1, details), 60);
+  assert.equal(deriveAbsoluteEpisode(4, 27, details), 86);
+});
+test("does not derive from incomplete prior season counts", () => {
+  assert.equal(
+    deriveAbsoluteEpisode(4, 1, [
+      { season: 1, episodes: 25 },
+      { season: 3, episodes: 22 },
+    ]),
+    null,
+  );
+});
+
+test("detects compact S04E01 and separated season filenames", () => {
+  assert.equal(detectSeasonFromFilename("Attack on Titan - S04E01.mkv"), 4);
+  assert.equal(detectSeasonFromFilename("Attack on Titan S04 E01.mkv"), 4);
+  assert.equal(
+    detectSeasonFromFilename("Attack on Titan Season 04 Episode 01.mkv"),
+    4,
+  );
+});
+
+test("does not mistake unrelated numbers for a season", () => {
+  assert.equal(detectSeasonFromFilename("Attack on Titan - 60.mkv"), null);
 });

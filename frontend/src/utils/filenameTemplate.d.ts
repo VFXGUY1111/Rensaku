@@ -25,3 +25,5 @@ export function renderTemplatePreview(
   template: string,
   values: Record<string, string | number | undefined>,
 ): string;
+
+// Supported parser-preservation tokens include episode_end, absolute_episode_end, episode_part, and version.

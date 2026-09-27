@@ -54,21 +54,32 @@ type SubtitleSidecar struct {
 	Matched  bool   `json:"matched"`
 }
 type FileRow struct {
-	Original         string            `json:"original"`
-	NewName          string            `json:"newName"`
-	FullPath         string            `json:"fullPath"`
-	Included         bool              `json:"included"`
-	Episode          int               `json:"episode"`
-	DetectedEpisode  int               `json:"detectedEpisode"`
-	EpisodeTitle     string            `json:"episodeTitle"`
-	TemplateYear     string            `json:"templateYear,omitempty"`
-	TemplateProvider string            `json:"templateProvider,omitempty"`
-	TemplateType     string            `json:"templateType,omitempty"`
-	TemplateLanguage string            `json:"templateLanguage,omitempty"`
-	SubtitleSidecars []SubtitleSidecar `json:"subtitleSidecars,omitempty"`
-	SubtitleOnly     bool              `json:"subtitleOnly,omitempty"`
-	SubtitleLanguage string            `json:"subtitleLanguage,omitempty"`
-	SubtitleFlags    string            `json:"subtitleFlags,omitempty"`
+	Original              string            `json:"original"`
+	NewName               string            `json:"newName"`
+	FullPath              string            `json:"fullPath"`
+	Included              bool              `json:"included"`
+	Episode               int               `json:"episode"`
+	DetectedEpisode       int               `json:"detectedEpisode"`
+	EpisodeTitle          string            `json:"episodeTitle"`
+	AbsoluteEpisode       int               `json:"absoluteEpisode,omitempty"`
+	AbsoluteEpisodeSource string            `json:"absoluteEpisodeSource,omitempty"`
+	DetectedSeason        int               `json:"detectedSeason,omitempty"`
+	EpisodeEnd            int               `json:"episodeEnd,omitempty"`
+	AbsoluteEpisodeEnd    int               `json:"absoluteEpisodeEnd,omitempty"`
+	EpisodePart           string            `json:"episodePart,omitempty"`
+	ReleaseVersion        int               `json:"releaseVersion,omitempty"`
+	NumberingKind         string            `json:"numberingKind,omitempty"`
+	NumberingConfidence   string            `json:"numberingConfidence,omitempty"`
+	NumberingSource       string            `json:"numberingSource,omitempty"`
+	AbsoluteCandidate     int               `json:"absoluteCandidate,omitempty"`
+	TemplateYear          string            `json:"templateYear,omitempty"`
+	TemplateProvider      string            `json:"templateProvider,omitempty"`
+	TemplateType          string            `json:"templateType,omitempty"`
+	TemplateLanguage      string            `json:"templateLanguage,omitempty"`
+	SubtitleSidecars      []SubtitleSidecar `json:"subtitleSidecars,omitempty"`
+	SubtitleOnly          bool              `json:"subtitleOnly,omitempty"`
+	SubtitleLanguage      string            `json:"subtitleLanguage,omitempty"`
+	SubtitleFlags         string            `json:"subtitleFlags,omitempty"`
 }
 type RenamePair struct {
 	Old string `json:"old"`
@@ -557,19 +568,17 @@ func normalizedMediaStem(value string) string {
 	return stem
 }
 func mediaEpisodeKey(value string) string {
-	stem := strings.TrimSuffix(filepath.Base(value), filepath.Ext(value))
-	match := regexp.MustCompile(`(?i)^(.*?)[ ._-]+S(?:eason)?[ ._-]*0*(\d{1,3})[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})(?:[ ._-]|$)`).FindStringSubmatch(stem)
-	if len(match) != 4 {
+	parsed := parseReleaseFilename(value)
+	if parsed.Season <= 0 || parsed.Episode <= 0 {
 		return ""
 	}
-	series := regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(match[1]), "")
-	season, seasonErr := strconv.Atoi(match[2])
-	episode, episodeErr := strconv.Atoi(match[3])
-	if series == "" || seasonErr != nil || episodeErr != nil {
+	series := regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(parsed.Title), "")
+	if series == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s:s%d:e%d", series, season, episode)
+	return fmt.Sprintf("%s:s%d:e%d", series, parsed.Season, parsed.Episode)
 }
+
 func subtitleFlags(value string) string {
 	lower := strings.ToLower(strings.TrimSuffix(filepath.Base(value), filepath.Ext(value)))
 	flags := []string{}
@@ -902,6 +911,94 @@ func (a *App) loadFiles(paths []string) (ScanResult, error) {
 	result.WatchFolder = false
 	return result, nil
 }
+
+type ParsedReleaseFilename struct {
+	Title             string
+	Season            int
+	Episode           int
+	EpisodeEnd        int
+	Absolute          int
+	AbsoluteEnd       int
+	AbsoluteCandidate int
+	Part              string
+	Version           int
+	Kind              string
+	Confidence        string
+	Source            string
+}
+
+var releaseNoise = regexp.MustCompile(`(?i)\s*(?:\[(?:2160p|1080p|720p|480p|4k|uhd|hdr(?:10)?|dv|web(?:-?dl|rip)?|blu-?ray|bdrip|bdremux|hdtv|hevc|h\.?26[45]|x26[45]|av1|vp9|aac(?:\d(?:\.\d)?)?|ddp?(?:\d(?:\.\d)?)?|flac|opus|dual(?:-?audio)?|multi(?:-?subs?)?|[0-9A-F]{8})\]|(?:2160p|1080p|720p|480p|4k|uhd|hdr(?:10)?|web-?dl|webrip|bdrip|bdremux|hdtv|hevc|h\.?26[45]|x26[45]|av1|aac|flac|opus))(?:\s*[-_. ]*)`)
+
+func cleanReleaseTitle(value string) string {
+	value = releaseNoise.ReplaceAllString(value, " ")
+	value = regexp.MustCompile(`^\s*\[[^\]]+\]\s*`).ReplaceAllString(value, "")
+	value = regexp.MustCompile(`[._]+`).ReplaceAllString(value, " ")
+	value = regexp.MustCompile(`\s+`).ReplaceAllString(value, " ")
+	return strings.Trim(value, " -_.")
+}
+
+func parseReleaseFilename(name string) ParsedReleaseFilename {
+	stem := strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
+	parsed := ParsedReleaseFilename{Confidence: "unresolved", Source: "filename"}
+	patterns := []struct {
+		kind, confidence string
+		rx               *regexp.Regexp
+	}{
+		{"season-episode", "high", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:S(?:eason)?[ ._-]*0*(\d{1,3})[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})|0*(\d{1,3})x0*(\d{1,4}))(?:(?:[ ._-]+(?:-|to)[ ._-]*(?:E|EP|Episode)?[ ._-]*0*(\d{1,4}))|(?:[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})))?([ab])?(?:v(\d+))?`)},
+		{"season-shorthand", "high", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:S(?:eason)?[ ._-]*0*(\d{1,3}))[ ._-]+(?:E(?:pisode)?[ ._-]*)?0*(\d{1,4})(?:[ ._-]*\([ ]*0*(\d{1,4})[ ]*\))?(?:v(\d+))?`)},
+		{"special", "high", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:SP|Special|OVA)[ ._-]*0*(\d{1,4})(?:v(\d+))?`)},
+		{"episode-only", "medium", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:E|EP|Episode)[ ._-]*0*(\d{1,4})(?:([ab]))?(?:v(\d+))?`)},
+		{"absolute-candidate", "metadata-required", regexp.MustCompile(`(?i)^(.*?)[ ._]*-[ ._]*0*(\d{1,4})(?:[ ._-]*-[ ._-]*0*(\d{1,4}))?(?:v(\d+))?(?:[ ._-]|$)`)},
+	}
+	for _, pattern := range patterns {
+		m := pattern.rx.FindStringSubmatch(stem)
+		if len(m) == 0 {
+			continue
+		}
+		parsed.Kind, parsed.Confidence = pattern.kind, pattern.confidence
+		parsed.Title = cleanReleaseTitle(m[1])
+		num := func(i int) int {
+			if i >= len(m) || m[i] == "" {
+				return 0
+			}
+			v, _ := strconv.Atoi(m[i])
+			return v
+		}
+		switch pattern.kind {
+		case "season-episode":
+			if num(2) > 0 {
+				parsed.Season, parsed.Episode = num(2), num(3)
+			} else {
+				parsed.Season, parsed.Episode = num(4), num(5)
+			}
+			parsed.EpisodeEnd = num(6)
+			if parsed.EpisodeEnd == 0 {
+				parsed.EpisodeEnd = num(7)
+			}
+			if len(m) > 7 {
+				parsed.Part = strings.ToLower(m[8])
+			}
+			parsed.Version = num(9)
+		case "season-shorthand":
+			parsed.Season, parsed.Episode, parsed.Absolute = num(2), num(3), num(4)
+			parsed.Version = num(5)
+		case "special":
+			parsed.Season, parsed.Episode, parsed.Version, parsed.Kind = 0, num(2), num(3), "special"
+		case "episode-only":
+			parsed.Episode = num(2)
+			if len(m) > 3 {
+				parsed.Part = strings.ToLower(m[3])
+			}
+			parsed.Version = num(4)
+		case "absolute-candidate":
+			parsed.AbsoluteCandidate, parsed.AbsoluteEnd, parsed.Version = num(2), num(3), num(4)
+		}
+		return parsed
+	}
+	parsed.Title = cleanReleaseTitle(stem)
+	return parsed
+}
+
 func scanSelectedFiles(paths []string) ScanResult {
 	names := make([]string, len(paths))
 	for index, path := range paths {
@@ -947,43 +1044,39 @@ func buildScanResult(paths, names []string, fallbackTitle string) ScanResult {
 	seasonsSet := map[int]bool{}
 	detectedTitle := ""
 	selectedSeason := 1
-	rx := regexp.MustCompile(`(?i)^(.+?)[ ._-]+S(\d{1,2})[ ._-]*(?:E|EP)(\d{1,3})`)
 	for index, name := range names {
-		episode := index + 1
-		if match := rx.FindStringSubmatch(strings.TrimSuffix(name, filepath.Ext(name))); len(match) > 0 {
-			if detectedTitle == "" {
-				detectedTitle = strings.TrimSpace(regexp.MustCompile(`[._]+`).ReplaceAllString(match[1], " "))
-			}
-			if season, parseErr := strconv.Atoi(match[2]); parseErr == nil {
-				seasonsSet[season] = true
-				selectedSeason = season
-			}
-			if detected, parseErr := strconv.Atoi(match[3]); parseErr == nil {
-				episode = detected
+		parsed := parseReleaseFilename(name)
+		episode := parsed.Episode
+		if episode < 1 {
+			if parsed.AbsoluteCandidate > 0 {
+				episode = parsed.AbsoluteCandidate
+			} else {
+				episode = index + 1
 			}
 		}
-		rows = append(rows, FileRow{
-			Original:        name,
-			NewName:         name,
-			FullPath:        paths[index],
-			Included:        true,
-			Episode:         episode,
-			DetectedEpisode: episode,
-		})
+		if parsed.Title != "" && detectedTitle == "" {
+			detectedTitle = parsed.Title
+		}
+		if parsed.Season > 0 {
+			seasonsSet[parsed.Season] = true
+			selectedSeason = parsed.Season
+		}
+		rows = append(rows, FileRow{Original: name, NewName: name, FullPath: paths[index], Included: true, Episode: episode, DetectedEpisode: episode, DetectedSeason: parsed.Season, EpisodeEnd: parsed.EpisodeEnd, AbsoluteEpisode: parsed.Absolute, AbsoluteEpisodeEnd: parsed.AbsoluteEnd, AbsoluteCandidate: parsed.AbsoluteCandidate, EpisodePart: parsed.Part, ReleaseVersion: parsed.Version, NumberingKind: parsed.Kind, NumberingConfidence: parsed.Confidence, NumberingSource: parsed.Source})
 	}
 	if detectedTitle == "" {
 		detectedTitle = fallbackTitle
 	}
 	var seasons []int
-	for season := range seasonsSet {
-		seasons = append(seasons, season)
+	for v := range seasonsSet {
+		seasons = append(seasons, v)
 	}
 	if len(seasons) == 0 {
 		seasons = []int{1}
 	}
 	sort.Ints(seasons)
-	return ScanResult{Rows: rows, Title: detectedTitle, Seasons: seasons, SelectedSeason: selectedSeason}
+	return ScanResult{Rows: rows, Title: detectedTitle, Seasons: seasons, SelectedSeason: selectedSeason, NeedsMetadata: rows[0].NumberingConfidence == "metadata-required" || rows[0].NumberingConfidence == "unresolved"}
 }
+
 func (a *App) metadataContext() context.Context {
 	if a.ctx != nil {
 		return a.ctx
@@ -1137,6 +1230,39 @@ func dottedFilenamePart(v string) string {
 	v = regexp.MustCompile(`\.{2,}`).ReplaceAllString(v, ".")
 	return strings.Trim(v, ".")
 }
+func filenameTemplateHasToken(format, name string) bool {
+	rx := regexp.MustCompile(`\{` + regexp.QuoteMeta(name) + `(?::\d+)?\}`)
+	return rx.MatchString(format)
+}
+
+func filenameEpisodeSuffix(values map[string]string, base int, width int, absolute bool, format string) string {
+	part := strings.ToLower(strings.TrimSpace(values["episode_part"]))
+	version, _ := strconv.Atoi(values["version"])
+	endKey := "episode_end"
+	if absolute {
+		endKey = "absolute_episode_end"
+	}
+	end, _ := strconv.Atoi(values[endKey])
+	suffix := ""
+	if part != "" && !filenameTemplateHasToken(format, "episode_part") {
+		suffix += part
+	}
+	if end > base && !filenameTemplateHasToken(format, endKey) {
+		if width == 0 {
+			width = 2
+		}
+		marker := "E"
+		if absolute {
+			marker = ""
+		}
+		suffix += "-" + marker + fmt.Sprintf("%0*d", width, end)
+	}
+	if version > 1 && !filenameTemplateHasToken(format, "version") {
+		suffix += "v" + strconv.Itoa(version)
+	}
+	return suffix
+}
+
 func renderFilenameTemplate(format string, values map[string]string, season, episode int) string {
 	rx := regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)(?::(\d+))?\}`)
 	return rx.ReplaceAllStringFunc(format, func(token string) string {
@@ -1160,7 +1286,46 @@ func renderFilenameTemplate(format string, values map[string]string, season, epi
 			if width == 0 {
 				width = 2
 			}
-			return fmt.Sprintf("%0*d", width, episode)
+			return fmt.Sprintf("%0*d", width, episode) + filenameEpisodeSuffix(values, episode, width, false, format)
+		case "episode_end":
+			end, _ := strconv.Atoi(values["episode_end"])
+			if end <= 0 {
+				return ""
+			}
+			if width == 0 {
+				width = 2
+			}
+			return fmt.Sprintf("%0*d", width, end)
+		case "episode_part":
+			return values["episode_part"]
+		case "version":
+			version, _ := strconv.Atoi(values["version"])
+			if version <= 1 {
+				return ""
+			}
+			return "v" + strconv.Itoa(version)
+		case "absolute_episode":
+			absolute, _ := strconv.Atoi(values["absolute_episode"])
+			if absolute <= 0 {
+				return token
+			}
+			rendered := strconv.Itoa(absolute)
+			if width > 0 {
+				rendered = fmt.Sprintf("%0*d", width, absolute)
+			}
+			if !filenameTemplateHasToken(format, "episode") {
+				rendered += filenameEpisodeSuffix(values, absolute, width, true, format)
+			}
+			return rendered
+		case "absolute_episode_end":
+			end, _ := strconv.Atoi(values["absolute_episode_end"])
+			if end <= 0 {
+				return ""
+			}
+			if width == 0 {
+				return strconv.Itoa(end)
+			}
+			return fmt.Sprintf("%0*d", width, end)
 		case "year", "provider", "type", "language", "extension":
 			return values[name]
 		default:
@@ -1316,7 +1481,15 @@ func (a *App) BuildPreview(
 		if extension == "" {
 			extension = "mkv"
 		}
-		values := map[string]string{"series_title": title, "episode_title": formattedEpisodeTitle, "year": sanitize(rows[index].TemplateYear), "provider": sanitize(rows[index].TemplateProvider), "type": sanitize(rows[index].TemplateType), "language": sanitize(rows[index].TemplateLanguage), "extension": extension}
+		if strings.Contains(format, "{absolute_episode") && rows[index].AbsoluteEpisode <= 0 {
+			// An unresolved token must never become a literal filename target.
+			rows[index].NewName = rows[index].Original
+			for sidecarIndex := range rows[index].SubtitleSidecars {
+				rows[index].SubtitleSidecars[sidecarIndex].NewName = rows[index].SubtitleSidecars[sidecarIndex].Original
+			}
+			continue
+		}
+		values := map[string]string{"series_title": title, "episode_title": formattedEpisodeTitle, "year": sanitize(rows[index].TemplateYear), "provider": sanitize(rows[index].TemplateProvider), "type": sanitize(rows[index].TemplateType), "language": sanitize(rows[index].TemplateLanguage), "extension": extension, "absolute_episode": strconv.Itoa(rows[index].AbsoluteEpisode), "episode_end": strconv.Itoa(rows[index].EpisodeEnd), "absolute_episode_end": strconv.Itoa(rows[index].AbsoluteEpisodeEnd), "episode_part": rows[index].EpisodePart, "version": strconv.Itoa(rows[index].ReleaseVersion)}
 		name := renderFilenameTemplate(format, values, season, episodeNumber)
 		if strings.Contains(format, "{extension}") {
 			rows[index].NewName = sanitize(name)

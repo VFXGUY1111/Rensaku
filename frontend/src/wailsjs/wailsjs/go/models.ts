@@ -30,6 +30,17 @@ export namespace main {
 	    episode: number;
 	    detectedEpisode: number;
 	    episodeTitle: string;
+	    absoluteEpisode?: number;
+	    absoluteEpisodeSource?: string;
+	    detectedSeason?: number;
+	    episodeEnd?: number;
+	    absoluteEpisodeEnd?: number;
+	    episodePart?: string;
+	    releaseVersion?: number;
+	    numberingKind?: string;
+	    numberingConfidence?: string;
+	    numberingSource?: string;
+	    absoluteCandidate?: number;
 	    templateYear?: string;
 	    templateProvider?: string;
 	    templateType?: string;
@@ -52,6 +63,17 @@ export namespace main {
 	        this.episode = source["episode"];
 	        this.detectedEpisode = source["detectedEpisode"];
 	        this.episodeTitle = source["episodeTitle"];
+	        this.absoluteEpisode = source["absoluteEpisode"];
+	        this.absoluteEpisodeSource = source["absoluteEpisodeSource"];
+	        this.detectedSeason = source["detectedSeason"];
+	        this.episodeEnd = source["episodeEnd"];
+	        this.absoluteEpisodeEnd = source["absoluteEpisodeEnd"];
+	        this.episodePart = source["episodePart"];
+	        this.releaseVersion = source["releaseVersion"];
+	        this.numberingKind = source["numberingKind"];
+	        this.numberingConfidence = source["numberingConfidence"];
+	        this.numberingSource = source["numberingSource"];
+	        this.absoluteCandidate = source["absoluteCandidate"];
 	        this.templateYear = source["templateYear"];
 	        this.templateProvider = source["templateProvider"];
 	        this.templateType = source["templateType"];
@@ -338,6 +360,7 @@ export namespace metadata {
 	
 	export class EpisodeInfo {
 	    number: number;
+	    absoluteEpisode?: number;
 	    title: string;
 	
 	    static createFrom(source: any = {}) {
@@ -347,6 +370,7 @@ export namespace metadata {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.number = source["number"];
+	        this.absoluteEpisode = source["absoluteEpisode"];
 	        this.title = source["title"];
 	    }
 	}

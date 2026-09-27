@@ -178,12 +178,21 @@ export function SeasonSelect({
               />
               <span className="grid w-full min-w-0 gap-0.5!">
                 <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-[12px]! leading-[14px]!">
-                  S{String(selected.season).padStart(2, "0")}
+                  {compactSeasonName(
+                    selected.name,
+                    show?.title,
+                    selected.season,
+                  )}
                 </strong>
                 <small className="max-w-none! overflow-visible! whitespace-nowrap text-[11px]! leading-[14px]! text-[var(--muted)]! [text-overflow:clip]!">
-                  {[selected.year, `${selected.episodes} eps`]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {compactSeasonName(
+                    selected.name,
+                    show?.title,
+                    selected.season,
+                  ) !== `Season ${selected.season}`
+                    ? `Season ${selected.season} · `
+                    : ""}
+                  {selected.year || "Year TBD"} · {selected.episodes || "?"} eps
                 </small>
               </span>
             </>

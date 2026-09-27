@@ -6,6 +6,17 @@ export type FilenameRow = {
   episode: number;
   detectedEpisode?: number;
   episodeTitle?: string;
+  absoluteEpisode?: number;
+  absoluteEpisodeSource?: "provider" | "derived" | "filename";
+  detectedSeason?: number;
+  episodeEnd?: number;
+  absoluteEpisodeEnd?: number;
+  episodePart?: string;
+  releaseVersion?: number;
+  numberingKind?: string;
+  numberingConfidence?: string;
+  numberingSource?: string;
+  absoluteCandidate?: number;
   templateYear?: string;
   templateProvider?: string;
   templateType?: string;

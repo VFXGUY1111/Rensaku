@@ -25,6 +25,26 @@ export const FILENAME_TOKEN_DETAILS = [
     example: "05",
   },
   {
+    token: "{absolute_episode:03}",
+    description: "Verified continuous episode number across the series",
+    example: "086",
+  },
+  {
+    token: "{episode_end:02}",
+    description: "Ending episode for a multi-episode file",
+    example: "03",
+  },
+  {
+    token: "{episode_part}",
+    description: "Split episode part, such as a or b",
+    example: "a",
+  },
+  {
+    token: "{version}",
+    description: "Release revision, such as v2",
+    example: "v2",
+  },
+  {
     token: "{year}",
     description: "Release year from selected metadata",
     example: "2023",
@@ -65,6 +85,11 @@ const NAMES = new Set([
   "episode_title",
   "season",
   "episode",
+  "absolute_episode",
+  "absolute_episode_end",
+  "episode_end",
+  "episode_part",
+  "version",
   "year",
   "provider",
   "type",
@@ -82,8 +107,17 @@ export function templateValidationError(format, template) {
   for (const match of value.matchAll(TOKEN_PATTERN)) {
     const [, name, width] = match;
     if (!NAMES.has(name)) return `Unsupported token: {${name}}`;
-    if (width && name !== "season" && name !== "episode")
-      return "Padding is supported only for {season} and {episode}.";
+    if (
+      width &&
+      ![
+        "season",
+        "episode",
+        "absolute_episode",
+        "episode_end",
+        "absolute_episode_end",
+      ].includes(name)
+    )
+      return "Padding is supported only for numeric season and episode tokens.";
     if (width && (Number(width) < 1 || Number(width) > 4))
       return "Numeric padding must be between 1 and 4 digits.";
   }

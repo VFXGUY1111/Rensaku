@@ -38,3 +38,9 @@ export function mergeFolderRows(currentRows, scannedRows) {
     };
   });
 }
+
+export function applyDetectedSubtitlePreference(rows, ignored) {
+  const source = Array.isArray(rows) ? rows : [];
+  if (!ignored) return source;
+  return source.map((row) => ({ ...row, subtitleSidecars: [] }));
+}

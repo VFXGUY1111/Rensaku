@@ -25,3 +25,11 @@ export function verifySeasonTitles(
   imported: ComparableEpisodeTitle[],
   seasons: Array<{ season: number; episodes: ComparableEpisodeTitle[] }>,
 ): SeasonVerificationResult;
+
+export function deriveAbsoluteEpisode(
+  season: number,
+  episode: number,
+  seasonDetails: Array<{ season: number; episodes: number }>,
+): number | null;
+
+export function detectSeasonFromFilename(value: string): number | null;

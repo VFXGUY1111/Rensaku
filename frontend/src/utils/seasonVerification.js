@@ -4,6 +4,14 @@ export const SEASON_VERIFICATION_THRESHOLDS = Object.freeze({
   minimumLead: 20,
 });
 
+export function detectSeasonFromFilename(value) {
+  const match = String(value ?? "").match(
+    /(?:^|[ ._-])S(?:eason)?[ ._-]*0*(\d{1,3})(?=(?:[ ._-]*E(?:pisode)?[ ._-]*0*\d{1,4})|[ ._-]|$)/i,
+  );
+  const season = Number(match?.[1] ?? 0);
+  return Number.isInteger(season) && season > 0 ? season : null;
+}
+
 export function normalizeEpisodeTitle(value) {
   return String(value ?? "")
     .normalize("NFKD")
@@ -84,4 +92,29 @@ export function verifySeasonTitles(imported, seasons) {
     strongEvidence,
     scores,
   };
+}
+
+export function deriveAbsoluteEpisode(season, episode, seasonDetails) {
+  const selectedSeason = Number(season);
+  const localEpisode = Number(episode);
+  if (
+    !Number.isInteger(selectedSeason) ||
+    selectedSeason < 1 ||
+    !Number.isInteger(localEpisode) ||
+    localEpisode < 1
+  )
+    return null;
+  if (selectedSeason === 1) return localEpisode;
+  const regular = new Map(
+    seasonDetails
+      .filter((item) => Number(item.season) > 0)
+      .map((item) => [Number(item.season), Number(item.episodes)]),
+  );
+  let previousTotal = 0;
+  for (let priorSeason = 1; priorSeason < selectedSeason; priorSeason += 1) {
+    const count = regular.get(priorSeason);
+    if (!Number.isInteger(count) || count <= 0) return null;
+    previousTotal += count;
+  }
+  return previousTotal + localEpisode;
 }

@@ -85,3 +85,11 @@ func TestSubtitleOnlyPreservesInternalTitleDashes(t *testing.T) {
 		t.Fatalf("name=%q", got)
 	}
 }
+
+func TestMediaEpisodeKeySupportsOneXAndLongForm(t *testing.T) {
+	for _, name := range []string{"Show 1x02.mkv", "Show Season 01 Episode 02.mkv", "Show S1 EP2.mkv"} {
+		if got := mediaEpisodeKey(name); got != "show:s1:e2" {
+			t.Fatalf("%s => %q", name, got)
+		}
+	}
+}

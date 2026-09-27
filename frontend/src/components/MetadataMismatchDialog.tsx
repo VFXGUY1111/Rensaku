@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
@@ -44,6 +44,13 @@ export function MetadataMismatchDialog({
   const [applyingAction, setApplyingAction] = useState<
     "imported" | "continue" | "choose" | null
   >(null);
+  const previousOpenRef = useRef(false);
+  const frozenShowChooseAnotherRef = useRef(showChooseAnother);
+  if (open && !previousOpenRef.current) {
+    frozenShowChooseAnotherRef.current = showChooseAnother;
+  }
+  previousOpenRef.current = open;
+  const stableShowChooseAnother = frozenShowChooseAnotherRef.current;
 
   async function runAction(
     actionName: "imported" | "continue" | "choose",
@@ -199,7 +206,7 @@ export function MetadataMismatchDialog({
           ) : null}
 
           <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-[var(--border)] pt-4">
-            {showChooseAnother ? (
+            {stableShowChooseAnother ? (
               <button
                 type="button"
                 className={`${button} gap-2! border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]!`}
@@ -244,7 +251,7 @@ export function MetadataMismatchDialog({
                 </>
               ) : (
                 <>
-                  {verification ? "Use detected" : "Use imported"} Season{" "}
+                  {verification ? "Use verified" : "Use imported"} Season{" "}
                   {imported.season}
                 </>
               )}
