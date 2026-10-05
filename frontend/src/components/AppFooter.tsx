@@ -2,6 +2,7 @@ type FooterStatusTone = "info" | "success" | "warning" | "error";
 
 type AppFooterProps = {
   status: string;
+  onDetails?: () => void;
 };
 
 function footerStatusTone(message: string): FooterStatusTone {
@@ -21,7 +22,8 @@ function footerStatusTone(message: string): FooterStatusTone {
     normalized.includes("no filenames needed changing") ||
     normalized.includes("not configured") ||
     normalized.includes("no matching") ||
-    normalized.includes("nothing to")
+    normalized.includes("nothing to") ||
+    normalized.includes("episode range invalid")
   ) {
     return "warning";
   }
@@ -46,7 +48,7 @@ const toneClasses: Record<FooterStatusTone, string> = {
   error: "text-[#ff7772]",
 };
 
-export function AppFooter({ status }: AppFooterProps) {
+export function AppFooter({ status, onDetails }: AppFooterProps) {
   const tone = footerStatusTone(status);
 
   return (
@@ -60,6 +62,15 @@ export function AppFooter({ status }: AppFooterProps) {
           aria-hidden="true"
         />
         <span className="overflow-hidden text-ellipsis">{status}</span>
+        {onDetails ? (
+          <button
+            type="button"
+            className="ml-1! h-auto! min-h-0! appearance-none! rounded-none! border-0! bg-transparent! p-0! text-[10.5px]! font-[600]! text-[var(--secondary)]! underline! decoration-current/60! underline-offset-2! shadow-none! outline-none! hover:bg-transparent! hover:text-[var(--text)]! focus-visible:rounded-[2px]! focus-visible:outline! focus-visible:outline-1! focus-visible:outline-offset-2! focus-visible:outline-[var(--accent)]!"
+            onClick={onDetails}
+          >
+            More details
+          </button>
+        ) : null}
       </span>
 
       <span className="ml-4 flex-none">Filenames only | Session undo</span>

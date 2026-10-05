@@ -1,0 +1,138 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { AlertTriangle, X } from "lucide-react";
+
+type SeasonOverrideDetails = {
+  importedSeason: number;
+  selectedSeason: number;
+  firstEpisode: number;
+  lastEpisode: number;
+  episodeCount: number;
+  selectedFileCount: number;
+  excessFileCount: number;
+  unavailableFirstEpisode: number;
+  unavailableLastEpisode: number;
+  maximumFirstEpisode: number;
+};
+
+type SeasonOverrideDetailsDialogProps = {
+  open: boolean;
+  details: SeasonOverrideDetails | null;
+  onOpenChange: (open: boolean) => void;
+};
+
+function episodeRange(first: number, last: number) {
+  return first === last ? `Episode ${first}` : `Episodes ${first}–${last}`;
+}
+
+export function SeasonOverrideDetailsDialog({
+  open,
+  details,
+  onOpenChange,
+}: SeasonOverrideDetailsDialogProps) {
+  if (!details) return null;
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[52000]! bg-black/50!" />
+        <Dialog.Content className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[52001]! w-[min(520px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-0! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
+          <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">
+            <span className="grid! h-9! w-9! shrink-0! place-items-center! rounded-full! bg-amber-500/12! text-amber-400! [&_svg]:h-[18px]! [&_svg]:w-[18px]!">
+              <AlertTriangle />
+            </span>
+            <div className="min-w-0! flex-1!">
+              <Dialog.Title className="m-0! text-[17px]! leading-6! font-[650]!">
+                Season override details
+              </Dialog.Title>
+              <Dialog.Description className="mt-1! mb-0! text-[12.5px]! leading-[19px]! text-[var(--muted)]!">
+                Renaming is blocked because the selected episode range exceeds
+                the chosen season.
+              </Dialog.Description>
+            </div>
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                className="inline-grid! h-8! w-8! shrink-0! place-items-center! rounded-[5px]! border! border-transparent! bg-transparent! p-0! text-[var(--muted)]! hover:border-[var(--border)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]! [&_svg]:h-4! [&_svg]:w-4!"
+                aria-label="Close season override details"
+              >
+                <X />
+              </button>
+            </Dialog.Close>
+          </header>
+          <div className="grid! gap-4! px-5! py-4!">
+            <section className="grid! grid-cols-[auto_minmax(0,1fr)]! gap-x-4! gap-y-2! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! p-3.5! text-[12px]! leading-[18px]!">
+              <span className="text-[var(--muted)]!">Imported season</span>
+              <strong>Season {details.importedSeason}</strong>
+              <span className="text-[var(--muted)]!">Selected season</span>
+              <strong>Season {details.selectedSeason}</strong>
+              <span className="text-[var(--muted)]!">Selected range</span>
+              <strong>
+                {episodeRange(details.firstEpisode, details.lastEpisode)}
+              </strong>
+              <span className="text-[var(--muted)]!">Available range</span>
+              <strong>Episodes 1–{details.episodeCount}</strong>
+              <span className="text-[var(--muted)]!">Unavailable</span>
+              <strong className="text-amber-400!">
+                {episodeRange(
+                  details.unavailableFirstEpisode,
+                  details.unavailableLastEpisode,
+                )}
+              </strong>
+            </section>
+            <section>
+              <h3 className="m-0! text-[11px]! font-[650]! uppercase! tracking-[0.07em]! text-[var(--secondary)]!">
+                How to fix
+              </h3>
+              <ul className="mt-2! mb-0! grid! gap-2! p-0!">
+                {details.excessFileCount > 0 ? (
+                  <>
+                    <li className="flex! list-none! items-start! gap-2! text-[12.5px]! leading-[18px]!">
+                      <span className="mt-[6px]! h-1.5! w-1.5! shrink-0! rounded-full! bg-[var(--accent)]!" />
+                      Select Season {details.importedSeason}.
+                    </li>
+                    <li className="flex! list-none! items-start! gap-2! text-[12.5px]! leading-[18px]!">
+                      <span className="mt-[6px]! h-1.5! w-1.5! shrink-0! rounded-full! bg-[var(--accent)]!" />
+                      Exclude {details.excessFileCount} file
+                      {details.excessFileCount === 1 ? "" : "s"} so no more than{" "}
+                      {details.episodeCount} episodes remain.
+                    </li>
+                    <li className="flex! list-none! items-start! gap-2! text-[12.5px]! leading-[18px]!">
+                      <span className="mt-[6px]! h-1.5! w-1.5! shrink-0! rounded-full! bg-[var(--accent)]!" />
+                      Choose another season with at least{" "}
+                      {details.selectedFileCount} episodes.
+                    </li>
+                  </>
+                ) : (
+                  <>
+                    <li className="flex! list-none! items-start! gap-2! text-[12.5px]! leading-[18px]!">
+                      <span className="mt-[6px]! h-1.5! w-1.5! shrink-0! rounded-full! bg-[var(--accent)]!" />
+                      Change First episode to {details.maximumFirstEpisode} or
+                      lower.
+                    </li>
+                    <li className="flex! list-none! items-start! gap-2! text-[12.5px]! leading-[18px]!">
+                      <span className="mt-[6px]! h-1.5! w-1.5! shrink-0! rounded-full! bg-[var(--accent)]!" />
+                      Select Season {details.importedSeason}.
+                    </li>
+                    <li className="flex! list-none! items-start! gap-2! text-[12.5px]! leading-[18px]!">
+                      <span className="mt-[6px]! h-1.5! w-1.5! shrink-0! rounded-full! bg-[var(--accent)]!" />
+                      Exclude files beyond Episode {details.episodeCount}.
+                    </li>
+                  </>
+                )}
+              </ul>
+            </section>
+          </div>
+          <footer className="flex! justify-end! border-t! border-[var(--border)]! px-5! py-3.5!">
+            <Dialog.Close asChild>
+              <button
+                type="button"
+                className="inline-flex! h-9! items-center! justify-center! rounded-[5px]! border! border-[var(--border)]! bg-[var(--surface)]! px-4! text-[12.5px]! font-[600]! text-[var(--text)]! hover:bg-[var(--surface-hover)]!"
+              >
+                Close
+              </button>
+            </Dialog.Close>
+          </footer>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

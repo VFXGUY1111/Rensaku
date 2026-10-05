@@ -14,6 +14,7 @@ import {
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { api } from "./api";
 import { AppFooter } from "./components/AppFooter";
+import { SeasonOverrideDetailsDialog } from "./components/SeasonOverrideDetailsDialog";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
@@ -70,6 +71,7 @@ import {
 } from "./utils/folderRefresh.js";
 import { applySubtitleLanguage } from "./utils/subtitleLanguage.js";
 import { formatElapsedDuration } from "./utils/duration";
+import { buildSeasonOverrideDetails } from "./utils/seasonOverrideDetails.js";
 import type {
   FilenameColumn,
   FilenameColumnWidths,
@@ -735,6 +737,8 @@ export default function App() {
   const [quotes, setQuotes] = useState(false);
   const [useFullMetadataTitle, setUseFullMetadataTitle] = useState(false);
   const [mismatchOpen, setMismatchOpen] = useState(false);
+  const [seasonOverrideDetailsOpen, setSeasonOverrideDetailsOpen] =
+    useState(false);
   const [mismatchEvidence, setMismatchEvidence] =
     useState<ImportedEvidence | null>(null);
   const [mismatchHit, setMismatchHit] = useState<Hit | null>(null);
@@ -1180,6 +1184,16 @@ export default function App() {
       season,
     );
   }, [activeTemplateKind, rows, season, seasonDetails]);
+  const footerOverrideDetails = useMemo(() => {
+    if (!selectedSeasonRangeIssue || !importedEvidence) return null;
+    const selectedDetail = seasonDetails.find((item) => item.season === season);
+    return buildSeasonOverrideDetails(
+      rows,
+      importedEvidence.season,
+      season,
+      selectedDetail?.episodes ?? 0,
+    );
+  }, [importedEvidence, rows, season, seasonDetails, selectedSeasonRangeIssue]);
   const activeFormat =
     activeTemplateKind === "movie"
       ? movieFormat
@@ -1593,6 +1607,13 @@ export default function App() {
   }, [movieFormat, movieCustomNaming, title, filenameTemplateContext]);
   async function applyFolderResult(result: any) {
     if (!result) return;
+    const preserveProviderMetadataOnMediaImport = Boolean(
+      selectedHit && seasonDetails.some((item) => item.episodes > 0),
+    );
+    const providerSeasonDetailsBeforeImport = seasonDetails;
+    const providerDetectedSeasonsBeforeImport = detectedSeasons;
+    const providerSelectedSeasonBeforeImport = season;
+    const providerTitleBeforeImport = title;
     detectedSubtitlesIgnoredRef.current = false;
 
     setFolderWatchActive(Boolean(result.watchFolder));
@@ -1606,12 +1627,28 @@ export default function App() {
     const detectedFirstEpisode =
       enrichedRows[0]?.detectedEpisode || enrichedRows[0]?.episode || 1;
     const detectedSeason = Math.max(1, result.selectedSeason || 1);
+    const importedMediaEvidence = detectImportedEvidence(enrichedRows);
+    const providerSeasonForImportedMedia =
+      preserveProviderMetadataOnMediaImport &&
+      importedMediaEvidence &&
+      providerSeasonDetailsBeforeImport.some(
+        (item) => item.season === importedMediaEvidence.season,
+      )
+        ? importedMediaEvidence.season
+        : providerSelectedSeasonBeforeImport;
+    const previewSeason = preserveProviderMetadataOnMediaImport
+      ? providerSeasonForImportedMedia
+      : detectedSeason;
 
     setCanUndo(false);
     setRowsBeforeRename(null);
     setMismatchOverrideKey("");
     setMismatchOpen(false);
-    setVerifiedImportedSeason(null);
+    setVerifiedImportedSeason(
+      preserveProviderMetadataOnMediaImport
+        ? (importedMediaEvidence?.season ?? null)
+        : null,
+    );
     setVerifiedImportedVerification(null);
     importedEpisodeTitlesRef.current = new Map(
       enrichedRows.map((row) => [
@@ -1638,8 +1675,10 @@ export default function App() {
         ? enrichedRows
         : await api.preview(
             rowsWithFilenameTemplateContext(enrichedRows),
-            result.title,
-            detectedSeason,
+            preserveProviderMetadataOnMediaImport
+              ? providerTitleBeforeImport
+              : result.title,
+            previewSeason,
             detectedFirstEpisode,
             activeFormat === "custom" ? activeCustomNaming : activeFormat,
             quotes,
@@ -1652,15 +1691,7 @@ export default function App() {
     }
 
     setRows(finalRows);
-    const subtitlesNeedingLanguage = finalRows.reduce(
-      (count, row) =>
-        count +
-        (row.subtitleSidecars?.filter(
-          (subtitle) => subtitle.matched && subtitle.language === "und",
-        ).length || 0),
-      0,
-    );
-    if ((result.subtitleMatched || 0) > 0 && subtitlesNeedingLanguage > 0) {
+    if ((result.subtitleMatched || 0) > 0) {
       setPendingSubtitleRows(finalRows);
       setPendingSubtitleMatched(result.subtitleMatched || 0);
       setPendingSubtitleUnmatched(result.subtitleUnmatched || 0);
@@ -1669,22 +1700,36 @@ export default function App() {
       setSubtitleCustomLanguage("");
       setSubtitleLanguageOpen(true);
     }
-    setTitle(result.title);
-    setSeason(detectedSeason);
+    setTitle(
+      preserveProviderMetadataOnMediaImport
+        ? providerTitleBeforeImport
+        : result.title,
+    );
+    setSeason(previewSeason);
     setFirst(detectedFirstEpisode);
     setDetectedSeasons(
-      validDetectedSeasons.length ? validDetectedSeasons : [detectedSeason],
+      preserveProviderMetadataOnMediaImport
+        ? providerDetectedSeasonsBeforeImport
+        : validDetectedSeasons.length
+          ? validDetectedSeasons
+          : [detectedSeason],
     );
-    setSeasonDetails([
-      {
-        season: detectedSeason,
-        episodes: enrichedRows.length,
-      },
-    ]);
+    setSeasonDetails(
+      preserveProviderMetadataOnMediaImport
+        ? providerSeasonDetailsBeforeImport
+        : [
+            {
+              season: detectedSeason,
+              episodes: enrichedRows.length,
+            },
+          ],
+    );
     setStatus(
-      result.needsMetadata
-        ? `Selected ${enrichedRows.length} video file. Search metadata to identify the release.`
-        : `Detected ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} video files.`,
+      preserveProviderMetadataOnMediaImport
+        ? `Imported ${enrichedRows.length} video file${enrichedRows.length === 1 ? "" : "s"} using provider Season ${previewSeason} metadata.`
+        : result.needsMetadata
+          ? `Selected ${enrichedRows.length} video file. Search metadata to identify the release.`
+          : `Detected ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} video files.`,
     );
   }
 
@@ -2814,7 +2859,9 @@ export default function App() {
             1000,
         ),
       );
-      completionStatus = `Loaded ${episodes.length} episode titles from ${episodeTitleSource} in ${formatElapsedDuration(elapsedSeconds)}; matched ${matchedCount} selected file${matchedCount === 1 ? "" : "s"}.`;
+      completionStatus =
+        seasonOverrideFooterStatus(season, matchedCount) ??
+        `Loaded ${episodes.length} episode titles from ${episodeTitleSource} in ${formatElapsedDuration(elapsedSeconds)}; matched ${matchedCount} selected file${matchedCount === 1 ? "" : "s"}.`;
       playSuccessSound();
     } catch (error) {
       if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
@@ -3507,6 +3554,40 @@ export default function App() {
     resizeHandle.addEventListener("lostpointercapture", stop);
   }
 
+  function seasonOverrideFooterStatus(
+    selectedSeason: number,
+    matchedCount?: number,
+  ) {
+    const evidence = detectImportedEvidence(rows);
+    if (!evidence || evidence.season === selectedSeason) return null;
+    const selectedCount = rows.filter((row) => row.included).length;
+    const selectedDetail = seasonDetails.find(
+      (item) => item.season === selectedSeason,
+    );
+    const episodeCount = selectedDetail?.episodes ?? 0;
+    const highestEpisode = Math.max(
+      0,
+      ...rows
+        .filter((row) => row.included)
+        .map((row) => Math.max(row.episode, row.episodeEnd ?? 0)),
+    );
+    const source = mismatchVerification
+      ? `episode-title verification indicates Season ${evidence.season}`
+      : `imported files indicate Season ${evidence.season}`;
+    const prefix = `Season override active: ${source}, but Season ${selectedSeason} was selected.`;
+    if (episodeCount > 0 && highestEpisode > episodeCount) {
+      const unavailable = ` Episode ${highestEpisode} is unavailable because Season ${selectedSeason} has ${episodeCount} episodes.`;
+      if (matchedCount !== undefined) {
+        return `${prefix}${unavailable} Loaded titles for ${matchedCount} of ${selectedCount} selected files.`;
+      }
+      return `${prefix}${unavailable} Choose a valid first episode or another season.`;
+    }
+    if (matchedCount !== undefined) {
+      return `${prefix} Loaded titles for ${matchedCount} of ${selectedCount} selected files.`;
+    }
+    return `${prefix} Load episode titles to retrieve Season ${selectedSeason} titles.`;
+  }
+
   function applySeasonDetailSelection(baseHit: Hit, nextSeason: number) {
     const detail = seasonDetails.find((item) => item.season === nextSeason);
     const seasonalHit = buildSeasonMetadata(baseHit, detail) ?? baseHit;
@@ -4118,7 +4199,23 @@ export default function App() {
           </section>
         </main>
 
-        <AppFooter status={status} />
+        <AppFooter
+          status={
+            footerOverrideDetails
+              ? "Season override active · Episode range invalid"
+              : status
+          }
+          onDetails={
+            footerOverrideDetails
+              ? () => setSeasonOverrideDetailsOpen(true)
+              : undefined
+          }
+        />
+        <SeasonOverrideDetailsDialog
+          open={seasonOverrideDetailsOpen}
+          details={footerOverrideDetails}
+          onOpenChange={setSeasonOverrideDetailsOpen}
+        />
         <ProviderErrorDialog
           open={providerFailure !== null}
           failure={providerFailure}
@@ -4260,7 +4357,8 @@ export default function App() {
               setMismatchFromSeasonSelector(false);
               applyApprovedSeason(mismatchSeason, approvedHit);
               setStatus(
-                `Continuing with Season ${mismatchSeason} despite the imported-file warning. Load episode titles to retrieve titles for this season.`,
+                seasonOverrideFooterStatus(mismatchSeason) ??
+                  `Continuing with Season ${mismatchSeason}.`,
               );
               return;
             }
@@ -4311,7 +4409,8 @@ export default function App() {
                 });
 
                 setStatus(
-                  `Continuing with Season ${mismatchSeason} despite the episode-title verification warning. Load episode titles to retrieve titles for this season.`,
+                  seasonOverrideFooterStatus(mismatchSeason) ??
+                    `Continuing with Season ${mismatchSeason}.`,
                 );
               })();
               return;
@@ -4320,7 +4419,8 @@ export default function App() {
             setMismatchOpen(false);
             void selectMetadataHit(mismatchHit, false, true);
             setStatus(
-              `Continuing with Season ${mismatchSeason} despite the imported-file warning.`,
+              seasonOverrideFooterStatus(mismatchSeason) ??
+                `Continuing with Season ${mismatchSeason}.`,
             );
           }}
         />
