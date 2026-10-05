@@ -46,6 +46,8 @@ jobs:
 
       - name: Test season metadata
         run: npm run test:season-metadata
+      - name: Test season override details
+        run: npm run test:season-override
 
       - name: Test filename templates
         run: npm run test:filename-template
