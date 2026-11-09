@@ -1537,13 +1537,14 @@ func (a *App) BuildPreview(
 }
 
 var folderTemplateToken = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)(?::(\d+))?\}`)
+var windowsDriveAbsolute = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 
 func renderFolderTemplate(format string, values map[string]string, season int) (string, error) {
 	format = strings.TrimSpace(format)
 	if format == "" {
 		return "", errors.New("enter a folder template")
 	}
-	if filepath.IsAbs(format) || filepath.VolumeName(format) != "" || strings.HasPrefix(format, "/") || strings.HasPrefix(format, `\`) {
+	if filepath.IsAbs(format) || filepath.VolumeName(format) != "" || windowsDriveAbsolute.MatchString(format) || strings.HasPrefix(format, "/") || strings.HasPrefix(format, `\`) {
 		return "", errors.New("folder template must be relative to the selected folder")
 	}
 	unresolved := ""
