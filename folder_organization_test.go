@@ -41,6 +41,8 @@ func TestRenderFolderTemplateRejectsUnsafePaths(t *testing.T) {
 		"../Outside",
 		"Series/../../Outside",
 		`C:\Outside`,
+		"C:/Outside",
+		`z:\Media`,
 		"/{series_title}",
 		"{unknown}",
 	}
