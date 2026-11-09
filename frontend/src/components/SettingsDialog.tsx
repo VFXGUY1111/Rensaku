@@ -33,6 +33,10 @@ type Props = {
   customNaming: string;
   format: string;
   templatePreview: string;
+  folderPreviewTitle: string;
+  folderPreviewSeason: number;
+  folderPreviewProvider: string;
+  folderPreviewFilename: string;
   customTemplateValid: boolean;
   specialFormat: string;
   specialCustomNaming: string;
@@ -178,6 +182,10 @@ export function SettingsDialog(p: Props) {
                   formats={p.formats}
                   customNaming={p.customNaming}
                   preview={p.templatePreview}
+                  folderPreviewTitle={p.folderPreviewTitle}
+                  folderPreviewSeason={p.folderPreviewSeason}
+                  folderPreviewProvider={p.folderPreviewProvider}
+                  folderPreviewFilename={p.folderPreviewFilename}
                   customTemplateValid={p.customTemplateValid}
                   specialFormat={p.specialFormat}
                   specialCustomNaming={p.specialCustomNaming}
@@ -189,6 +197,22 @@ export function SettingsDialog(p: Props) {
                   movieTemplateValid={p.movieTemplateValid}
                   quotes={p.quotes}
                   useFullMetadataTitle={p.useFullMetadataTitle}
+                  folderOrganizationEnabled={p.draft.folderOrganizationEnabled}
+                  folderOrganizationTemplate={
+                    p.draft.folderOrganizationTemplate
+                  }
+                  onFolderOrganizationEnabledChange={(checked) =>
+                    p.onDraftChange({
+                      ...p.draft,
+                      folderOrganizationEnabled: checked,
+                    })
+                  }
+                  onFolderOrganizationTemplateChange={(value) =>
+                    p.onDraftChange({
+                      ...p.draft,
+                      folderOrganizationTemplate: value,
+                    })
+                  }
                   onFormatChange={p.onFormatChange}
                   onCustomNamingChange={p.onCustomNamingChange}
                   onResetCustomNaming={p.onResetCustomNaming}

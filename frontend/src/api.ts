@@ -17,6 +17,13 @@ export const api = {
   preview: (r: any, t: string, s: number, f: number, p: string, q: boolean) =>
     app()?.BuildPreview(r, t, s, f, p, q),
   rename: (r: any, behavior: string) => app()?.Rename(r, behavior),
+  renameOrganized: (
+    r: any,
+    behavior: string,
+    template: string,
+    season: number,
+    title: string,
+  ) => app()?.RenameOrganized(r, behavior, template, season, title),
   undo: () => app()?.Undo(),
   loadSettings: () => app()?.LoadSettings(),
   saveSettings: (s: any) => app()?.SaveSettings(s),

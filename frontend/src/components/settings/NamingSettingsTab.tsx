@@ -10,11 +10,184 @@ import {
 
 type TemplateSection = "series" | "movie" | "special";
 
+const FOLDER_TEMPLATE_PRESETS = [
+  {
+    label: "Series folder / Season folder",
+    value: "{series_title}/Season {season:02}",
+  },
+  {
+    label: "Single Series Season folder",
+    value: "{series_title} Season {season:02}",
+  },
+  {
+    label: "Series folder / Titled Season folder",
+    value: "{series_title}/{series_title} Season {season:02}",
+  },
+  {
+    label: "Series folder only",
+    value: "{series_title}",
+  },
+  {
+    label: "Season folder only",
+    value: "Season {season:02}",
+  },
+  {
+    label: "Provider / Series / Season folders",
+    value: "{provider}/{series_title}/Season {season:02}",
+  },
+];
+
+function folderTemplateError(template: string) {
+  const value = template.trim();
+  if (!value) return "Enter a folder template.";
+  if (/^(?:[\\/]|[A-Za-z]:)/.test(value)) {
+    return "Use a path relative to the selected folder.";
+  }
+  if (value.replaceAll("\\", "/").split("/").includes("..")) {
+    return "The folder template cannot leave the selected folder.";
+  }
+  const supported = new Set([
+    "series_title",
+    "title",
+    "season",
+    "year",
+    "provider",
+    "type",
+    "language",
+  ]);
+  for (const match of value.matchAll(
+    /\{([A-Za-z_][A-Za-z0-9_]*)(?::\d+)?\}/g,
+  )) {
+    if (!supported.has(match[1]))
+      return `Unsupported folder token: {${match[1]}}`;
+  }
+  return "";
+}
+
+function renderFolderPreview(
+  template: string,
+  values: { title: string; season: number; provider: string },
+) {
+  return template
+    .replaceAll("{series_title}", values.title)
+    .replaceAll("{title}", values.title)
+    .replace(/\{season(?::(\d+))?\}/g, (_, width: string | undefined) =>
+      String(values.season).padStart(Number(width || 2), "0"),
+    )
+    .replaceAll("{year}", "2026")
+    .replaceAll("{provider}", values.provider || "TVmaze")
+    .replaceAll("{type}", "Series")
+    .replaceAll("{language}", "English")
+    .replaceAll("\\", "/");
+}
+
+function FolderOrganizationEditor({
+  template,
+  title,
+  season,
+  provider,
+  filenamePreview,
+  onTemplateChange,
+}: {
+  template: string;
+  title: string;
+  season: number;
+  provider: string;
+  filenamePreview: string;
+  onTemplateChange: (value: string) => void;
+}) {
+  const matchedPreset = FOLDER_TEMPLATE_PRESETS.some(
+    (item) => item.value === template,
+  )
+    ? template
+    : "custom";
+  const [customSelected, setCustomSelected] = useState(
+    matchedPreset === "custom",
+  );
+  const preset = customSelected ? "custom" : matchedPreset;
+  const error = folderTemplateError(template);
+  const hasImportedMedia = title.trim() !== "" && title !== "Series Title";
+  const displayedTitle = hasImportedMedia ? title : "Series Title";
+  const displayedSeason = hasImportedMedia ? season : 1;
+  const displayedProvider = hasImportedMedia ? provider : "TVmaze";
+  const rendered = error
+    ? "Folder template needs attention"
+    : renderFolderPreview(template, {
+        title: displayedTitle,
+        season: displayedSeason,
+        provider: displayedProvider,
+      });
+  const exampleFolder = error
+    ? ""
+    : renderFolderPreview(template, {
+        title: "Jujutsu Kaisen",
+        season: 1,
+        provider: "TVmaze",
+      });
+  return (
+    <div className="grid gap-2.5">
+      <label className="grid gap-1.5 text-[11.5px] font-[650] text-[var(--secondary)]">
+        Folder structure
+        <PolishedSelect
+          value={preset}
+          options={[
+            ...FOLDER_TEMPLATE_PRESETS,
+            { label: "Custom", value: "custom" },
+          ]}
+          onChange={(value) => {
+            if (value === "custom") {
+              setCustomSelected(true);
+              return;
+            }
+            setCustomSelected(false);
+            onTemplateChange(value);
+          }}
+        />
+      </label>
+      {preset === "custom" ? (
+        <label className="grid gap-1.5 text-[11.5px] font-[650] text-[var(--secondary)]">
+          Custom folder template
+          <input
+            className={`h-8! min-h-8! w-full! rounded-md! border! bg-[var(--panel)]! px-2.5! font-mono! text-xs! ${
+              error ? "border-[var(--danger)]!" : "border-[var(--border)]!"
+            }`}
+            value={template}
+            aria-invalid={Boolean(error) || undefined}
+            onChange={(event) => onTemplateChange(event.target.value)}
+          />
+        </label>
+      ) : null}
+      {error ? (
+        <span className="text-[11px] leading-4 text-[var(--danger)]">
+          {error}
+        </span>
+      ) : null}
+      <div className="grid gap-1 rounded-md border border-[var(--border)] bg-[var(--panel)] px-3 py-2.5">
+        <small className="text-[10px] font-bold tracking-[.06em] text-[var(--muted)]">
+          DESTINATION PREVIEW
+        </small>
+        <span className="break-all font-mono text-[12px] text-[var(--text)]">
+          {rendered}/{filenamePreview}
+        </span>
+        {!hasImportedMedia && !error ? (
+          <small className="break-all text-[10.5px] text-[var(--muted)]">
+            {exampleFolder}/Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv
+          </small>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function NamingSettingsTab({
   format,
   formats,
   customNaming,
   preview,
+  folderPreviewTitle,
+  folderPreviewSeason,
+  folderPreviewProvider,
+  folderPreviewFilename,
   customTemplateValid,
   specialFormat,
   specialCustomNaming,
@@ -26,6 +199,10 @@ export function NamingSettingsTab({
   movieTemplateValid,
   quotes,
   useFullMetadataTitle,
+  folderOrganizationEnabled,
+  folderOrganizationTemplate,
+  onFolderOrganizationEnabledChange,
+  onFolderOrganizationTemplateChange,
   onFormatChange,
   onCustomNamingChange,
   onResetCustomNaming,
@@ -42,6 +219,10 @@ export function NamingSettingsTab({
   formats: FormatChoice[];
   customNaming: string;
   preview: string;
+  folderPreviewTitle: string;
+  folderPreviewSeason: number;
+  folderPreviewProvider: string;
+  folderPreviewFilename: string;
   customTemplateValid: boolean;
   specialFormat: string;
   specialCustomNaming: string;
@@ -53,6 +234,10 @@ export function NamingSettingsTab({
   movieTemplateValid: boolean;
   quotes: boolean;
   useFullMetadataTitle: boolean;
+  folderOrganizationEnabled: boolean;
+  folderOrganizationTemplate: string;
+  onFolderOrganizationEnabledChange: (checked: boolean) => void;
+  onFolderOrganizationTemplateChange: (value: string) => void;
   onFormatChange: (v: string) => void;
   onCustomNamingChange: (v: string) => void;
   onResetCustomNaming: () => void;
@@ -272,6 +457,50 @@ export function NamingSettingsTab({
               ? specialPreview
               : preview}
         </strong>
+      </div>
+      <div className="grid gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3.5">
+        <span className="text-[11.5px] font-[650] text-[var(--secondary)]">
+          Folder organization
+        </span>
+        <div className="flex items-start gap-2.5 text-[13px] font-[550] text-[var(--text)]">
+          <AppCheckbox
+            checked={folderOrganizationEnabled}
+            label="Organize renamed files into folders"
+            onCheckedChange={onFolderOrganizationEnabledChange}
+          />
+          <span className="grid gap-1 leading-[17px]">
+            <button
+              type="button"
+              className="h-auto! min-h-0! w-fit! border-0! bg-transparent! p-0! text-left! text-[13px]! font-[550]! text-[var(--text)]! shadow-none! hover:bg-transparent!"
+              onClick={() =>
+                onFolderOrganizationEnabledChange(!folderOrganizationEnabled)
+              }
+            >
+              Organize renamed files into folders
+            </button>
+            <span className="text-[11.5px] font-normal text-[var(--muted)]">
+              Videos and matched subtitles move together when this option is
+              enabled.
+            </span>
+          </span>
+        </div>
+        {folderOrganizationEnabled ? (
+          <FolderOrganizationEditor
+            template={folderOrganizationTemplate}
+            title={folderPreviewTitle}
+            season={folderPreviewSeason}
+            provider={folderPreviewProvider}
+            filenamePreview={
+              folderPreviewFilename ||
+              (editingMovies
+                ? moviePreview
+                : editingSpecials
+                  ? specialPreview
+                  : preview)
+            }
+            onTemplateChange={onFolderOrganizationTemplateChange}
+          />
+        ) : null}
       </div>
       <div className="grid gap-3 pt-1">
         <span className="text-[11.5px] font-[650] text-[var(--secondary)]">

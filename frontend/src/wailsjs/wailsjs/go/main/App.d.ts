@@ -47,6 +47,8 @@ export function RefreshCurrentFolder():Promise<main.ScanResult>;
 
 export function Rename(arg1:Array<main.FileRow>,arg2:string):Promise<main.RenameResult>;
 
+export function RenameOrganized(arg1:Array<main.FileRow>,arg2:string,arg3:string,arg4:number,arg5:string):Promise<main.RenameResult>;
+
 export function RestoreSettingsBackup():Promise<main.SettingsBackup>;
 
 export function SaveSettings(arg1:main.Settings):Promise<void>;

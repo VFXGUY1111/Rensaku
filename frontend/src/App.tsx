@@ -67,7 +67,10 @@ import {
 } from "./utils/kitsuReleaseVerification.js";
 import {
   applyDetectedSubtitlePreference,
+  folderOrganizationTemplateError,
+  hasPendingFolderOrganization,
   mergeFolderRows,
+  renderOrganizedDestination,
 } from "./utils/folderRefresh.js";
 import { applySubtitleLanguage } from "./utils/subtitleLanguage.js";
 import { formatElapsedDuration } from "./utils/duration";
@@ -96,6 +99,8 @@ type Config = {
   anidbPassword: string;
   rememberAniDBPassword: boolean;
   renameConflictBehavior: "stop" | "skip" | "suffix";
+  folderOrganizationEnabled: boolean;
+  folderOrganizationTemplate: string;
 };
 
 type DiagnosticEntry = {
@@ -165,6 +170,8 @@ const defaults: Config = {
   anidbPassword: "",
   rememberAniDBPassword: false,
   renameConflictBehavior: "stop",
+  folderOrganizationEnabled: false,
+  folderOrganizationTemplate: "{series_title}/Season {season:02}",
 };
 
 const accentChoices = [
@@ -1254,12 +1261,30 @@ export default function App() {
   );
   const pendingRenameCount =
     pendingVideoRenameCount + pendingSubtitleRenameCount;
+  const folderOrganizationTemplateValid =
+    !settings.folderOrganizationEnabled ||
+    !folderOrganizationTemplateError(settings.folderOrganizationTemplate);
+  const pendingFolderOrganization =
+    settings.folderOrganizationEnabled &&
+    folderOrganizationTemplateValid &&
+    hasPendingFolderOrganization(settings.folderOrganizationTemplate, {
+      title,
+      season,
+      provider: provider.name,
+      rows,
+    });
   const hasPendingRenames =
     customTemplateValid &&
+    folderOrganizationTemplateValid &&
     !seasonMismatch &&
     !movieSelectionInvalid &&
     !selectedSeasonRangeIssue &&
-    pendingRenameCount > 0;
+    (pendingRenameCount > 0 || pendingFolderOrganization);
+  const renameActionLabel = pendingFolderOrganization
+    ? pendingRenameCount > 0
+      ? "Rename and organize files"
+      : "Organize files"
+    : "Rename files";
   const duplicateRenameTargets = useMemo(() => {
     const pendingRows = rows.filter(
       (row) => row.included && row.original !== row.newName,
@@ -1334,7 +1359,15 @@ export default function App() {
         ? "Load verified absolute episode numbers or choose a season-based template"
         : "Enter a custom template or reset to the default";
     }
+    if (!folderOrganizationTemplateValid) {
+      return folderOrganizationTemplateError(
+        settings.folderOrganizationTemplate,
+      );
+    }
 
+    if (pendingFolderOrganization && pendingRenameCount === 0) {
+      return `${ready} file${ready === 1 ? "" : "s"} ready to organize`;
+    }
     if (pendingRenameCount > 0) {
       if (pendingVideoRenameCount === 0) {
         return `${pendingSubtitleRenameCount} subtitle file${
@@ -1354,17 +1387,27 @@ export default function App() {
     }
 
     if (canUndo) {
+      if (status.startsWith("Renamed and organized ")) {
+        return "Rename and organization complete · Undo available";
+      }
+      if (status.startsWith("Organized ")) {
+        return "Organization complete · Undo available";
+      }
       return "Rename complete · Undo available";
     }
 
-    return "No filename changes pending";
+    return "No filename or folder changes pending";
   }, [
     rows.length,
     ready,
     pendingRenameCount,
     pendingVideoRenameCount,
     pendingSubtitleRenameCount,
+    pendingFolderOrganization,
+    folderOrganizationTemplateValid,
+    settings.folderOrganizationTemplate,
     canUndo,
+    status,
     seasonMismatch,
     movieSelectionInvalid,
     selectedSeasonRangeIssue,
@@ -2937,7 +2980,15 @@ export default function App() {
         ...row,
       }));
 
-      const result = await api.rename(rows, settings.renameConflictBehavior);
+      const result = settings.folderOrganizationEnabled
+        ? await api.renameOrganized(
+            rows,
+            settings.renameConflictBehavior,
+            settings.folderOrganizationTemplate,
+            season,
+            title,
+          )
+        : await api.rename(rows, settings.renameConflictBehavior);
       const renamedPairs = Array.isArray(result?.renamed) ? result.renamed : [];
       const skippedFiles = Array.isArray(result?.skipped) ? result.skipped : [];
       const resolvedConflicts = Number(result?.resolvedConflicts ?? 0);
@@ -2946,7 +2997,7 @@ export default function App() {
       setRenameConfirmOpen(false);
 
       if (renamedCount <= 0) {
-        setStatus("No filenames needed changing.");
+        setStatus("No filename or folder changes were needed.");
         return;
       }
 
@@ -3004,8 +3055,13 @@ export default function App() {
 
       setCanUndo(true);
 
+      const completedAction = pendingFolderOrganization
+        ? pendingRenameCount > 0
+          ? "Renamed and organized"
+          : "Organized"
+        : "Renamed";
       setStatus(
-        `Renamed ${renamedCount} file${renamedCount === 1 ? "" : "s"}${
+        `${completedAction} ${renamedCount} file${renamedCount === 1 ? "" : "s"}${
           skippedFiles.length
             ? `; skipped ${skippedFiles.length} conflict${skippedFiles.length === 1 ? "" : "s"}`
             : ""
@@ -3057,7 +3113,13 @@ export default function App() {
       setCanUndo(false);
       setRowsBeforeRename(null);
 
-      setStatus("Last rename undone.");
+      if (status.startsWith("Renamed and organized ")) {
+        setStatus("Last rename and organization undone.");
+      } else if (status.startsWith("Organized ")) {
+        setStatus("Last organization undone.");
+      } else {
+        setStatus("Last rename undone.");
+      }
       playSuccessSound();
     } catch (error) {
       recordDiagnostic({
@@ -4130,6 +4192,7 @@ export default function App() {
             <SidebarActions
               message={renameActionMessage}
               hasPendingRenames={hasPendingRenames}
+              actionLabel={renameActionLabel}
               canUndo={canUndo}
               onRename={() => {
                 if (hasPendingRenames) {
@@ -4448,6 +4511,8 @@ export default function App() {
         <RenameConfirmDialog
           open={renameConfirmOpen}
           ready={pendingVideoRenameCount}
+          selectedCount={ready}
+          actionLabel={renameActionLabel}
           subtitleCount={pendingSubtitleRenameCount}
           subtitleOnly={subtitleOnlyMode}
           title={title}
@@ -4455,6 +4520,11 @@ export default function App() {
           duplicateTargets={duplicateRenameTargets}
           onOpenChange={setRenameConfirmOpen}
           conflictBehavior={settings.renameConflictBehavior}
+          folderOrganizationEnabled={settings.folderOrganizationEnabled}
+          folderOrganizationDestination={renderOrganizedDestination(
+            settings.folderOrganizationTemplate,
+            { title, season, provider: provider.name, rows },
+          )}
           onConfirm={() => void rename()}
         />
 
@@ -4472,6 +4542,12 @@ export default function App() {
           customNaming={customNaming}
           format={format}
           templatePreview={seriesTemplatePreview}
+          folderPreviewTitle={title}
+          folderPreviewSeason={season}
+          folderPreviewProvider={provider.name}
+          folderPreviewFilename={
+            rows.find((row) => row.included)?.newName || seriesTemplatePreview
+          }
           customTemplateValid={seriesTemplateValid}
           specialFormat={specialFormat}
           specialCustomNaming={specialCustomNaming}

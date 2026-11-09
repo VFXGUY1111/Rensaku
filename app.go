@@ -28,13 +28,17 @@ import (
 )
 
 type App struct {
-	ctx      context.Context
-	folder   string
-	undo     []RenamePair
-	client   *http.Client
-	metadata *metadata.Service
-	updater  *appupdate.Checker
-	version  string
+	ctx                    context.Context
+	folder                 string
+	undo                   []RenamePair
+	undoCreatedDirectories []string
+	undoOriginalFolder     string
+	undoDestinationFolder  string
+	undoWatcherActive      bool
+	client                 *http.Client
+	metadata               *metadata.Service
+	updater                *appupdate.Checker
+	version                string
 
 	aniDBPasswordMu sync.RWMutex
 	aniDBPassword   string
@@ -101,14 +105,16 @@ type Settings struct {
 	SoundEffects            bool   `json:"soundEffects"`
 	UpdateNotifications     bool   `json:"updateNotifications"`
 
-	TMDB                   string `json:"tmdb"`
-	TVDB                   string `json:"tvdb"`
-	OMDB                   string `json:"omdb"`
-	MAL                    string `json:"mal"`
-	AniDB                  string `json:"anidb"`
-	AniDBUsername          string `json:"anidbUsername"`
-	RememberAniDBPassword  bool   `json:"rememberAniDBPassword"`
-	RenameConflictBehavior string `json:"renameConflictBehavior"`
+	TMDB                       string `json:"tmdb"`
+	TVDB                       string `json:"tvdb"`
+	OMDB                       string `json:"omdb"`
+	MAL                        string `json:"mal"`
+	AniDB                      string `json:"anidb"`
+	AniDBUsername              string `json:"anidbUsername"`
+	RememberAniDBPassword      bool   `json:"rememberAniDBPassword"`
+	RenameConflictBehavior     string `json:"renameConflictBehavior"`
+	FolderOrganizationEnabled  bool   `json:"folderOrganizationEnabled"`
+	FolderOrganizationTemplate string `json:"folderOrganizationTemplate"`
 }
 
 type SettingsBackup struct {
@@ -253,21 +259,23 @@ func appDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d,
 func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
 func defaultSettings() Settings {
 	return Settings{
-		Theme:                   "system",
-		BaseColor:               "neutral",
-		DefaultMetadataProvider: "TVmaze",
-		Accent:                  "sky",
-		Font:                    "Google Sans",
-		CustomFont:              "",
-		SoundEffects:            true,
-		UpdateNotifications:     true,
-		TMDB:                    "",
-		TVDB:                    "",
-		OMDB:                    "",
-		MAL:                     "",
-		AniDB:                   "aniloom",
-		RememberAniDBPassword:   false,
-		RenameConflictBehavior:  "stop",
+		Theme:                      "system",
+		BaseColor:                  "neutral",
+		DefaultMetadataProvider:    "TVmaze",
+		Accent:                     "sky",
+		Font:                       "Google Sans",
+		CustomFont:                 "",
+		SoundEffects:               true,
+		UpdateNotifications:        true,
+		TMDB:                       "",
+		TVDB:                       "",
+		OMDB:                       "",
+		MAL:                        "",
+		AniDB:                      "aniloom",
+		RememberAniDBPassword:      false,
+		RenameConflictBehavior:     "stop",
+		FolderOrganizationEnabled:  false,
+		FolderOrganizationTemplate: "{series_title}/Season {season:02}",
 	}
 }
 func (a *App) LoadSettings() Settings {
@@ -300,6 +308,9 @@ func (a *App) LoadSettings() Settings {
 
 	if !validRenameConflictBehavior(s.RenameConflictBehavior) {
 		s.RenameConflictBehavior = "stop"
+	}
+	if strings.TrimSpace(s.FolderOrganizationTemplate) == "" {
+		s.FolderOrganizationTemplate = "{series_title}/Season {season:02}"
 	}
 
 	s.AniDB = "aniloom"
@@ -354,6 +365,9 @@ func (a *App) SaveSettings(s Settings) error {
 
 	if !validRenameConflictBehavior(s.RenameConflictBehavior) {
 		s.RenameConflictBehavior = "stop"
+	}
+	if strings.TrimSpace(s.FolderOrganizationTemplate) == "" {
+		s.FolderOrganizationTemplate = "{series_title}/Season {season:02}"
 	}
 
 	if err := os.MkdirAll(appDir(), 0700); err != nil {
@@ -1521,6 +1535,127 @@ func (a *App) BuildPreview(
 
 	return rows
 }
+
+var folderTemplateToken = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)(?::(\d+))?\}`)
+
+func renderFolderTemplate(format string, values map[string]string, season int) (string, error) {
+	format = strings.TrimSpace(format)
+	if format == "" {
+		return "", errors.New("enter a folder template")
+	}
+	if filepath.IsAbs(format) || filepath.VolumeName(format) != "" || strings.HasPrefix(format, "/") || strings.HasPrefix(format, `\`) {
+		return "", errors.New("folder template must be relative to the selected folder")
+	}
+	unresolved := ""
+	rendered := folderTemplateToken.ReplaceAllStringFunc(format, func(token string) string {
+		match := folderTemplateToken.FindStringSubmatch(token)
+		name, width := match[1], 0
+		if match[2] != "" {
+			width, _ = strconv.Atoi(match[2])
+		}
+		switch name {
+		case "title", "series_title":
+			return values["series_title"]
+		case "season":
+			if width == 0 {
+				width = 2
+			}
+			return fmt.Sprintf("%0*d", width, season)
+		case "year", "provider", "type", "language":
+			return values[name]
+		default:
+			unresolved = token
+			return token
+		}
+	})
+	if unresolved != "" {
+		return "", fmt.Errorf("unsupported folder token: %s", unresolved)
+	}
+	rendered = strings.ReplaceAll(rendered, `\`, `/`)
+	parts := strings.Split(rendered, "/")
+	cleaned := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			return "", errors.New("folder template cannot leave the selected folder")
+		}
+		part = sanitize(part)
+		if part == "" || part == "." || part == ".." {
+			return "", errors.New("folder template contains an invalid folder name")
+		}
+		cleaned = append(cleaned, part)
+	}
+	if len(cleaned) == 0 {
+		return "", errors.New("folder template must create at least one folder")
+	}
+	return filepath.Join(cleaned...), nil
+}
+
+func organizedDestinationDirectory(root, relative string) string {
+	root = filepath.Clean(root)
+	relative = filepath.Clean(relative)
+	parts := strings.Split(relative, string(os.PathSeparator))
+	if len(parts) > 0 && strings.EqualFold(filepath.Base(root), parts[0]) {
+		if len(parts) == 1 {
+			return root
+		}
+		return filepath.Join(append([]string{root}, parts[1:]...)...)
+	}
+	return filepath.Join(root, relative)
+}
+
+func sameCleanPath(left, right string) bool {
+	return strings.EqualFold(filepath.Clean(left), filepath.Clean(right))
+}
+
+func (a *App) watcherActiveFor(folder string) bool {
+	a.watcherMu.Lock()
+	watcher := a.watcher
+	a.watcherMu.Unlock()
+	return watcher != nil && sameCleanPath(watcher.Folder(), folder)
+}
+
+func ensureDestinationDirectory(root, destination string) ([]string, error) {
+	root = filepath.Clean(root)
+	destination = filepath.Clean(destination)
+	relative, err := filepath.Rel(root, destination)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+		return nil, errors.New("destination folder must stay inside the selected folder")
+	}
+	created := []string{}
+	current := root
+	for _, part := range strings.Split(relative, string(os.PathSeparator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		current = filepath.Join(current, part)
+		info, statErr := os.Stat(current)
+		if statErr == nil {
+			if !info.IsDir() {
+				return created, fmt.Errorf("destination path is not a folder: %s", filepath.Base(current))
+			}
+			continue
+		}
+		if !os.IsNotExist(statErr) {
+			return created, statErr
+		}
+		if mkdirErr := os.Mkdir(current, 0755); mkdirErr != nil {
+			return created, mkdirErr
+		}
+		created = append(created, current)
+	}
+	return created, nil
+}
+
+func removeCreatedEmptyDirectories(created []string) {
+	for index := len(created) - 1; index >= 0; index-- {
+		_ = os.Remove(created[index])
+	}
+}
+
 func availableConflictDestination(destination string, reserved map[string]bool) (string, error) {
 	extension := filepath.Ext(destination)
 	base := strings.TrimSuffix(destination, extension)
@@ -1540,6 +1675,14 @@ func availableConflictDestination(destination string, reserved map[string]bool) 
 }
 
 func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
+	return a.renameFiles(rows, behavior, "", 1, "")
+}
+
+func (a *App) RenameOrganized(rows []FileRow, behavior, folderTemplate string, season int, title string) (RenameResult, error) {
+	return a.renameFiles(rows, behavior, folderTemplate, season, title)
+}
+
+func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, season int, title string) (RenameResult, error) {
 	result := RenameResult{Renamed: []RenamePair{}, Skipped: []string{}}
 	if a.folder == "" {
 		return result, errors.New("select a folder first")
@@ -1547,13 +1690,39 @@ func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
 	if !validRenameConflictBehavior(behavior) {
 		behavior = "stop"
 	}
+	organized := strings.TrimSpace(folderTemplate) != ""
+	originalFolder := filepath.Clean(a.folder)
+	originalWatcherActive := a.watcherActiveFor(originalFolder)
+	destinationDirectory := originalFolder
+	if organized {
+		if season < 1 {
+			season = 1
+		}
+		values := map[string]string{"series_title": sanitize(title)}
+		for _, row := range rows {
+			if !row.Included {
+				continue
+			}
+			values["year"] = sanitize(row.TemplateYear)
+			values["provider"] = sanitize(row.TemplateProvider)
+			values["type"] = sanitize(row.TemplateType)
+			values["language"] = sanitize(row.TemplateLanguage)
+			break
+		}
+		relative, err := renderFolderTemplate(folderTemplate, values, season)
+		if err != nil {
+			return result, err
+		}
+		destinationDirectory = organizedDestinationDirectory(originalFolder, relative)
+	}
+
 	reserved := map[string]bool{}
 	var todo []RenamePair
 	for _, row := range rows {
 		if !row.Included {
 			continue
 		}
-		destination := filepath.Join(a.folder, row.NewName)
+		destination := filepath.Join(destinationDirectory, row.NewName)
 		if filepath.Clean(row.FullPath) == filepath.Clean(destination) {
 			continue
 		}
@@ -1603,7 +1772,11 @@ func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
 			if !sidecar.Matched || strings.TrimSpace(sidecar.NewName) == "" {
 				continue
 			}
-			sidecarDestination := filepath.Join(filepath.Dir(sidecar.FullPath), sidecar.NewName)
+			sidecarDirectory := filepath.Dir(sidecar.FullPath)
+			if organized {
+				sidecarDirectory = destinationDirectory
+			}
+			sidecarDestination := filepath.Join(sidecarDirectory, sidecar.NewName)
 			if filepath.Clean(sidecar.FullPath) == filepath.Clean(sidecarDestination) {
 				continue
 			}
@@ -1623,6 +1796,17 @@ func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
 	if len(todo) == 0 {
 		return result, nil
 	}
+
+	createdDirectories := []string{}
+	if organized {
+		var createErr error
+		createdDirectories, createErr = ensureDestinationDirectory(a.folder, destinationDirectory)
+		if createErr != nil {
+			removeCreatedEmptyDirectories(createdDirectories)
+			return result, createErr
+		}
+	}
+
 	a.suppressFolderWatcher()
 	temporary := make([]RenamePair, 0, len(todo))
 	for _, pair := range todo {
@@ -1631,6 +1815,7 @@ func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
 			for index := len(temporary) - 1; index >= 0; index-- {
 				_ = os.Rename(temporary[index].Old, todo[index].Old)
 			}
+			removeCreatedEmptyDirectories(createdDirectories)
 			return RenameResult{}, err
 		}
 		temporary = append(temporary, RenamePair{Old: temporaryPath, New: pair.New})
@@ -1644,11 +1829,29 @@ func (a *App) Rename(rows []FileRow, behavior string) (RenameResult, error) {
 			for rollbackIndex := index; rollbackIndex < len(temporary); rollbackIndex++ {
 				_ = os.Rename(temporary[rollbackIndex].Old, todo[rollbackIndex].Old)
 			}
+			removeCreatedEmptyDirectories(createdDirectories)
 			return RenameResult{}, err
 		}
 		completed++
 	}
+	if organized && !sameCleanPath(originalFolder, destinationDirectory) {
+		if originalWatcherActive {
+			if err := a.startFolderWatcher(destinationDirectory); err != nil {
+				for rollbackIndex := len(todo) - 1; rollbackIndex >= 0; rollbackIndex-- {
+					_ = os.Rename(todo[rollbackIndex].New, todo[rollbackIndex].Old)
+				}
+				removeCreatedEmptyDirectories(createdDirectories)
+				_ = a.startFolderWatcher(originalFolder)
+				return RenameResult{}, fmt.Errorf("watch organized destination: %w", err)
+			}
+		}
+		a.folder = destinationDirectory
+	}
 	a.undo = todo
+	a.undoCreatedDirectories = createdDirectories
+	a.undoOriginalFolder = originalFolder
+	a.undoDestinationFolder = destinationDirectory
+	a.undoWatcherActive = originalWatcherActive
 	result.Renamed = todo
 	return result, nil
 }
@@ -1657,42 +1860,38 @@ func (a *App) Undo() error {
 	if len(a.undo) == 0 {
 		return errors.New("there is no rename to undo")
 	}
-
 	a.suppressFolderWatcher()
-
 	for index := len(a.undo) - 1; index >= 0; index-- {
 		pair := a.undo[index]
-
 		if _, err := os.Stat(pair.New); err != nil {
 			if os.IsNotExist(err) {
-				return fmt.Errorf(
-					"renamed file no longer exists: %s",
-					filepath.Base(pair.New),
-				)
+				return fmt.Errorf("renamed file no longer exists: %s", filepath.Base(pair.New))
 			}
-
 			return err
 		}
-
 		if _, err := os.Stat(pair.Old); err == nil {
-			return fmt.Errorf(
-				"original filename already exists: %s",
-				filepath.Base(pair.Old),
-			)
+			return fmt.Errorf("original filename already exists: %s", filepath.Base(pair.Old))
 		} else if !os.IsNotExist(err) {
 			return err
 		}
-
-		if err := os.Rename(
-			pair.New,
-			pair.Old,
-		); err != nil {
+		if err := os.Rename(pair.New, pair.Old); err != nil {
 			return err
 		}
 	}
-
+	removeCreatedEmptyDirectories(a.undoCreatedDirectories)
+	if strings.TrimSpace(a.undoOriginalFolder) != "" {
+		a.folder = filepath.Clean(a.undoOriginalFolder)
+		if a.undoWatcherActive {
+			if err := a.startFolderWatcher(a.folder); err != nil {
+				return fmt.Errorf("restore original folder watcher: %w", err)
+			}
+		}
+	}
 	a.undo = nil
-
+	a.undoCreatedDirectories = nil
+	a.undoOriginalFolder = ""
+	a.undoDestinationFolder = ""
+	a.undoWatcherActive = false
 	return nil
 }
 

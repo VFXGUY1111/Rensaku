@@ -2,8 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   applyDetectedSubtitlePreference,
+  folderOrganizationTemplateError,
+  hasPendingFolderOrganization,
   mergeFolderRows,
   normalizeFolderPath,
+  renderOrganizedDestination,
 } from "./folderRefresh.js";
 
 test("normalizes Windows paths case-insensitively", () => {
@@ -167,4 +170,154 @@ test("keeps detected subtitles when ignore preference is off", () => {
     { fullPath: "show.mkv", subtitleSidecars: [{ original: "show.ass" }] },
   ];
   assert.equal(applyDetectedSubtitlePreference(rows, false), rows);
+});
+
+test("renders the resolved destination without duplicating the selected series folder", () => {
+  assert.equal(
+    renderOrganizedDestination("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "D:\\Test\\Jujutsu Kaisen\\Jujutsu Kaisen E01.mkv",
+        },
+      ],
+    }),
+    "Jujutsu Kaisen/Season 02",
+  );
+});
+
+test("includes the series folder when the selected folder has another name", () => {
+  assert.equal(
+    renderOrganizedDestination("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        { included: true, fullPath: "D:\\Test\\Downloads\\Episode 01.mkv" },
+      ],
+    }),
+    "Downloads/Jujutsu Kaisen/Season 02",
+  );
+});
+
+test("detects move-only organization when filenames already match", () => {
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "D:\\Test\\Jujutsu Kaisen\\Jujutsu Kaisen S02 E01.mkv",
+        },
+      ],
+    }),
+    true,
+  );
+});
+
+test("does not report organization when the resolved destination is the source folder", () => {
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "D:\\Test\\Jujutsu Kaisen\\Jujutsu Kaisen S02 E01.mkv",
+        },
+      ],
+    }),
+    false,
+  );
+});
+
+test("does not report organization after rows move into the resolved destination", () => {
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath:
+            "D:\\Test\\Jujutsu Kaisen\\Season 02\\Jujutsu Kaisen S02 E01.mkv",
+        },
+      ],
+    }),
+    false,
+  );
+});
+
+test("detects different complete paths with the same leaf folder", () => {
+  assert.equal(
+    hasPendingFolderOrganization(
+      "{provider}/{series_title}/Season {season:02}",
+      {
+        title: "Jujutsu Kaisen",
+        season: 2,
+        provider: "TVmaze",
+        rows: [
+          {
+            included: true,
+            fullPath:
+              "D:\\Wrong Library\\Season 02\\Jujutsu Kaisen S02 E01.mkv",
+          },
+        ],
+      },
+    ),
+    true,
+  );
+});
+
+test("renders year type and language tokens from the selected row", () => {
+  assert.equal(
+    renderOrganizedDestination("{year}/{type}/{language}/{series_title}", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "D:\\Downloads\\Jujutsu Kaisen S02 E01.mkv",
+          templateYear: "2020",
+          templateType: "Series",
+          templateLanguage: "Japanese",
+        },
+      ],
+    }),
+    "Downloads/2020/Series/Japanese/Jujutsu Kaisen",
+  );
+});
+
+test("blocks invalid folder organization templates", () => {
+  assert.equal(folderOrganizationTemplateError(""), "Enter a folder template.");
+  assert.equal(
+    folderOrganizationTemplateError("../Outside"),
+    "The folder template cannot leave the selected folder.",
+  );
+  assert.equal(
+    folderOrganizationTemplateError("{unknown}"),
+    "Unsupported folder token: {unknown}",
+  );
+  assert.equal(
+    hasPendingFolderOrganization("../Outside", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "D:\\Downloads\\Jujutsu Kaisen S02 E01.mkv",
+        },
+      ],
+    }),
+    false,
+  );
 });

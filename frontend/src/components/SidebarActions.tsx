@@ -3,6 +3,7 @@ import { RotateCcw } from "lucide-react";
 type SidebarActionsProps = {
   message: string;
   hasPendingRenames: boolean;
+  actionLabel: string;
   canUndo: boolean;
   onRename: () => void;
   onUndo: () => void;
@@ -15,6 +16,7 @@ const primaryClass = `${buttonClass} [&&]:border-[var(--accent)]! [&&]:bg-[var(-
 export function SidebarActions({
   message,
   hasPendingRenames,
+  actionLabel,
   canUndo,
   onRename,
   onUndo,
@@ -38,7 +40,7 @@ export function SidebarActions({
         disabled={!hasPendingRenames}
         onClick={onRename}
       >
-        Rename files
+        {actionLabel}
       </button>
       <button className={buttonClass} disabled={!canUndo} onClick={onUndo}>
         <RotateCcw />

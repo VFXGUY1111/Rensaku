@@ -211,6 +211,8 @@ export namespace main {
 	    anidbUsername: string;
 	    rememberAniDBPassword: boolean;
 	    renameConflictBehavior: string;
+	    folderOrganizationEnabled: boolean;
+	    folderOrganizationTemplate: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -234,6 +236,8 @@ export namespace main {
 	        this.anidbUsername = source["anidbUsername"];
 	        this.rememberAniDBPassword = source["rememberAniDBPassword"];
 	        this.renameConflictBehavior = source["renameConflictBehavior"];
+	        this.folderOrganizationEnabled = source["folderOrganizationEnabled"];
+	        this.folderOrganizationTemplate = source["folderOrganizationTemplate"];
 	    }
 	}
 	export class SettingsBackup {

@@ -19,6 +19,8 @@ export type AppConfig = {
   anidbPassword: string;
   rememberAniDBPassword: boolean;
   renameConflictBehavior: "stop" | "skip" | "suffix";
+  folderOrganizationEnabled: boolean;
+  folderOrganizationTemplate: string;
 };
 export type AccentChoice = { value: string; label: string; color: string };
 export type FormatChoice = { value: string; label: string };

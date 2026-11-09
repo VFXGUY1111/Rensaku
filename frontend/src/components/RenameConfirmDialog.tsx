@@ -6,6 +6,8 @@ const actionButton =
 type RenameConfirmDialogProps = {
   open: boolean;
   ready: number;
+  selectedCount: number;
+  actionLabel: string;
   subtitleCount: number;
   subtitleOnly: boolean;
   title: string;
@@ -17,12 +19,16 @@ type RenameConfirmDialogProps = {
   }>;
   onOpenChange: (open: boolean) => void;
   conflictBehavior: "stop" | "skip" | "suffix";
+  folderOrganizationEnabled: boolean;
+  folderOrganizationDestination: string;
   onConfirm: () => void;
 };
 
 export function RenameConfirmDialog({
   open,
   ready,
+  selectedCount,
+  actionLabel,
   subtitleCount,
   subtitleOnly,
   title,
@@ -30,21 +36,27 @@ export function RenameConfirmDialog({
   duplicateTargets,
   onOpenChange,
   conflictBehavior,
+  folderOrganizationEnabled,
+  folderOrganizationDestination,
   onConfirm,
 }: RenameConfirmDialogProps) {
-  const totalRenameCount = ready + subtitleCount;
+  const moveOnly =
+    folderOrganizationEnabled && ready === 0 && subtitleCount === 0;
+  const totalRenameCount = moveOnly ? selectedCount : ready + subtitleCount;
   const matchedSubtitleOnlyRename =
     !subtitleOnly && ready === 0 && subtitleCount > 0;
   const selectedSubtitleOnlyRename = subtitleOnly && ready > 0;
-  const summaryCountLabel = selectedSubtitleOnlyRename
-    ? `${ready} subtitle file${ready === 1 ? "" : "s"}`
-    : matchedSubtitleOnlyRename
-      ? `${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
-      : `${ready} file${ready === 1 ? "" : "s"}${
-          subtitleCount
-            ? ` + ${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
-            : ""
-        }`;
+  const summaryCountLabel = moveOnly
+    ? `${selectedCount} file${selectedCount === 1 ? "" : "s"}`
+    : selectedSubtitleOnlyRename
+      ? `${ready} subtitle file${ready === 1 ? "" : "s"}`
+      : matchedSubtitleOnlyRename
+        ? `${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
+        : `${ready} file${ready === 1 ? "" : "s"}${
+            subtitleCount
+              ? ` + ${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
+              : ""
+          }`;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -55,22 +67,26 @@ export function RenameConfirmDialog({
           aria-label={`Confirm rename of ${totalRenameCount} file${totalRenameCount === 1 ? "" : "s"}`}
         >
           <Dialog.Title className="m-0! mb-2! text-[21px]! font-semibold! leading-tight!">
-            Confirm rename
+            {moveOnly ? "Confirm organization" : "Confirm rename"}
           </Dialog.Title>
           <Dialog.Description
             id="rename-confirm-description"
             className="m-0! text-[var(--muted)]! leading-6!"
           >
-            {selectedSubtitleOnlyRename
-              ? `AniLoom will rename ${ready} selected subtitle file${ready === 1 ? "" : "s"}.`
-              : matchedSubtitleOnlyRename
-                ? `AniLoom will rename ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}.`
-                : `AniLoom will rename ${ready} selected file${ready === 1 ? "" : "s"}${
-                    subtitleCount
-                      ? ` and ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}`
-                      : ""
-                  }.`}{" "}
-            Only filenames will change.
+            {moveOnly
+              ? `AniLoom will move ${selectedCount} selected file${selectedCount === 1 ? "" : "s"}.`
+              : selectedSubtitleOnlyRename
+                ? `AniLoom will rename ${ready} selected subtitle file${ready === 1 ? "" : "s"}.`
+                : matchedSubtitleOnlyRename
+                  ? `AniLoom will rename ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}.`
+                  : `AniLoom will rename ${ready} selected file${ready === 1 ? "" : "s"}${
+                      subtitleCount
+                        ? ` and ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}`
+                        : ""
+                    }.`}{" "}
+            {folderOrganizationEnabled
+              ? `Files and matched subtitles will move into ${folderOrganizationDestination}.`
+              : "Only filenames will change."}
           </Dialog.Description>
 
           <div className="my-[18px]! mb-[22px]! grid! gap-[5px]! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! px-4! py-3.5!">
@@ -192,7 +208,7 @@ export function RenameConfirmDialog({
             >
               {conflictBehavior === "stop" && duplicateTargets.length > 0
                 ? "Close"
-                : "Rename files"}
+                : actionLabel}
             </button>
           </div>
         </Dialog.Content>

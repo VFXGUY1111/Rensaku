@@ -86,6 +86,10 @@ export function Rename(arg1, arg2) {
   return window['go']['main']['App']['Rename'](arg1, arg2);
 }
 
+export function RenameOrganized(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['RenameOrganized'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function RestoreSettingsBackup() {
   return window['go']['main']['App']['RestoreSettingsBackup']();
 }
