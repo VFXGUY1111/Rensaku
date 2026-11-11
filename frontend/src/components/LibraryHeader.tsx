@@ -18,6 +18,9 @@ type LibraryHeaderProps = {
   onAddFiles: () => void | Promise<void>;
   onAddFolder: () => void | Promise<void>;
   onAddSubtitleFolder: () => void | Promise<void>;
+  includeSubfolders: boolean;
+  onIncludeSubfoldersChange: (checked: boolean) => void;
+  onAddLibraryFolder: () => void | Promise<void>;
 };
 
 export function LibraryHeader({
@@ -31,6 +34,9 @@ export function LibraryHeader({
   onAddFiles,
   onAddFolder,
   onAddSubtitleFolder,
+  includeSubfolders,
+  onIncludeSubfoldersChange,
+  onAddLibraryFolder,
 }: LibraryHeaderProps) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -49,7 +55,7 @@ export function LibraryHeader({
         <h2 className="m-0 truncate font-['Inter_24pt','Inter','Segoe_UI_Variable',sans-serif] text-base leading-tight font-[650] whitespace-nowrap text-[var(--text)]">
           {hasRows ? "Selected files" : "No files selected"}
         </h2>
-        <span className="self-center rounded-[20px] bg-[color-mix(in_srgb,var(--success)_14%,var(--surface))] px-[7px] py-[3px] font-['Inter_18pt','Inter','Segoe_UI_Variable',sans-serif] text-[10.5px] leading-normal whitespace-nowrap text-[var(--success)]">
+        <span className="inline-flex h-[24px] min-w-[62px] items-center justify-center self-center rounded-[20px] bg-[color-mix(in_srgb,var(--success)_14%,var(--surface))] px-[9px] font-['Inter_18pt','Inter','Segoe_UI_Variable',sans-serif] text-[10.5px] leading-none whitespace-nowrap text-[var(--success)]">
           {ready} ready
         </span>
         <p className="col-[1/-1] m-0 truncate text-[11.5px] leading-[1.35] text-[var(--muted)] max-[1100px]:hidden">
@@ -86,7 +92,7 @@ export function LibraryHeader({
             className="group h-[31px]! min-h-[31px]! rounded-r-none! border-[var(--accent)]! bg-[var(--accent)]! px-[10px]! text-[var(--surface)]! hover:bg-[color-mix(in_srgb,var(--accent)_88%,white)]!"
             onClick={() => {
               setAddMenuOpen(false);
-              void onAddFolder();
+              void (includeSubfolders ? onAddLibraryFolder() : onAddFolder());
             }}
           >
             <FolderOpen />
@@ -108,11 +114,23 @@ export function LibraryHeader({
                 className="justify-start! border-0! bg-transparent! px-2.5! text-[var(--text)]! hover:bg-[var(--surface-hover)]!"
                 onClick={() => {
                   setAddMenuOpen(false);
-                  void onAddFolder();
+                  void (includeSubfolders
+                    ? onAddLibraryFolder()
+                    : onAddFolder());
                 }}
               >
                 <FolderOpen /> Select folder
               </button>
+              <label className="flex min-h-[31px] items-center gap-2 rounded-[5px] px-2.5 text-[12.5px] text-[var(--text)] hover:bg-[var(--surface-hover)]">
+                <input
+                  type="checkbox"
+                  checked={includeSubfolders}
+                  onChange={(event) =>
+                    onIncludeSubfoldersChange(event.currentTarget.checked)
+                  }
+                />
+                Include media in subfolders
+              </label>
               <button
                 type="button"
                 className="justify-start! border-0! bg-transparent! px-2.5! text-[var(--text)]! hover:bg-[var(--surface-hover)]!"

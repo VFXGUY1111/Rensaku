@@ -17,6 +17,8 @@ import { AppFooter } from "./components/AppFooter";
 import { SeasonOverrideDetailsDialog } from "./components/SeasonOverrideDetailsDialog";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
+import { LibraryScanSummary } from "./components/LibraryScanSummary";
+import { LibraryReviewDialog } from "./components/LibraryReviewDialog";
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
 import { ProviderErrorDialog } from "./components/ProviderErrorDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -79,7 +81,23 @@ import type {
   FilenameColumn,
   FilenameColumnWidths,
   FilenameRow,
+  LibraryScanPreview,
+  LibraryScanSummary as LibraryScanSummaryType,
 } from "./types/filename";
+import {
+  enrichLibraryRows,
+  hasLibraryRowEvidence,
+  libraryActionBlocked,
+  preserveReadOnlyLibraryNames,
+  buildRefreshedLibrarySelection,
+  buildSelectedLibraryPreview,
+  selectedLibrarySourceFolders,
+  subtitleStateAfterLibraryRefresh,
+  recursivePreviewCanvasClass,
+  shouldApplyEpisodeRangeValidation,
+  shouldShowRowSourceContext,
+  sourceFolderCount,
+} from "./utils/libraryPreview.js";
 
 type Config = {
   theme: string;
@@ -795,6 +813,21 @@ export default function App() {
   const folderRefreshRunningRef = useRef(false);
   const windowBlurredRef = useRef(false);
   const [folderWatchActive, setFolderWatchActive] = useState(false);
+  const [includeSubfolders, setIncludeSubfolders] = useState(false);
+  const [libraryPreviewRoot, setLibraryPreviewRoot] = useState("");
+  const [librarySummary, setLibrarySummary] =
+    useState<LibraryScanSummaryType | null>(null);
+  const [libraryPreviewActive, setLibraryPreviewActive] = useState(false);
+  const [librarySubtitleState, setLibrarySubtitleState] = useState<
+    "none" | "pending" | "ignored" | "resolved"
+  >("none");
+  const [libraryReviewPreview, setLibraryReviewPreview] =
+    useState<LibraryScanPreview | null>(null);
+  const [libraryReviewOpen, setLibraryReviewOpen] = useState(false);
+  const libraryRefreshRunningRef = useRef(false);
+  const libraryEvidenceRef = useRef<LibraryScanPreview["evidence"]>([]);
+  const librarySelectedPathsRef = useRef<string[]>([]);
+  const librarySelectedFoldersRef = useRef<string[]>([]);
   const [manualFolderRefreshing, setManualFolderRefreshing] = useState(false);
 
   const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(() => {
@@ -887,6 +920,39 @@ export default function App() {
     mismatchOpen ||
     renameConfirmOpen;
 
+  useEffect(() => {
+    if (libraryActionBlocked(libraryPreviewActive, detectedSeasons)) {
+      const preservedRows = preserveReadOnlyLibraryNames(rows);
+      if (
+        preservedRows.some((row, index) => row.newName !== rows[index]?.newName)
+      ) {
+        setRows(preservedRows);
+        return;
+      }
+    }
+    if (
+      !libraryPreviewActive ||
+      !rows.length ||
+      !libraryEvidenceRef.current.length
+    ) {
+      return;
+    }
+    const enrichedRows = enrichLibraryRows(
+      rows,
+      libraryEvidenceRef.current,
+    ) as FilenameRow[];
+    if (!hasLibraryRowEvidence(rows, enrichedRows)) {
+      setRows(enrichedRows);
+    }
+  }, [rows, libraryPreviewActive, detectedSeasons]);
+  useEffect(() => {
+    const cancelLibraryListener = EventsOn("library:changed", () => {
+      if (!libraryRefreshRunningRef.current && libraryPreviewRoot) {
+        void refreshLibraryPreview();
+      }
+    });
+    return () => cancelLibraryListener();
+  }, [libraryPreviewRoot, rows, format, customNaming, quotes]);
   useEffect(() => {
     const cancelFolderListener = EventsOn("folder:changed", () => {
       folderRefreshPendingRef.current = true;
@@ -1178,7 +1244,14 @@ export default function App() {
   );
   const movieSelectionInvalid = activeTemplateKind === "movie" && ready !== 1;
   const selectedSeasonRangeIssue = useMemo(() => {
-    if (activeTemplateKind === "movie") return null;
+    if (
+      !shouldApplyEpisodeRangeValidation(
+        libraryPreviewActive,
+        activeTemplateKind === "movie",
+      )
+    ) {
+      return null;
+    }
     const selectedDetail = seasonDetails.find((item) => item.season === season);
     return seasonEpisodeRangeIssue(
       rows
@@ -1190,7 +1263,7 @@ export default function App() {
       selectedDetail?.episodes ?? 0,
       season,
     );
-  }, [activeTemplateKind, rows, season, seasonDetails]);
+  }, [activeTemplateKind, libraryPreviewActive, rows, season, seasonDetails]);
   const footerOverrideDetails = useMemo(() => {
     if (!selectedSeasonRangeIssue || !importedEvidence) return null;
     const selectedDetail = seasonDetails.find((item) => item.season === season);
@@ -1273,7 +1346,12 @@ export default function App() {
       provider: provider.name,
       rows,
     });
+  const recursiveActionBlocked = libraryActionBlocked(
+    libraryPreviewActive,
+    detectedSeasons,
+  );
   const hasPendingRenames =
+    !recursiveActionBlocked &&
     customTemplateValid &&
     folderOrganizationTemplateValid &&
     !seasonMismatch &&
@@ -1338,6 +1416,9 @@ export default function App() {
   const renameActionMessage = useMemo(() => {
     if (!rows.length) {
       return "Add media to begin";
+    }
+    if (recursiveActionBlocked) {
+      return "Recursive library preview is read-only. Load files without subfolders to rename or organize them.";
     }
 
     if (ready === 0) {
@@ -1648,7 +1729,10 @@ export default function App() {
     });
     return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
   }, [movieFormat, movieCustomNaming, title, filenameTemplateContext]);
-  async function applyFolderResult(result: any) {
+  async function applyFolderResult(
+    result: any,
+    preserveDetectedSubtitlePreference = false,
+  ) {
     if (!result) return;
     const preserveProviderMetadataOnMediaImport = Boolean(
       selectedHit && seasonDetails.some((item) => item.episodes > 0),
@@ -1657,7 +1741,9 @@ export default function App() {
     const providerDetectedSeasonsBeforeImport = detectedSeasons;
     const providerSelectedSeasonBeforeImport = season;
     const providerTitleBeforeImport = title;
-    detectedSubtitlesIgnoredRef.current = false;
+    if (!preserveDetectedSubtitlePreference) {
+      detectedSubtitlesIgnoredRef.current = false;
+    }
 
     setFolderWatchActive(Boolean(result.watchFolder));
 
@@ -1733,7 +1819,16 @@ export default function App() {
       finalRows = enrichedRows;
     }
 
-    setRows(finalRows);
+    const readOnlyMultiSeason =
+      libraryPreviewActive &&
+      new Set(
+        enrichedRows
+          .map((row) => row.detectedSeason || row.detectedFolderSeason || 0)
+          .filter((value) => value > 0),
+      ).size > 1;
+    setRows(
+      readOnlyMultiSeason ? preserveReadOnlyLibraryNames(finalRows) : finalRows,
+    );
     if ((result.subtitleMatched || 0) > 0) {
       setPendingSubtitleRows(finalRows);
       setPendingSubtitleMatched(result.subtitleMatched || 0);
@@ -1777,6 +1872,12 @@ export default function App() {
   }
 
   async function chooseFiles() {
+    await api.stopLibraryPreviewWatcher();
+    setLibraryPreviewActive(false);
+    setLibraryPreviewRoot("");
+    setLibrarySummary(null);
+    librarySelectedPathsRef.current = [];
+    librarySelectedFoldersRef.current = [];
     try {
       const result = await api.pickFiles();
       if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
@@ -1854,6 +1955,7 @@ export default function App() {
   function ignoreDetectedSubtitles() {
     if (subtitleDialogMode !== "detected") return;
     detectedSubtitlesIgnoredRef.current = true;
+    if (libraryPreviewActive) setLibrarySubtitleState("ignored");
     setRows((current) => applyDetectedSubtitlePreference(current, true));
     closeSubtitleDialog();
     setStatus("Loaded video files without external subtitles.");
@@ -1861,6 +1963,7 @@ export default function App() {
   function keepDetectedSubtitles() {
     if (subtitleDialogMode !== "detected") return;
     detectedSubtitlesIgnoredRef.current = false;
+    if (libraryPreviewActive) setLibrarySubtitleState("resolved");
     closeSubtitleDialog();
     setStatus(
       `Kept ${pendingSubtitleMatched} detected subtitle file${pendingSubtitleMatched === 1 ? "" : "s"} as detected.`,
@@ -1902,6 +2005,9 @@ export default function App() {
         );
         setRows(Array.isArray(preview) ? preview : localizedRows);
       }
+      if (!subtitleOnly && libraryPreviewActive) {
+        setLibrarySubtitleState("resolved");
+      }
       setSubtitleLanguageOpen(false);
       setPendingSubtitleRows(null);
       setPendingSubtitleContext(null);
@@ -1916,7 +2022,118 @@ export default function App() {
       playErrorSound();
     }
   }
+  async function applyLibraryPreview(
+    preview: LibraryScanPreview,
+    preserveSubtitleDecision = false,
+  ) {
+    const evidence = Array.isArray(preview.evidence) ? preview.evidence : [];
+    const result = preview.scanResult;
+    libraryEvidenceRef.current = evidence;
+    const enriched = enrichLibraryRows(
+      result.rows || [],
+      evidence,
+    ) as FilenameRow[];
+    await applyFolderResult(
+      { ...result, rows: enriched, watchFolder: false },
+      preserveSubtitleDecision,
+    );
+    setLibraryPreviewRoot(preview.root);
+    setLibraryPreviewActive(true);
+    setLibrarySubtitleState(
+      subtitleStateAfterLibraryRefresh(
+        preserveSubtitleDecision,
+        detectedSubtitlesIgnoredRef.current,
+        result.subtitleMatched || 0,
+      ),
+    );
+    setLibrarySummary({
+      ...preview.summary,
+      directoriesScanned: sourceFolderCount(preview.evidence),
+      subtitleMatched: result.subtitleMatched || 0,
+      subtitleUnmatched: result.subtitleUnmatched || 0,
+    });
+    await api.startLibraryPreviewWatcher(preview.root, true);
+    setStatus(
+      result.selectedSeason === 0
+        ? `Recursive preview loaded ${enriched.length} videos across multiple seasons.`
+        : `Recursive preview loaded ${enriched.length} videos from ${sourceFolderCount(preview.evidence)} source folder${sourceFolderCount(preview.evidence) === 1 ? "" : "s"}.`,
+    );
+  }
+  async function chooseLibraryFolder() {
+    setStatus("Scanning the selected folder and subfolders…");
+    try {
+      const preview = (await api.pickLibraryFolder(true)) as LibraryScanPreview;
+      if (!preview?.scanResult?.rows?.length) {
+        setStatus("Folder selection cancelled.");
+        return;
+      }
+      setLibraryReviewPreview(preview);
+      setLibraryReviewOpen(true);
+      setStatus(
+        `Review ${preview.scanResult.rows.length} discovered video files before loading.`,
+      );
+    } catch (error) {
+      setStatus(`Library preview failed: ${cleanStatusError(error)}`);
+      playErrorSound();
+    }
+  }
+  async function confirmLibraryReview(selectedPaths: string[]) {
+    if (!libraryReviewPreview) return;
+    const selectedPreview = buildSelectedLibraryPreview(
+      libraryReviewPreview,
+      selectedPaths,
+      detectedSubtitlesIgnoredRef.current,
+    ) as LibraryScanPreview;
+    if (!selectedPreview.scanResult.rows.length) return;
+    librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
+      (row) => row.fullPath,
+    );
+    librarySelectedFoldersRef.current = selectedLibrarySourceFolders(
+      libraryReviewPreview,
+      selectedPaths,
+    );
+    setLibraryReviewOpen(false);
+    setLibraryReviewPreview(null);
+    await api.stopFolderWatch();
+    setFolderWatchActive(false);
+    await applyLibraryPreview(selectedPreview);
+  }
+  function cancelLibraryReview() {
+    setLibraryReviewOpen(false);
+    setLibraryReviewPreview(null);
+    setStatus("Library selection cancelled. Existing files were not changed.");
+  }
+  async function refreshLibraryPreview() {
+    if (!libraryPreviewRoot || libraryRefreshRunningRef.current) return;
+    libraryRefreshRunningRef.current = true;
+    try {
+      const preview = (await api.previewLibraryFolder(
+        libraryPreviewRoot,
+        true,
+      )) as LibraryScanPreview;
+      const selectedPreview = buildRefreshedLibrarySelection(
+        preview,
+        librarySelectedPathsRef.current,
+        librarySelectedFoldersRef.current,
+        detectedSubtitlesIgnoredRef.current,
+      ) as LibraryScanPreview;
+      librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
+        (row) => row.fullPath,
+      );
+      await applyLibraryPreview(selectedPreview, true);
+    } catch (error) {
+      setStatus(`Library preview refresh failed: ${cleanStatusError(error)}`);
+    } finally {
+      libraryRefreshRunningRef.current = false;
+    }
+  }
   async function chooseFolder() {
+    await api.stopLibraryPreviewWatcher();
+    setLibraryPreviewActive(false);
+    setLibraryPreviewRoot("");
+    setLibrarySummary(null);
+    librarySelectedPathsRef.current = [];
+    librarySelectedFoldersRef.current = [];
     try {
       const result = await api.pickFolder();
       if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
@@ -2215,7 +2432,17 @@ export default function App() {
     windowBlurredRef.current = false;
     setManualFolderRefreshing(false);
     setFolderWatchActive(false);
+    setLibraryPreviewActive(false);
+    setLibraryPreviewRoot("");
+    setLibrarySummary(null);
+    setLibrarySubtitleState("none");
+    libraryEvidenceRef.current = [];
+    librarySelectedPathsRef.current = [];
+    librarySelectedFoldersRef.current = [];
+    setLibraryReviewOpen(false);
+    setLibraryReviewPreview(null);
     void api.stopFolderWatch();
+    void api.stopLibraryPreviewWatcher();
 
     const table = document.querySelector<HTMLElement>(
       "[data-filename-table-scroll]",
@@ -4213,7 +4440,7 @@ export default function App() {
           <section className="app-canvas-bg grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] bg-[var(--bg)] px-[10px] pt-2 pb-[10px]">
             <LibraryHeader
               hasRows={rows.length > 0}
-              ready={selectedSeasonRangeIssue ? 0 : ready}
+              ready={ready}
               clearDisabled={!rows.length}
               refreshDisabled={
                 !folderWatchActive ||
@@ -4226,39 +4453,55 @@ export default function App() {
               onAddFiles={chooseFiles}
               onAddFolder={chooseFolder}
               onAddSubtitleFolder={chooseSubtitleFolder}
+              includeSubfolders={includeSubfolders}
+              onIncludeSubfoldersChange={setIncludeSubfolders}
+              onAddLibraryFolder={chooseLibraryFolder}
             />
 
-            <FilenameTable
-              rows={rows}
-              columnWidths={columnWidths}
-              allRowsIncluded={allRowsIncluded}
-              someRowsIncluded={someRowsIncluded}
-              onToggleAll={(includeAll) => {
-                setRows((current) =>
-                  current.map((row) => ({
-                    ...row,
-                    included: includeAll,
-                  })),
-                );
-              }}
-              onToggleRow={(index, checked) => {
-                setRows((current) =>
-                  current.map((row, rowIndex) =>
-                    rowIndex === index
-                      ? {
-                          ...row,
-                          included: checked,
-                        }
-                      : row,
-                  ),
-                );
-              }}
-              onEpisodeTitleChange={(index, episodeTitle) =>
-                void updateEpisodeTitle(index, episodeTitle)
-              }
-              onColumnResize={startColumnResize}
-              onAddMedia={() => void chooseFolder()}
-            />
+            <div className={recursivePreviewCanvasClass(librarySummary)}>
+              {librarySummary ? (
+                <LibraryScanSummary
+                  summary={librarySummary}
+                  multipleSeasons={detectedSeasons.length > 1}
+                  subtitleState={librarySubtitleState}
+                />
+              ) : null}
+              <FilenameTable
+                rows={rows}
+                showSourceContext={shouldShowRowSourceContext(
+                  libraryPreviewActive,
+                  librarySummary?.directoriesScanned || 0,
+                )}
+                columnWidths={columnWidths}
+                allRowsIncluded={allRowsIncluded}
+                someRowsIncluded={someRowsIncluded}
+                onToggleAll={(includeAll) => {
+                  setRows((current) =>
+                    current.map((row) => ({
+                      ...row,
+                      included: includeAll,
+                    })),
+                  );
+                }}
+                onToggleRow={(index, checked) => {
+                  setRows((current) =>
+                    current.map((row, rowIndex) =>
+                      rowIndex === index
+                        ? {
+                            ...row,
+                            included: checked,
+                          }
+                        : row,
+                    ),
+                  );
+                }}
+                onEpisodeTitleChange={(index, episodeTitle) =>
+                  void updateEpisodeTitle(index, episodeTitle)
+                }
+                onColumnResize={startColumnResize}
+                onAddMedia={() => void chooseFolder()}
+              />
+            </div>
           </section>
         </main>
 
@@ -4486,6 +4729,13 @@ export default function App() {
                 `Continuing with Season ${mismatchSeason}.`,
             );
           }}
+        />
+        <LibraryReviewDialog
+          open={libraryReviewOpen}
+          preview={libraryReviewPreview}
+          subtitlesIgnored={detectedSubtitlesIgnoredRef.current}
+          onCancel={cancelLibraryReview}
+          onLoad={(selectedPaths) => void confirmLibraryReview(selectedPaths)}
         />
         <SubtitleLanguageDialog
           open={subtitleLanguageOpen}

@@ -1,3 +1,30 @@
+export namespace libraryscan {
+	
+	export class Summary {
+	    directoriesScanned: number;
+	    videosFound: number;
+	    subtitlesFound: number;
+	    skippedDirectories: number;
+	    linksSkipped: number;
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Summary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.directoriesScanned = source["directoriesScanned"];
+	        this.videosFound = source["videosFound"];
+	        this.subtitlesFound = source["subtitlesFound"];
+	        this.skippedDirectories = source["skippedDirectories"];
+	        this.linksSkipped = source["linksSkipped"];
+	        this.warnings = source["warnings"];
+	    }
+	}
+
+}
+
 export namespace main {
 	
 	export class SubtitleSidecar {
@@ -102,6 +129,106 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class LibraryScanEvidence {
+	    fullPath: string;
+	    relativeDirectory?: string;
+	    folderKind?: string;
+	    detectedFolderSeason?: number;
+	    scanWarning?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LibraryScanEvidence(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.fullPath = source["fullPath"];
+	        this.relativeDirectory = source["relativeDirectory"];
+	        this.folderKind = source["folderKind"];
+	        this.detectedFolderSeason = source["detectedFolderSeason"];
+	        this.scanWarning = source["scanWarning"];
+	    }
+	}
+	export class ScanResult {
+	    rows: FileRow[];
+	    title: string;
+	    seasons: number[];
+	    selectedSeason: number;
+	    watchFolder: boolean;
+	    needsMetadata: boolean;
+	    subtitleMatched?: number;
+	    subtitleUnmatched?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScanResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rows = this.convertValues(source["rows"], FileRow);
+	        this.title = source["title"];
+	        this.seasons = source["seasons"];
+	        this.selectedSeason = source["selectedSeason"];
+	        this.watchFolder = source["watchFolder"];
+	        this.needsMetadata = source["needsMetadata"];
+	        this.subtitleMatched = source["subtitleMatched"];
+	        this.subtitleUnmatched = source["subtitleUnmatched"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class LibraryScanPreview {
+	    root: string;
+	    scanResult: ScanResult;
+	    summary: libraryscan.Summary;
+	    evidence: LibraryScanEvidence[];
+	
+	    static createFrom(source: any = {}) {
+	        return new LibraryScanPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.scanResult = this.convertValues(source["scanResult"], ScanResult);
+	        this.summary = this.convertValues(source["summary"], libraryscan.Summary);
+	        this.evidence = this.convertValues(source["evidence"], LibraryScanEvidence);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class RenamePair {
 	    old: string;
 	    new: string;
@@ -150,50 +277,7 @@ export namespace main {
 		    return a;
 		}
 	}
-	export class ScanResult {
-	    rows: FileRow[];
-	    title: string;
-	    seasons: number[];
-	    selectedSeason: number;
-	    watchFolder: boolean;
-	    needsMetadata: boolean;
-	    subtitleMatched?: number;
-	    subtitleUnmatched?: number;
 	
-	    static createFrom(source: any = {}) {
-	        return new ScanResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.rows = this.convertValues(source["rows"], FileRow);
-	        this.title = source["title"];
-	        this.seasons = source["seasons"];
-	        this.selectedSeason = source["selectedSeason"];
-	        this.watchFolder = source["watchFolder"];
-	        this.needsMetadata = source["needsMetadata"];
-	        this.subtitleMatched = source["subtitleMatched"];
-	        this.subtitleUnmatched = source["subtitleUnmatched"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
 	export class Settings {
 	    theme: string;
 	    baseColor: string;
