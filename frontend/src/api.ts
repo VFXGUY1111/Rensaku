@@ -4,6 +4,13 @@ export const api = {
   maximize: () => app()?.WindowToggleMaximise(),
   close: () => app()?.WindowClose(),
   pickFolder: () => app()?.PickFolder(),
+  pickLibraryFolder: (recursive: boolean) =>
+    app()?.PickLibraryFolder(recursive),
+  previewLibraryFolder: (root: string, recursive: boolean) =>
+    app()?.PreviewLibraryFolder(root, recursive),
+  startLibraryPreviewWatcher: (root: string, recursive: boolean) =>
+    app()?.StartLibraryPreviewWatcher(root, recursive),
+  stopLibraryPreviewWatcher: () => app()?.StopLibraryPreviewWatcher(),
   pickFiles: () => app()?.PickFiles(),
   pickSubtitleFolder: (rows: any, language: string) =>
     app()?.PickSubtitleFolder(rows, language),

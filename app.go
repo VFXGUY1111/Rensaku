@@ -46,8 +46,9 @@ type App struct {
 	aniDBUDPStatus  string
 	aniDBUDPMessage string
 
-	watcherMu sync.Mutex
-	watcher   *folderwatch.Watcher
+	watcherMu      sync.Mutex
+	watcher        *folderwatch.Watcher
+	libraryWatcher *folderwatch.Watcher
 }
 type SubtitleSidecar struct {
 	Original string `json:"original"`
@@ -195,6 +196,15 @@ func NewApp(version string) *App {
 			)
 		},
 	)
+	app.libraryWatcher = folderwatch.New(
+		450*time.Millisecond,
+		func(path string) {
+			if app.ctx == nil {
+				return
+			}
+			runtime.EventsEmit(app.ctx, "library:changed", path)
+		},
+	)
 
 	return app
 }
@@ -240,6 +250,7 @@ func (a *App) Startup(ctx context.Context) {
 
 func (a *App) Shutdown(context.Context) {
 	a.stopFolderWatcher()
+	a.StopLibraryPreviewWatcher()
 	a.aniDBPasswordMu.Lock()
 	a.aniDBPassword = ""
 	a.aniDBPasswordMu.Unlock()
@@ -1036,7 +1047,7 @@ func scanFolderContents(dir string) (ScanResult, error) {
 		}
 	}
 	if len(names) == 0 {
-		return ScanResult{}, errors.New("the selected folder does not contain video files")
+		return ScanResult{}, errors.New("No supported video files were found directly in the selected folder. Enable “Include media in subfolders” to scan nested folders.")
 	}
 	sort.Strings(names)
 	paths := make([]string, len(names))

@@ -41,7 +41,11 @@ export function PickFiles():Promise<main.ScanResult>;
 
 export function PickFolder():Promise<main.ScanResult>;
 
+export function PickLibraryFolder(arg1:boolean):Promise<main.LibraryScanPreview>;
+
 export function PickSubtitleFolder(arg1:Array<main.FileRow>,arg2:string):Promise<main.ScanResult>;
+
+export function PreviewLibraryFolder(arg1:string,arg2:boolean):Promise<main.LibraryScanPreview>;
 
 export function RefreshCurrentFolder():Promise<main.ScanResult>;
 
@@ -61,9 +65,13 @@ export function SetAniDBSessionPassword(arg1:string):Promise<void>;
 
 export function SettingsPath():Promise<string>;
 
+export function StartLibraryPreviewWatcher(arg1:string,arg2:boolean):Promise<void>;
+
 export function Startup(arg1:context.Context):Promise<void>;
 
 export function StopFolderWatch():Promise<void>;
+
+export function StopLibraryPreviewWatcher():Promise<void>;
 
 export function Undo():Promise<void>;
 

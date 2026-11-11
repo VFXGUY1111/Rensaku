@@ -1,17 +1,18 @@
 import { Fragment, useEffect, useState } from "react";
-import { Captions } from "lucide-react";
+import { AlertTriangle, Captions, FolderTree } from "lucide-react";
 import { AppCheckbox } from "./AppCheckbox";
 import type { FilenameRow } from "../types/filename";
 
 type FilenameTableRowProps = {
   row: FilenameRow;
   index: number;
+  showSourceContext: boolean;
   onIncludedChange: (index: number, checked: boolean) => void;
   onEpisodeTitleChange: (index: number, episodeTitle: string) => void;
 };
 
 const rowClass =
-  "base-color-table-row grid! h-[35px]! w-full! min-w-[var(--table-min-width)]! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[var(--bg)]! text-[12.5px]! text-[var(--text)]! even:bg-[color-mix(in_srgb,var(--surface)_12%,var(--bg))]! hover:bg-[var(--surface-hover)]!";
+  "base-color-table-row grid! w-full! min-w-[var(--table-min-width)]! grid-cols-[var(--table-columns)]! items-center! border-b! border-[var(--border)]! bg-[var(--bg)]! text-[12.5px]! text-[var(--text)]! even:bg-[color-mix(in_srgb,var(--surface)_12%,var(--bg))]! hover:bg-[var(--surface-hover)]!";
 
 const cellClass =
   "block! min-w-0! overflow-hidden! px-[8px]! whitespace-nowrap! text-ellipsis!";
@@ -25,6 +26,7 @@ const episodeInputClass =
 export function FilenameTableRow({
   row,
   index,
+  showSourceContext,
   onIncludedChange,
   onEpisodeTitleChange,
 }: FilenameTableRowProps) {
@@ -37,7 +39,9 @@ export function FilenameTableRow({
 
   return (
     <Fragment>
-      <div className={rowClass}>
+      <div
+        className={`${rowClass} ${showSourceContext && row.relativeDirectory ? "min-h-[47px]! py-[3px]!" : "h-[35px]!"}`}
+      >
         <span
           className={`${stickyCellClass} left-0! grid! place-items-center!`}
         >
@@ -55,7 +59,27 @@ export function FilenameTableRow({
         </span>
 
         <span className={cellClass} title={row.original}>
-          {row.original}
+          <span className="flex min-w-0 items-center gap-1.5">
+            {row.scanWarning ? (
+              <AlertTriangle
+                className="h-[13px]! w-[13px]! shrink-0 text-[#e8b449]!"
+                aria-label={row.scanWarning}
+              />
+            ) : showSourceContext && row.relativeDirectory ? (
+              <FolderTree className="h-[13px]! w-[13px]! shrink-0 text-[var(--muted)]!" />
+            ) : null}
+            <span className="min-w-0 overflow-hidden text-ellipsis">
+              {row.original}
+            </span>
+          </span>
+          {showSourceContext && row.relativeDirectory ? (
+            <small
+              className="block overflow-hidden text-ellipsis text-[10px] text-[var(--muted)]"
+              title={row.relativeDirectory}
+            >
+              {row.relativeDirectory}
+            </small>
+          ) : null}
         </span>
 
         <span className="min-w-0! px-[7px]! py-[3px]!">

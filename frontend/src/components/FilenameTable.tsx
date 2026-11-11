@@ -10,6 +10,7 @@ import type {
 
 type FilenameTableProps = {
   rows: FilenameRow[];
+  showSourceContext: boolean;
   columnWidths: FilenameColumnWidths;
   allRowsIncluded: boolean;
   someRowsIncluded: boolean;
@@ -50,6 +51,7 @@ function ColumnResizer({
 
 export function FilenameTable({
   rows,
+  showSourceContext,
   columnWidths,
   allRowsIncluded,
   someRowsIncluded,
@@ -169,6 +171,7 @@ export function FilenameTable({
               key={row.fullPath}
               row={row}
               index={index}
+              showSourceContext={showSourceContext}
               onIncludedChange={onToggleRow}
               onEpisodeTitleChange={onEpisodeTitleChange}
             />

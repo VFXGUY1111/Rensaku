@@ -74,8 +74,16 @@ export function PickFolder() {
   return window['go']['main']['App']['PickFolder']();
 }
 
+export function PickLibraryFolder(arg1) {
+  return window['go']['main']['App']['PickLibraryFolder'](arg1);
+}
+
 export function PickSubtitleFolder(arg1, arg2) {
   return window['go']['main']['App']['PickSubtitleFolder'](arg1, arg2);
+}
+
+export function PreviewLibraryFolder(arg1, arg2) {
+  return window['go']['main']['App']['PreviewLibraryFolder'](arg1, arg2);
 }
 
 export function RefreshCurrentFolder() {
@@ -114,12 +122,20 @@ export function SettingsPath() {
   return window['go']['main']['App']['SettingsPath']();
 }
 
+export function StartLibraryPreviewWatcher(arg1, arg2) {
+  return window['go']['main']['App']['StartLibraryPreviewWatcher'](arg1, arg2);
+}
+
 export function Startup(arg1) {
   return window['go']['main']['App']['Startup'](arg1);
 }
 
 export function StopFolderWatch() {
   return window['go']['main']['App']['StopFolderWatch']();
+}
+
+export function StopLibraryPreviewWatcher() {
+  return window['go']['main']['App']['StopLibraryPreviewWatcher']();
 }
 
 export function Undo() {
