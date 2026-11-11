@@ -86,13 +86,14 @@ func TestInspectLibraryOrganizationPlanReportsExistingAndDuplicateTargets(t *tes
 }
 
 func stringsUpperPath(value string) string {
-	result := []rune(value)
-	for index, current := range result {
+	base := filepath.Base(value)
+	upper := []rune(base)
+	for index, current := range upper {
 		if current >= 'a' && current <= 'z' {
-			result[index] = current - ('a' - 'A')
+			upper[index] = current - ('a' - 'A')
 		}
 	}
-	return string(result)
+	return filepath.Join(filepath.Dir(value), string(upper))
 }
 
 func TestInspectLibraryOrganizationPlanDetectsSelectedSourceTarget(t *testing.T) {
