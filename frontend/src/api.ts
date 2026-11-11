@@ -1,3 +1,7 @@
+import type {
+  OrganizationPlanCandidate,
+  OrganizationPlanInspection,
+} from "./types/filename";
 const app = () => (window as any).go?.main?.App;
 export const api = {
   minimize: () => app()?.WindowMinimise(),
@@ -11,6 +15,12 @@ export const api = {
   startLibraryPreviewWatcher: (root: string, recursive: boolean) =>
     app()?.StartLibraryPreviewWatcher(root, recursive),
   stopLibraryPreviewWatcher: () => app()?.StopLibraryPreviewWatcher(),
+  inspectLibraryOrganizationPlan: (
+    root: string,
+    candidates: OrganizationPlanCandidate[],
+    behavior: "stop" | "skip" | "suffix",
+  ): Promise<OrganizationPlanInspection> =>
+    app()?.InspectLibraryOrganizationPlan(root, candidates, behavior),
   pickFiles: () => app()?.PickFiles(),
   pickSubtitleFolder: (rows: any, language: string) =>
     app()?.PickSubtitleFolder(rows, language),

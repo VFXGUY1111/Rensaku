@@ -229,6 +229,76 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class OrganizationPlanCandidate {
+	    sourcePath: string;
+	    targetPath: string;
+	    kind?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OrganizationPlanCandidate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourcePath = source["sourcePath"];
+	        this.targetPath = source["targetPath"];
+	        this.kind = source["kind"];
+	    }
+	}
+	export class OrganizationPlanConflict {
+	    code: string;
+	    sourcePath: string;
+	    targetPath: string;
+	    message: string;
+	    suggestedTarget?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OrganizationPlanConflict(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.sourcePath = source["sourcePath"];
+	        this.targetPath = source["targetPath"];
+	        this.message = source["message"];
+	        this.suggestedTarget = source["suggestedTarget"];
+	    }
+	}
+	export class OrganizationPlanInspection {
+	    root: string;
+	    conflicts: OrganizationPlanConflict[];
+	    safe: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new OrganizationPlanInspection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.conflicts = this.convertValues(source["conflicts"], OrganizationPlanConflict);
+	        this.safe = source["safe"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class RenamePair {
 	    old: string;
 	    new: string;

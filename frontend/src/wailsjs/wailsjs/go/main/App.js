@@ -38,6 +38,10 @@ export function HasSavedAniDBSessionPassword() {
   return window['go']['main']['App']['HasSavedAniDBSessionPassword']();
 }
 
+export function InspectLibraryOrganizationPlan(arg1, arg2, arg3) {
+  return window['go']['main']['App']['InspectLibraryOrganizationPlan'](arg1, arg2, arg3);
+}
+
 export function LoadEpisodes(arg1, arg2, arg3) {
   return window['go']['main']['App']['LoadEpisodes'](arg1, arg2, arg3);
 }

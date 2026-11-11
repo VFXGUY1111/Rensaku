@@ -80,3 +80,22 @@ export type LibraryReviewGroup = {
   label: string;
   rows: FilenameRow[];
 };
+
+export type OrganizationPlanInspectionConflict = {
+  code: string;
+  sourcePath: string;
+  targetPath: string;
+  message: string;
+  suggestedTarget?: string;
+};
+export type OrganizationPlanInspection = {
+  root: string;
+  conflicts: OrganizationPlanInspectionConflict[];
+  safe: boolean;
+};
+
+export type OrganizationPlanCandidate = {
+  sourcePath: string;
+  targetPath: string;
+  kind?: string;
+};

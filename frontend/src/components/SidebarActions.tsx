@@ -5,6 +5,9 @@ type SidebarActionsProps = {
   hasPendingRenames: boolean;
   actionLabel: string;
   canUndo: boolean;
+  showOrganizationPlan: boolean;
+  organizationPlanLoading: boolean;
+  onPreviewOrganizationPlan: () => void;
   onRename: () => void;
   onUndo: () => void;
 };
@@ -18,6 +21,9 @@ export function SidebarActions({
   hasPendingRenames,
   actionLabel,
   canUndo,
+  showOrganizationPlan,
+  organizationPlanLoading,
+  onPreviewOrganizationPlan,
   onRename,
   onUndo,
 }: SidebarActionsProps) {
@@ -28,15 +34,26 @@ export function SidebarActions({
       : "text-[var(--muted)]!";
 
   return (
-    <div className="app-canvas-bg grid min-w-0 content-end grid-rows-[auto_auto_auto] gap-[10px] border-t border-[var(--border)] bg-[var(--bg)] px-[14px] pt-[8px] pb-[10px]">
+    <div className="app-canvas-bg grid min-w-0 content-end grid-rows-[auto_auto_auto_auto] gap-[10px] border-t border-[var(--border)] bg-[var(--bg)] px-[14px] pt-[8px] pb-[10px]">
       <p
         className={`m-0 mb-[2px]! text-[12px] ${messageClass}`}
         aria-live="polite"
       >
         {message}
       </p>
+      {showOrganizationPlan ? (
+        <button
+          className={primaryClass}
+          disabled={organizationPlanLoading}
+          onClick={onPreviewOrganizationPlan}
+        >
+          {organizationPlanLoading
+            ? "Inspecting plan..."
+            : "Preview organization plan"}
+        </button>
+      ) : null}
       <button
-        className={primaryClass}
+        className={showOrganizationPlan ? buttonClass : primaryClass}
         disabled={!hasPendingRenames}
         onClick={onRename}
       >
