@@ -1,0 +1,60 @@
+import type { FilenameRow } from "../types/filename";
+
+export type OrganizationSeasonSource =
+  "filename" | "folder" | "both" | "unresolved";
+export type OrganizationPlanAction =
+  "rename" | "move" | "rename-and-move" | "unchanged" | "skipped" | "blocked";
+export type LibraryOrganizationSubtitlePlan = {
+  sourcePath: string;
+  sourceName: string;
+  proposedName: string;
+  proposedPath: string;
+  conflicts: string[];
+};
+export type LibraryOrganizationPlanRow = {
+  sourcePath: string;
+  sourceName: string;
+  effectiveSeason?: number;
+  seasonSource: OrganizationSeasonSource;
+  proposedName: string;
+  relativeDestination: string;
+  proposedPath: string;
+  action: OrganizationPlanAction;
+  conflicts: string[];
+  subtitlePlans: LibraryOrganizationSubtitlePlan[];
+};
+export type LibraryOrganizationPlan = {
+  rows: LibraryOrganizationPlanRow[];
+  counts: {
+    total: number;
+    rename: number;
+    move: number;
+    renameAndMove: number;
+    unchanged: number;
+    skipped: number;
+    blocked: number;
+  };
+  hasBlockingConflicts: boolean;
+};
+export function classifyOrganizationPlanAction(
+  sourcePath: string,
+  proposedPath: string,
+  sourceName: string,
+  proposedName: string,
+): OrganizationPlanAction;
+export function normalizeOrganizationPath(value: string): string;
+export function resolveOrganizationSeason(row: FilenameRow): {
+  season?: number;
+  source: OrganizationSeasonSource;
+  conflict: string;
+};
+export function buildLibraryOrganizationPlan(options: {
+  root: string;
+  rows: FilenameRow[];
+  title: string;
+  provider: string;
+  filenameTemplate: string;
+  folderTemplate: string;
+  quotes?: boolean;
+  conflictBehavior?: "stop" | "skip" | "suffix";
+}): LibraryOrganizationPlan;

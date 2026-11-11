@@ -1,0 +1,268 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildLibraryOrganizationPlan,
+  classifyOrganizationPlanAction,
+  resolveOrganizationSeason,
+} from "./libraryOrganizationPlan.js";
+
+const defaults = {
+  root: "C:/Anime",
+  title: "Jujutsu Kaisen",
+  provider: "TVmaze",
+  filenameTemplate:
+    "{series_title} S{season:02} E{episode:02} - {episode_title}.{extension}",
+  folderTemplate: "{series_title}/Season {season:02}",
+};
+function row(overrides = {}) {
+  return {
+    original: "Jujutsu Kaisen E01.mkv",
+    newName: "Jujutsu Kaisen E01.mkv",
+    fullPath: "C:/Anime/Downloads/Jujutsu Kaisen E01.mkv",
+    included: true,
+    episode: 1,
+    detectedEpisode: 1,
+    episodeTitle: "Ryomen Sukuna",
+    detectedSeason: 1,
+    ...overrides,
+  };
+}
+
+test("resolves matching filename and folder season evidence", () => {
+  assert.deepEqual(
+    resolveOrganizationSeason(
+      row({ detectedSeason: 2, detectedFolderSeason: 2 }),
+    ),
+    { season: 2, source: "both", conflict: "" },
+  );
+});
+
+test("uses folder-only season evidence", () => {
+  assert.deepEqual(
+    resolveOrganizationSeason(
+      row({ detectedSeason: 0, detectedFolderSeason: 2 }),
+    ),
+    { season: 2, source: "folder", conflict: "" },
+  );
+});
+
+test("blocks conflicting and missing season evidence", () => {
+  assert.match(
+    resolveOrganizationSeason(
+      row({ detectedSeason: 1, detectedFolderSeason: 2 }),
+    ).conflict,
+    /conflicts/,
+  );
+  assert.match(
+    resolveOrganizationSeason(
+      row({ detectedSeason: 0, detectedFolderSeason: 0 }),
+    ).conflict,
+    /could not be determined/,
+  );
+});
+
+test("plans different filenames and destinations for two seasons", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows: [
+      row(),
+      row({
+        original: "Jujutsu Kaisen E01 Second.mkv",
+        fullPath: "C:/Anime/Downloads/Jujutsu Kaisen E01 Second.mkv",
+        detectedSeason: 2,
+      }),
+    ],
+  });
+  assert.equal(
+    plan.rows[0].proposedName,
+    "Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+  );
+  assert.equal(
+    plan.rows[1].proposedName,
+    "Jujutsu Kaisen S02 E01 - Ryomen Sukuna.mkv",
+  );
+  assert.equal(plan.rows[0].relativeDestination, "Jujutsu Kaisen/Season 01");
+  assert.equal(plan.rows[1].relativeDestination, "Jujutsu Kaisen/Season 02");
+  assert.equal(plan.counts.renameAndMove, 2);
+});
+
+test("excludes deselected rows and does not mutate inputs", () => {
+  const selected = row();
+  const deselected = row({ original: "E02.mkv", included: false, episode: 2 });
+  const before = structuredClone([selected, deselected]);
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows: [selected, deselected],
+  });
+  assert.equal(plan.rows.length, 1);
+  assert.deepEqual([selected, deselected], before);
+});
+
+test("same filename in different season directories is not a conflict", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    filenameTemplate: "Episode {episode:02}.{extension}",
+    rows: [
+      row({ fullPath: "C:/Anime/S1/a.mkv", detectedSeason: 1 }),
+      row({ fullPath: "C:/Anime/S2/b.mkv", detectedSeason: 2 }),
+    ],
+  });
+  assert.equal(plan.counts.blocked, 0);
+  assert.notEqual(plan.rows[0].proposedPath, plan.rows[1].proposedPath);
+});
+
+test("same complete target path blocks every colliding row", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows: [
+      row({ original: "a.mkv", fullPath: "C:/Anime/A/a.mkv" }),
+      row({ original: "b.mkv", fullPath: "C:/Anime/B/b.mkv" }),
+    ],
+  });
+  assert.equal(plan.counts.blocked, 2);
+  assert.equal(plan.hasBlockingConflicts, true);
+  assert.match(plan.rows[0].conflicts.at(-1), /same complete target path/);
+});
+
+test("classifies unchanged rename move and combined actions", () => {
+  const unchanged = buildLibraryOrganizationPlan({
+    ...defaults,
+    root: "C:/Anime",
+    filenameTemplate: "Episode 01.mkv",
+    folderTemplate: "Season 01",
+    rows: [
+      row({
+        original: "Episode 01.mkv",
+        fullPath: "C:/Anime/Season 01/Episode 01.mkv",
+      }),
+    ],
+  });
+  assert.equal(unchanged.rows[0].action, "unchanged");
+
+  const renamed = buildLibraryOrganizationPlan({
+    ...defaults,
+    root: "C:/Anime",
+    folderTemplate: "Season 01",
+    rows: [row({ fullPath: "C:/Anime/Season 01/Jujutsu Kaisen E01.mkv" })],
+  });
+  assert.equal(renamed.rows[0].action, "rename");
+
+  const moved = buildLibraryOrganizationPlan({
+    ...defaults,
+    filenameTemplate: "Jujutsu Kaisen E01.mkv",
+    rows: [row()],
+  });
+  assert.equal(moved.rows[0].action, "move");
+});
+
+test("plans matched subtitles beside the proposed video", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows: [
+      row({
+        subtitleSidecars: [
+          {
+            original: "Jujutsu Kaisen E01.en.ass",
+            fullPath: "C:/Anime/Downloads/Jujutsu Kaisen E01.en.ass",
+            language: "en",
+            flags: "forced",
+            matched: true,
+          },
+        ],
+      }),
+    ],
+  });
+  assert.equal(
+    plan.rows[0].subtitlePlans[0].proposedName,
+    "Jujutsu Kaisen S01 E01 - Ryomen Sukuna.en.forced.ass",
+  );
+  assert.match(plan.rows[0].subtitlePlans[0].proposedPath, /Season 01/);
+});
+
+test("invalid folder templates block the plan", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    folderTemplate: "../Outside",
+    rows: [row()],
+  });
+  assert.equal(plan.rows[0].action, "blocked");
+  assert.match(plan.rows[0].conflicts.join(" "), /cannot leave/);
+});
+
+test("preserves video extensions in proposed names and target paths", () => {
+  for (const extension of ["mkv", "mp4"]) {
+    const plan = buildLibraryOrganizationPlan({
+      ...defaults,
+      rows: [
+        row({
+          original: `Jujutsu Kaisen E01.${extension}`,
+          fullPath: `C:/Anime/Downloads/Jujutsu Kaisen E01.${extension}`,
+        }),
+      ],
+    });
+    assert.equal(
+      plan.rows[0].proposedName,
+      `Jujutsu Kaisen S01 E01 - Ryomen Sukuna.${extension}`,
+    );
+    assert.match(plan.rows[0].proposedPath, new RegExp(`\\.${extension}$`));
+  }
+});
+
+test("does not duplicate an extension already emitted by a template", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    filenameTemplate:
+      "{series_title} S{season:02} E{episode:02} - {episode_title}.{extension}",
+    rows: [row()],
+  });
+  assert.equal(plan.rows[0].proposedName.endsWith(".mkv.mkv"), false);
+  assert.equal(plan.rows[0].proposedName.endsWith(".mkv"), true);
+});
+
+test("previews stop skip and numeric suffix collision behaviors", () => {
+  const rows = [
+    row({ original: "a.mkv", fullPath: "C:/Anime/A/a.mkv" }),
+    row({ original: "b.mkv", fullPath: "C:/Anime/B/b.mkv" }),
+  ];
+  const stopped = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows,
+    conflictBehavior: "stop",
+  });
+  assert.equal(stopped.counts.blocked, 2);
+  const skipped = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows,
+    conflictBehavior: "skip",
+  });
+  assert.equal(skipped.counts.skipped, 1);
+  assert.equal(skipped.rows[1].action, "skipped");
+  const suffixed = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows,
+    conflictBehavior: "suffix",
+  });
+  assert.equal(suffixed.counts.blocked, 0);
+  assert.match(suffixed.rows[1].proposedName, / \(2\)\.mkv$/);
+});
+
+test("reclassifies a backend-suffixed move using the final target", () => {
+  assert.equal(
+    classifyOrganizationPlanAction(
+      "C:/Anime/Downloads/Episode.mkv",
+      "C:/Anime/Season 01/Episode (2).mkv",
+      "Episode.mkv",
+      "Episode (2).mkv",
+    ),
+    "rename-and-move",
+  );
+  assert.equal(
+    classifyOrganizationPlanAction(
+      "C:/Anime/Season 01/Episode.mkv",
+      "C:/Anime/Season 01/Episode (2).mkv",
+      "Episode.mkv",
+      "Episode (2).mkv",
+    ),
+    "rename",
+  );
+});

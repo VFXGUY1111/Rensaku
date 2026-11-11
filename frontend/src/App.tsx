@@ -19,6 +19,7 @@ import { AppTitlebar } from "./components/AppTitlebar";
 import { LibraryHeader } from "./components/LibraryHeader";
 import { LibraryScanSummary } from "./components/LibraryScanSummary";
 import { LibraryReviewDialog } from "./components/LibraryReviewDialog";
+import { LibraryOrganizationPlanDialog } from "./components/LibraryOrganizationPlanDialog";
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
 import { ProviderErrorDialog } from "./components/ProviderErrorDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -99,6 +100,11 @@ import {
   sourceFolderCount,
 } from "./utils/libraryPreview.js";
 
+import {
+  buildLibraryOrganizationPlan,
+  classifyOrganizationPlanAction,
+  type LibraryOrganizationPlan,
+} from "./utils/libraryOrganizationPlan.js";
 type Config = {
   theme: string;
   baseColor: import("./utils/baseColors").BaseColorName;
@@ -824,6 +830,10 @@ export default function App() {
   const [libraryReviewPreview, setLibraryReviewPreview] =
     useState<LibraryScanPreview | null>(null);
   const [libraryReviewOpen, setLibraryReviewOpen] = useState(false);
+  const [organizationPlanOpen, setOrganizationPlanOpen] = useState(false);
+  const [organizationPlanLoading, setOrganizationPlanLoading] = useState(false);
+  const [organizationPlan, setOrganizationPlan] =
+    useState<LibraryOrganizationPlan | null>(null);
   const libraryRefreshRunningRef = useRef(false);
   const libraryEvidenceRef = useRef<LibraryScanPreview["evidence"]>([]);
   const librarySelectedPathsRef = useRef<string[]>([]);
@@ -2103,6 +2113,127 @@ export default function App() {
     setLibraryReviewPreview(null);
     setStatus("Library selection cancelled. Existing files were not changed.");
   }
+  async function previewLibraryOrganizationPlan() {
+    if (!libraryPreviewActive || !libraryPreviewRoot || organizationPlanLoading)
+      return;
+    setOrganizationPlanLoading(true);
+    setStatus("Inspecting proposed filenames and destinations...");
+    try {
+      const plan = buildLibraryOrganizationPlan({
+        root: libraryPreviewRoot,
+        rows,
+        title: title || "Series Title",
+        provider: provider.name,
+        filenameTemplate:
+          activeFormat === "custom" ? activeCustomNaming : activeFormat,
+        folderTemplate: settings.folderOrganizationTemplate,
+        quotes,
+        conflictBehavior: settings.renameConflictBehavior,
+      }) as LibraryOrganizationPlan;
+      const candidates = plan.rows.flatMap((row) =>
+        row.action === "skipped"
+          ? []
+          : [
+              {
+                sourcePath: row.sourcePath,
+                targetPath: row.proposedPath,
+                kind: "video",
+              },
+              ...row.subtitlePlans.map((subtitle) => ({
+                sourcePath: subtitle.sourcePath,
+                targetPath: subtitle.proposedPath,
+                kind: "subtitle",
+              })),
+            ],
+      );
+      const inspection = await api.inspectLibraryOrganizationPlan(
+        libraryPreviewRoot,
+        candidates,
+        settings.renameConflictBehavior,
+      );
+      const conflictsBySource = new Map<string, typeof inspection.conflicts>();
+      for (const conflict of inspection?.conflicts || []) {
+        const key = String(conflict.sourcePath || "")
+          .replace(/\\/g, "/")
+          .toLowerCase();
+        const list = conflictsBySource.get(key) || [];
+        list.push(conflict);
+        conflictsBySource.set(key, list);
+      }
+      for (const row of plan.rows) {
+        const rowKey = row.sourcePath.replace(/\\/g, "/").toLowerCase();
+        for (const conflict of conflictsBySource.get(rowKey) || []) {
+          if (conflict.code === "suffix-target" && conflict.suggestedTarget) {
+            row.proposedPath = conflict.suggestedTarget;
+            row.proposedName =
+              conflict.suggestedTarget.replace(/\\/g, "/").split("/").pop() ||
+              row.proposedName;
+            row.action = classifyOrganizationPlanAction(
+              row.sourcePath,
+              row.proposedPath,
+              row.sourceName,
+              row.proposedName,
+            );
+          } else if (conflict.code === "skipped-target") {
+            row.action = "skipped";
+            if (!row.conflicts.includes(conflict.message))
+              row.conflicts.push(conflict.message);
+          } else if (!row.conflicts.includes(conflict.message))
+            row.conflicts.push(conflict.message);
+        }
+        for (const subtitle of row.subtitlePlans) {
+          const subtitleKey = subtitle.sourcePath
+            .replace(/\\/g, "/")
+            .toLowerCase();
+          for (const conflict of conflictsBySource.get(subtitleKey) || []) {
+            if (conflict.code === "suffix-target" && conflict.suggestedTarget) {
+              subtitle.proposedPath = conflict.suggestedTarget;
+              subtitle.proposedName =
+                conflict.suggestedTarget.replace(/\\/g, "/").split("/").pop() ||
+                subtitle.proposedName;
+            } else if (conflict.code === "skipped-target") {
+              row.action = "skipped";
+              if (!subtitle.conflicts.includes(conflict.message))
+                subtitle.conflicts.push(conflict.message);
+              if (!row.conflicts.includes(conflict.message))
+                row.conflicts.push(conflict.message);
+            } else {
+              if (!subtitle.conflicts.includes(conflict.message))
+                subtitle.conflicts.push(conflict.message);
+              if (!row.conflicts.includes(conflict.message))
+                row.conflicts.push(conflict.message);
+            }
+          }
+        }
+        if (row.conflicts.length && row.action !== "skipped")
+          row.action = "blocked";
+      }
+      plan.counts = {
+        total: plan.rows.length,
+        rename: plan.rows.filter((row) => row.action === "rename").length,
+        move: plan.rows.filter((row) => row.action === "move").length,
+        renameAndMove: plan.rows.filter(
+          (row) => row.action === "rename-and-move",
+        ).length,
+        unchanged: plan.rows.filter((row) => row.action === "unchanged").length,
+        skipped: plan.rows.filter((row) => row.action === "skipped").length,
+        blocked: plan.rows.filter((row) => row.action === "blocked").length,
+      };
+      plan.hasBlockingConflicts = plan.counts.blocked > 0;
+      setOrganizationPlan(plan);
+      setOrganizationPlanOpen(true);
+      setStatus(
+        plan.hasBlockingConflicts
+          ? `Organization plan ready with ${plan.counts.blocked} blocked file${plan.counts.blocked === 1 ? "" : "s"}.`
+          : `Organization plan ready for ${plan.counts.total} selected file${plan.counts.total === 1 ? "" : "s"}.`,
+      );
+    } catch (error) {
+      setStatus(`Organization plan failed: ${cleanStatusError(error)}`);
+      playErrorSound();
+    } finally {
+      setOrganizationPlanLoading(false);
+    }
+  }
   async function refreshLibraryPreview() {
     if (!libraryPreviewRoot || libraryRefreshRunningRef.current) return;
     libraryRefreshRunningRef.current = true;
@@ -2436,6 +2567,8 @@ export default function App() {
     setLibraryPreviewRoot("");
     setLibrarySummary(null);
     setLibrarySubtitleState("none");
+    setOrganizationPlanOpen(false);
+    setOrganizationPlan(null);
     libraryEvidenceRef.current = [];
     librarySelectedPathsRef.current = [];
     librarySelectedFoldersRef.current = [];
@@ -4421,6 +4554,11 @@ export default function App() {
               hasPendingRenames={hasPendingRenames}
               actionLabel={renameActionLabel}
               canUndo={canUndo}
+              showOrganizationPlan={libraryPreviewActive}
+              organizationPlanLoading={organizationPlanLoading}
+              onPreviewOrganizationPlan={() =>
+                void previewLibraryOrganizationPlan()
+              }
               onRename={() => {
                 if (hasPendingRenames) {
                   setRenameConfirmOpen(true);
@@ -4729,6 +4867,12 @@ export default function App() {
                 `Continuing with Season ${mismatchSeason}.`,
             );
           }}
+        />
+        <LibraryOrganizationPlanDialog
+          open={organizationPlanOpen}
+          plan={organizationPlan}
+          root={libraryPreviewRoot}
+          onClose={() => setOrganizationPlanOpen(false)}
         />
         <LibraryReviewDialog
           open={libraryReviewOpen}

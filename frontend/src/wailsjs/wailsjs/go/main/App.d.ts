@@ -23,6 +23,8 @@ export function ForgetSavedAniDBSessionPassword():Promise<void>;
 
 export function HasSavedAniDBSessionPassword():Promise<boolean>;
 
+export function InspectLibraryOrganizationPlan(arg1:string,arg2:Array<main.OrganizationPlanCandidate>,arg3:string):Promise<main.OrganizationPlanInspection>;
+
 export function LoadEpisodes(arg1:string,arg2:string,arg3:number):Promise<Array<metadata.EpisodeInfo>>;
 
 export function LoadSeasonDetails(arg1:string,arg2:string):Promise<Array<metadata.SeasonDetail>>;
