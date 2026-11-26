@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"aniloom/internal/folderwatch"
+	"aniloom/internal/libraryorganization"
 	"aniloom/internal/metadata"
 	appupdate "aniloom/internal/update"
 
@@ -49,6 +50,11 @@ type App struct {
 	watcherMu      sync.Mutex
 	watcher        *folderwatch.Watcher
 	libraryWatcher *folderwatch.Watcher
+
+	organizationMu                 sync.Mutex
+	organizationTransaction        *libraryorganization.Transaction
+	organizationWatchState         organizationWatcherState
+	organizationRecoveryUnresolved bool
 }
 type SubtitleSidecar struct {
 	Original string `json:"original"`
@@ -1515,7 +1521,11 @@ func (a *App) BuildPreview(
 			continue
 		}
 		values := map[string]string{"series_title": title, "episode_title": formattedEpisodeTitle, "year": sanitize(rows[index].TemplateYear), "provider": sanitize(rows[index].TemplateProvider), "type": sanitize(rows[index].TemplateType), "language": sanitize(rows[index].TemplateLanguage), "extension": extension, "absolute_episode": strconv.Itoa(rows[index].AbsoluteEpisode), "episode_end": strconv.Itoa(rows[index].EpisodeEnd), "absolute_episode_end": strconv.Itoa(rows[index].AbsoluteEpisodeEnd), "episode_part": rows[index].EpisodePart, "version": strconv.Itoa(rows[index].ReleaseVersion)}
-		name := renderFilenameTemplate(format, values, season, episodeNumber)
+		effectiveSeason := season
+		if rows[index].DetectedSeason > 0 {
+			effectiveSeason = rows[index].DetectedSeason
+		}
+		name := renderFilenameTemplate(format, values, effectiveSeason, episodeNumber)
 		if strings.Contains(format, "{extension}") {
 			rows[index].NewName = sanitize(name)
 		} else {

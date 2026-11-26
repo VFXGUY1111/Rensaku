@@ -96,7 +96,7 @@ func stringsUpperPath(value string) string {
 	return filepath.Join(filepath.Dir(value), string(upper))
 }
 
-func TestInspectLibraryOrganizationPlanDetectsSelectedSourceTarget(t *testing.T) {
+func TestInspectLibraryOrganizationPlanAcceptsSelectedSourceChain(t *testing.T) {
 	root := t.TempDir()
 	first := writePlanFixture(t, root, "A.mkv")
 	second := writePlanFixture(t, root, "B.mkv")
@@ -104,17 +104,8 @@ func TestInspectLibraryOrganizationPlanDetectsSelectedSourceTarget(t *testing.T)
 		{SourcePath: first, TargetPath: second},
 		{SourcePath: second, TargetPath: filepath.Join(root, "C.mkv")},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, conflict := range result.Conflicts {
-		if conflict.Code == "target-is-selected-source" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("conflicts = %+v", result.Conflicts)
+	if err != nil || !result.Safe || len(result.Conflicts) != 0 {
+		t.Fatalf("inspection = %+v, %v", result, err)
 	}
 }
 
@@ -204,5 +195,23 @@ func TestInspectLibraryOrganizationPlanSuffixSkipsReservedPlannedTarget(t *testi
 	}
 	if _, err := os.Stat(filepath.Join(root, "Episode (3).mkv")); !os.IsNotExist(err) {
 		t.Fatalf("inspection created suggested target: %v", err)
+	}
+}
+
+func TestInspectLibraryOrganizationPlanAcceptsClosedSwapAndCycle(t *testing.T) {
+	root := t.TempDir()
+	a := writePlanFixture(t, root, "A.mkv")
+	b := writePlanFixture(t, root, "B.mkv")
+	c := writePlanFixture(t, root, "C.mkv")
+	for name, candidates := range map[string][]OrganizationPlanCandidate{
+		"swap":  {{SourcePath: a, TargetPath: b}, {SourcePath: b, TargetPath: a}},
+		"cycle": {{SourcePath: a, TargetPath: b}, {SourcePath: b, TargetPath: c}, {SourcePath: c, TargetPath: a}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result, err := inspectLibraryOrganizationPlan(root, candidates)
+			if err != nil || !result.Safe || len(result.Conflicts) != 0 {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
 	}
 }

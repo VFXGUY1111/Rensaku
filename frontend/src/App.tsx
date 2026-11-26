@@ -89,7 +89,6 @@ import {
   enrichLibraryRows,
   hasLibraryRowEvidence,
   libraryActionBlocked,
-  preserveReadOnlyLibraryNames,
   buildRefreshedLibrarySelection,
   buildSelectedLibraryPreview,
   selectedLibrarySourceFolders,
@@ -834,6 +833,14 @@ export default function App() {
   const [organizationPlanLoading, setOrganizationPlanLoading] = useState(false);
   const [organizationPlan, setOrganizationPlan] =
     useState<LibraryOrganizationPlan | null>(null);
+  const [organizationExecuting, setOrganizationExecuting] = useState(false);
+  const [canOrganizationUndo, setCanOrganizationUndo] = useState(false);
+  const [organizationResultMessage, setOrganizationResultMessage] =
+    useState("");
+  const [organizationRecoveryWarning, setOrganizationRecoveryWarning] =
+    useState("");
+  const [organizationWatcherWarning, setOrganizationWatcherWarning] =
+    useState("");
   const libraryRefreshRunningRef = useRef(false);
   const libraryEvidenceRef = useRef<LibraryScanPreview["evidence"]>([]);
   const librarySelectedPathsRef = useRef<string[]>([]);
@@ -931,15 +938,6 @@ export default function App() {
     renameConfirmOpen;
 
   useEffect(() => {
-    if (libraryActionBlocked(libraryPreviewActive, detectedSeasons)) {
-      const preservedRows = preserveReadOnlyLibraryNames(rows);
-      if (
-        preservedRows.some((row, index) => row.newName !== rows[index]?.newName)
-      ) {
-        setRows(preservedRows);
-        return;
-      }
-    }
     if (
       !libraryPreviewActive ||
       !rows.length ||
@@ -1160,6 +1158,26 @@ export default function App() {
     document.documentElement.style.setProperty("--app-font", fontStack);
   }, [settings, draft, settingsOpen]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getLibraryOrganizationUndoState()
+      .then((state: any) => {
+        if (cancelled || !state) return;
+        setCanOrganizationUndo(Boolean(state.available));
+        if (state.recoveryUnresolved) {
+          setOrganizationRecoveryWarning(
+            "A previous organization transaction has unresolved recovery artifacts. Do not start another organization operation.",
+          );
+        }
+      })
+      .catch(() => {
+        // Startup state probing is best-effort; normal organization actions still report errors.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const importedEvidence = useMemo(() => detectImportedEvidence(rows), [rows]);
   const mismatchKey = selectedHit
     ? `${selectedHit.provider}:${selectedHit.id}:${season}`
@@ -1428,7 +1446,7 @@ export default function App() {
       return "Add media to begin";
     }
     if (recursiveActionBlocked) {
-      return "Recursive library preview is read-only. Load files without subfolders to rename or organize them.";
+      return "Review the recursive library, then preview and apply a transactional organization plan.";
     }
 
     if (ready === 0) {
@@ -1829,17 +1847,11 @@ export default function App() {
       finalRows = enrichedRows;
     }
 
-    const readOnlyMultiSeason =
-      libraryPreviewActive &&
-      new Set(
-        enrichedRows
-          .map((row) => row.detectedSeason || row.detectedFolderSeason || 0)
-          .filter((value) => value > 0),
-      ).size > 1;
-    setRows(
-      readOnlyMultiSeason ? preserveReadOnlyLibraryNames(finalRows) : finalRows,
-    );
-    if ((result.subtitleMatched || 0) > 0) {
+    setRows(finalRows);
+    if (
+      (result.subtitleMatched || 0) > 0 &&
+      !preserveDetectedSubtitlePreference
+    ) {
       setPendingSubtitleRows(finalRows);
       setPendingSubtitleMatched(result.subtitleMatched || 0);
       setPendingSubtitleUnmatched(result.subtitleUnmatched || 0);
@@ -2049,13 +2061,27 @@ export default function App() {
     );
     setLibraryPreviewRoot(preview.root);
     setLibraryPreviewActive(true);
-    setLibrarySubtitleState(
-      subtitleStateAfterLibraryRefresh(
-        preserveSubtitleDecision,
-        detectedSubtitlesIgnoredRef.current,
-        result.subtitleMatched || 0,
-      ),
-    );
+    if (preserveSubtitleDecision) {
+      setLibrarySubtitleState((current) =>
+        detectedSubtitlesIgnoredRef.current
+          ? "ignored"
+          : (result.subtitleMatched || 0) > 0
+            ? current === "pending"
+              ? "resolved"
+              : current === "none"
+                ? "resolved"
+                : current
+            : "none",
+      );
+    } else {
+      setLibrarySubtitleState(
+        subtitleStateAfterLibraryRefresh(
+          false,
+          detectedSubtitlesIgnoredRef.current,
+          result.subtitleMatched || 0,
+        ),
+      );
+    }
     setLibrarySummary({
       ...preview.summary,
       directoriesScanned: sourceFolderCount(preview.evidence),
@@ -2234,6 +2260,127 @@ export default function App() {
       setOrganizationPlanLoading(false);
     }
   }
+  function organizationCandidates(plan: LibraryOrganizationPlan) {
+    return plan.rows.flatMap((row) => {
+      if (row.action === "blocked" || row.action === "skipped") return [];
+      const candidates =
+        row.action === "unchanged"
+          ? []
+          : [
+              {
+                sourcePath: row.sourcePath,
+                targetPath: row.proposedPath,
+                kind: "video",
+              },
+            ];
+      for (const subtitle of row.subtitlePlans) {
+        if (subtitle.conflicts.length) continue;
+        if (
+          subtitle.sourcePath.replace(/\\/g, "/").toLowerCase() ===
+          subtitle.proposedPath.replace(/\\/g, "/").toLowerCase()
+        )
+          continue;
+        candidates.push({
+          sourcePath: subtitle.sourcePath,
+          targetPath: subtitle.proposedPath,
+          kind: "subtitle",
+        });
+      }
+      return candidates;
+    });
+  }
+
+  async function applyLibraryOrganization() {
+    if (
+      !organizationPlan ||
+      organizationExecuting ||
+      organizationPlan.hasBlockingConflicts
+    )
+      return;
+    const candidates = organizationCandidates(organizationPlan);
+    if (!candidates.length) return;
+    setOrganizationExecuting(true);
+    setOrganizationResultMessage("");
+    setOrganizationRecoveryWarning("");
+    setOrganizationWatcherWarning("");
+    try {
+      const response = await api.executeLibraryOrganization({
+        root: libraryPreviewRoot,
+        candidates,
+      });
+      const result = response?.result;
+      setOrganizationWatcherWarning(response?.watcherWarning || "");
+      setCanOrganizationUndo(Boolean(response?.canUndo));
+      setOrganizationResultMessage(
+        result?.message ||
+          (result?.success
+            ? "Organization completed."
+            : "Organization did not complete."),
+      );
+      if (!result?.success) {
+        const leftovers = Array.isArray(result?.leftoverTemporaryPaths)
+          ? result.leftoverTemporaryPaths.length
+          : 0;
+        setOrganizationRecoveryWarning(
+          result?.rollbackComplete
+            ? "The operation failed, but all staged files were restored."
+            : `Recovery is incomplete${leftovers ? `; ${leftovers} transaction artifact${leftovers === 1 ? "" : "s"} remain` : ""}. Do not start another organization operation.`,
+        );
+        playErrorSound();
+        return;
+      }
+      const videoTargets = organizationPlan.rows
+        .filter(
+          (row) => !["blocked", "skipped", "unchanged"].includes(row.action),
+        )
+        .map((row) => row.proposedPath);
+      librarySelectedPathsRef.current = videoTargets;
+      await refreshLibraryPreview();
+      setStatus(
+        `Organized ${result.completed?.length || candidates.length} file${(result.completed?.length || candidates.length) === 1 ? "" : "s"}. Undo is available.`,
+      );
+      playSuccessSound();
+    } catch (error) {
+      setOrganizationResultMessage(
+        `Organization failed: ${cleanStatusError(error)}`,
+      );
+      playErrorSound();
+    } finally {
+      setOrganizationExecuting(false);
+    }
+  }
+
+  async function undoLibraryOrganization() {
+    if (!canOrganizationUndo || organizationExecuting) return;
+    setOrganizationExecuting(true);
+    try {
+      const response = await api.undoLibraryOrganization();
+      const result = response?.result;
+      setOrganizationWatcherWarning(response?.watcherWarning || "");
+      setCanOrganizationUndo(Boolean(response?.canUndo));
+      setOrganizationResultMessage(result?.message || "Undo did not complete.");
+      setOrganizationRecoveryWarning(
+        result?.success || result?.recoveryComplete
+          ? ""
+          : "Undo recovery is incomplete. Do not start another organization operation.",
+      );
+      if (!result?.success) {
+        playErrorSound();
+        return;
+      }
+      librarySelectedPathsRef.current =
+        organizationPlan?.rows.map((row) => row.sourcePath) || [];
+      await refreshLibraryPreview();
+      setStatus("Library organization undone.");
+      playSuccessSound();
+    } catch (error) {
+      setOrganizationResultMessage(`Undo failed: ${cleanStatusError(error)}`);
+      playErrorSound();
+    } finally {
+      setOrganizationExecuting(false);
+    }
+  }
+
   async function refreshLibraryPreview() {
     if (!libraryPreviewRoot || libraryRefreshRunningRef.current) return;
     libraryRefreshRunningRef.current = true;
@@ -2569,6 +2716,11 @@ export default function App() {
     setLibrarySubtitleState("none");
     setOrganizationPlanOpen(false);
     setOrganizationPlan(null);
+    setCanOrganizationUndo(false);
+    setOrganizationResultMessage("");
+    setOrganizationRecoveryWarning("");
+    setOrganizationWatcherWarning("");
+    void api.clearLibraryOrganizationUndo();
     libraryEvidenceRef.current = [];
     librarySelectedPathsRef.current = [];
     librarySelectedFoldersRef.current = [];
@@ -4872,7 +5024,16 @@ export default function App() {
           open={organizationPlanOpen}
           plan={organizationPlan}
           root={libraryPreviewRoot}
-          onClose={() => setOrganizationPlanOpen(false)}
+          executing={organizationExecuting}
+          canUndo={canOrganizationUndo}
+          resultMessage={organizationResultMessage}
+          recoveryWarning={organizationRecoveryWarning}
+          watcherWarning={organizationWatcherWarning}
+          onApply={() => void applyLibraryOrganization()}
+          onUndo={() => void undoLibraryOrganization()}
+          onClose={() =>
+            !organizationExecuting && setOrganizationPlanOpen(false)
+          }
         />
         <LibraryReviewDialog
           open={libraryReviewOpen}

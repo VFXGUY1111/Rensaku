@@ -21,6 +21,14 @@ export const api = {
     behavior: "stop" | "skip" | "suffix",
   ): Promise<OrganizationPlanInspection> =>
     app()?.InspectLibraryOrganizationPlan(root, candidates, behavior),
+  executeLibraryOrganization: (request: {
+    root: string;
+    candidates: OrganizationPlanCandidate[];
+  }) => app()?.ExecuteLibraryOrganization(request),
+  undoLibraryOrganization: () => app()?.UndoLibraryOrganization(),
+  getLibraryOrganizationUndoState: () =>
+    app()?.GetLibraryOrganizationUndoState(),
+  clearLibraryOrganizationUndo: () => app()?.ClearLibraryOrganizationUndo(),
   pickFiles: () => app()?.PickFiles(),
   pickSubtitleFolder: (rows: any, language: string) =>
     app()?.PickSubtitleFolder(rows, language),

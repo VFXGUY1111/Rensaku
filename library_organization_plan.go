@@ -76,6 +76,12 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 	sources := make(map[string]OrganizationPlanCandidate, len(candidates))
 	targets := make(map[string][]OrganizationPlanCandidate, len(candidates))
 	reservedOrganizationTargets := make(map[string]bool, len(candidates))
+	selectedSourceKeys := make(map[string]bool, len(candidates))
+	for _, candidate := range candidates {
+		if absolute, absoluteErr := filepath.Abs(filepath.Clean(strings.TrimSpace(candidate.SourcePath))); absoluteErr == nil {
+			selectedSourceKeys[normalizedOrganizationPath(absolute)] = true
+		}
+	}
 	for _, candidate := range candidates {
 		if strings.TrimSpace(candidate.TargetPath) == "" {
 			continue
@@ -126,7 +132,7 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 		targetKey := normalizedOrganizationPath(targetAbsolute)
 		sources[sourceKey] = candidate
 		targets[targetKey] = append(targets[targetKey], candidate)
-		if sourceKey != targetKey {
+		if sourceKey != targetKey && !selectedSourceKeys[targetKey] {
 			if _, targetErr := os.Lstat(targetAbsolute); targetErr == nil {
 				suggested := ""
 				code := "target-exists"
@@ -160,13 +166,6 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 		if len(entries) > 1 {
 			for _, candidate := range entries {
 				appendOrganizationConflict(&result, candidate, "duplicate-target", "Multiple selected files resolve to the same complete target path.", "")
-			}
-		}
-		if source, exists := sources[key]; exists {
-			for _, candidate := range entries {
-				if normalizedOrganizationPath(candidate.SourcePath) != normalizedOrganizationPath(source.SourcePath) {
-					appendOrganizationConflict(&result, candidate, "target-is-selected-source", "Proposed target is another selected source path.", "")
-				}
 			}
 		}
 	}
