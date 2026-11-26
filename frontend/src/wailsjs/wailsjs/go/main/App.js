@@ -18,8 +18,16 @@ export function CheckSources(arg1) {
   return window['go']['main']['App']['CheckSources'](arg1);
 }
 
+export function ClearLibraryOrganizationUndo() {
+  return window['go']['main']['App']['ClearLibraryOrganizationUndo']();
+}
+
 export function ConfigureAniDBSessionPassword(arg1, arg2) {
   return window['go']['main']['App']['ConfigureAniDBSessionPassword'](arg1, arg2);
+}
+
+export function ExecuteLibraryOrganization(arg1) {
+  return window['go']['main']['App']['ExecuteLibraryOrganization'](arg1);
 }
 
 export function ExportDiagnostics(arg1) {
@@ -32,6 +40,10 @@ export function ExportSettingsBackup(arg1) {
 
 export function ForgetSavedAniDBSessionPassword() {
   return window['go']['main']['App']['ForgetSavedAniDBSessionPassword']();
+}
+
+export function GetLibraryOrganizationUndoState() {
+  return window['go']['main']['App']['GetLibraryOrganizationUndoState']();
 }
 
 export function HasSavedAniDBSessionPassword() {
@@ -144,6 +156,10 @@ export function StopLibraryPreviewWatcher() {
 
 export function Undo() {
   return window['go']['main']['App']['Undo']();
+}
+
+export function UndoLibraryOrganization() {
+  return window['go']['main']['App']['UndoLibraryOrganization']();
 }
 
 export function ValidateProvider(arg1, arg2) {

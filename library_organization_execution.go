@@ -1,0 +1,195 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"aniloom/internal/libraryorganization"
+	"aniloom/internal/libraryscan"
+)
+
+type ExecuteLibraryOrganizationRequest struct {
+	Root       string                      `json:"root"`
+	Candidates []OrganizationPlanCandidate `json:"candidates"`
+}
+
+type ExecuteLibraryOrganizationResponse struct {
+	Result         libraryorganization.Result `json:"result"`
+	CanUndo        bool                       `json:"canUndo"`
+	WatcherWarning string                     `json:"watcherWarning,omitempty"`
+}
+
+type UndoLibraryOrganizationResponse struct {
+	Result         libraryorganization.UndoResult `json:"result"`
+	CanUndo        bool                           `json:"canUndo"`
+	WatcherWarning string                         `json:"watcherWarning,omitempty"`
+}
+type LibraryOrganizationUndoState struct {
+	Available          bool   `json:"available"`
+	RecoveryUnresolved bool   `json:"recoveryUnresolved"`
+	TransactionID      string `json:"transactionId,omitempty"`
+}
+
+type organizationWatcherState struct {
+	operationalRoot string
+	libraryRoot     string
+	libraryActive   bool
+}
+
+func (a *App) captureOrganizationWatcherState() organizationWatcherState {
+	state := organizationWatcherState{}
+	a.watcherMu.Lock()
+	operational := a.watcher
+	library := a.libraryWatcher
+	a.watcherMu.Unlock()
+	if operational != nil {
+		state.operationalRoot = operational.Folder()
+		operational.Suppress(2 * time.Second)
+	}
+	if library != nil {
+		state.libraryRoot = library.Folder()
+		state.libraryActive = strings.TrimSpace(state.libraryRoot) != ""
+		library.Suppress(2 * time.Second)
+		if state.libraryActive {
+			library.Stop()
+		}
+	}
+	return state
+}
+
+func (a *App) restoreOrganizationWatchers(state organizationWatcherState, root string) string {
+	warnings := []string{}
+	if strings.TrimSpace(state.operationalRoot) != "" {
+		if info, err := os.Lstat(state.operationalRoot); err == nil && info.IsDir() {
+			if err := a.startFolderWatcher(state.operationalRoot); err != nil {
+				warnings = append(warnings, "operational watcher: "+err.Error())
+			}
+		}
+	}
+	if state.libraryActive {
+		scanned, err := libraryscan.Scan(root, libraryscan.Options{Recursive: true})
+		if err != nil {
+			warnings = append(warnings, "library watcher rescan: "+err.Error())
+		} else {
+			a.watcherMu.Lock()
+			watcher := a.libraryWatcher
+			a.watcherMu.Unlock()
+			if watcher == nil {
+				warnings = append(warnings, "library preview watcher is unavailable")
+			} else if err := startLibraryPreviewWatcher(watcher, scanned.Root, scanned.Directories); err != nil {
+				warnings = append(warnings, "library watcher: "+err.Error())
+			}
+		}
+	}
+	return strings.Join(warnings, "; ")
+}
+
+func executableOrganizationCandidates(candidates []OrganizationPlanCandidate) []libraryorganization.Candidate {
+	result := make([]libraryorganization.Candidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if strings.TrimSpace(candidate.SourcePath) == "" || strings.TrimSpace(candidate.TargetPath) == "" {
+			continue
+		}
+		if sameCleanPath(candidate.SourcePath, candidate.TargetPath) {
+			continue
+		}
+		result = append(result, libraryorganization.Candidate{SourcePath: candidate.SourcePath, TargetPath: candidate.TargetPath, Kind: candidate.Kind})
+	}
+	return result
+}
+
+func (a *App) ExecuteLibraryOrganization(request ExecuteLibraryOrganizationRequest) (ExecuteLibraryOrganizationResponse, error) {
+	a.organizationMu.Lock()
+	defer a.organizationMu.Unlock()
+	response := ExecuteLibraryOrganizationResponse{}
+	if a.organizationTransaction != nil {
+		if a.organizationRecoveryUnresolved {
+			return response, errors.New("the previous organization transaction has unresolved recovery artifacts")
+		}
+		return response, errors.New("undo or clear the previous organization transaction before starting another")
+	}
+	root := filepath.Clean(strings.TrimSpace(request.Root))
+	candidates := executableOrganizationCandidates(request.Candidates)
+	if len(candidates) == 0 {
+		return response, errors.New("organization plan has no executable files")
+	}
+	transaction, err := libraryorganization.Prepare(root, candidates)
+	if err != nil {
+		return response, err
+	}
+	state := a.captureOrganizationWatcherState()
+	result, executeErr := libraryorganization.Execute(&transaction, libraryorganization.DefaultFileSystem())
+	response.Result = result
+	response.WatcherWarning = a.restoreOrganizationWatchers(state, root)
+	if executeErr != nil {
+		if !result.RollbackComplete {
+			a.organizationTransaction = &transaction
+			a.organizationWatchState = state
+			a.organizationRecoveryUnresolved = true
+		}
+		return response, nil
+	}
+	a.organizationTransaction = &transaction
+	a.organizationWatchState = state
+	a.organizationRecoveryUnresolved = false
+	response.CanUndo = true
+	return response, nil
+}
+
+func (a *App) UndoLibraryOrganization() (UndoLibraryOrganizationResponse, error) {
+	a.organizationMu.Lock()
+	defer a.organizationMu.Unlock()
+	response := UndoLibraryOrganizationResponse{}
+	if a.organizationTransaction == nil {
+		return response, errors.New("there is no library organization transaction to undo")
+	}
+	completed := *a.organizationTransaction
+	state := a.captureOrganizationWatcherState()
+	result, undoErr := libraryorganization.Undo(completed, libraryorganization.DefaultFileSystem())
+	response.Result = result
+	response.WatcherWarning = a.restoreOrganizationWatchers(state, completed.Root)
+	if undoErr != nil {
+		a.organizationRecoveryUnresolved = !result.RecoveryComplete
+		response.CanUndo = result.RecoveryComplete
+		return response, nil
+	}
+	a.organizationTransaction = nil
+	a.organizationWatchState = organizationWatcherState{}
+	a.organizationRecoveryUnresolved = false
+	response.CanUndo = false
+	return response, nil
+}
+
+func (a *App) GetLibraryOrganizationUndoState() LibraryOrganizationUndoState {
+	a.organizationMu.Lock()
+	defer a.organizationMu.Unlock()
+	state := LibraryOrganizationUndoState{
+		Available:          a.organizationTransaction != nil && !a.organizationRecoveryUnresolved,
+		RecoveryUnresolved: a.organizationRecoveryUnresolved,
+	}
+	if a.organizationTransaction != nil {
+		state.TransactionID = a.organizationTransaction.ID
+	}
+	return state
+}
+func (a *App) ClearLibraryOrganizationUndo() {
+	a.organizationMu.Lock()
+	defer a.organizationMu.Unlock()
+	if a.organizationRecoveryUnresolved {
+		return
+	}
+	a.organizationTransaction = nil
+	a.organizationWatchState = organizationWatcherState{}
+}
+
+func validateOrganizationExecutionRoot(root string) error {
+	_, err := libraryscan.ValidateRoot(root)
+	if err != nil {
+		return fmt.Errorf("validate organization root: %w", err)
+	}
+	return nil
+}

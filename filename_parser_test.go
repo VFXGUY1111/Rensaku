@@ -139,3 +139,44 @@ func TestRenderAbsoluteTemplateHonorsExplicitSuffixTokens(t *testing.T) {
 		t.Fatalf("rendered=%q", got)
 	}
 }
+
+func TestBuildPreviewUsesEachRowsDetectedSeasonForVideosAndSubtitles(t *testing.T) {
+	app := NewApp("test")
+	rows := []FileRow{
+		{
+			Original:        "Test Series - S01E01.mkv",
+			DetectedSeason:  1,
+			DetectedEpisode: 1,
+			Episode:         1,
+			EpisodeTitle:    "Episode 1",
+			SubtitleSidecars: []SubtitleSidecar{{
+				Original: "Test Series - S01E01.en.srt",
+				Language: "en",
+			}},
+		},
+		{
+			Original:        "Test Series - S02E01.mkv",
+			DetectedSeason:  2,
+			DetectedEpisode: 1,
+			Episode:         1,
+			EpisodeTitle:    "Episode 1",
+			SubtitleSidecars: []SubtitleSidecar{{
+				Original: "Test Series - S02E01.en.srt",
+				Language: "en",
+			}},
+		},
+	}
+	preview := app.BuildPreview(rows, "Test Series", 1, 1, "{series_title} S{season:02} E{episode:02} - {episode_title}", false)
+	if preview[0].NewName != "Test Series S01 E01 - Episode 1.mkv" {
+		t.Fatalf("season 1 video = %q", preview[0].NewName)
+	}
+	if preview[1].NewName != "Test Series S02 E01 - Episode 1.mkv" {
+		t.Fatalf("season 2 video = %q", preview[1].NewName)
+	}
+	if preview[0].SubtitleSidecars[0].NewName != "Test Series S01 E01 - Episode 1.en.srt" {
+		t.Fatalf("season 1 subtitle = %q", preview[0].SubtitleSidecars[0].NewName)
+	}
+	if preview[1].SubtitleSidecars[0].NewName != "Test Series S02 E01 - Episode 1.en.srt" {
+		t.Fatalf("season 2 subtitle = %q", preview[1].SubtitleSidecars[0].NewName)
+	}
+}

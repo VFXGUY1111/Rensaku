@@ -1,5 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertTriangle, CheckCircle2, FolderTree, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FolderTree,
+  Loader2,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import type { LibraryOrganizationPlan } from "../utils/libraryOrganizationPlan.js";
 
 const actionLabels = {
@@ -23,11 +30,25 @@ export function LibraryOrganizationPlanDialog({
   plan,
   root,
   onClose,
+  executing,
+  canUndo,
+  resultMessage,
+  recoveryWarning,
+  watcherWarning,
+  onApply,
+  onUndo,
 }: {
   open: boolean;
   plan: LibraryOrganizationPlan | null;
   root: string;
   onClose: () => void;
+  executing: boolean;
+  canUndo: boolean;
+  resultMessage: string;
+  recoveryWarning: string;
+  watcherWarning: string;
+  onApply: () => void;
+  onUndo: () => void;
 }) {
   const counts = plan?.counts;
   return (
@@ -47,8 +68,8 @@ export function LibraryOrganizationPlanDialog({
                 className="mt-1! mb-0! truncate! text-[12px]! text-[var(--muted)]!"
                 title={root}
               >
-                Review proposed filenames and destinations. No files will be
-                changed.
+                Review proposed filenames and destinations before applying the
+                transactional organization plan.
               </Dialog.Description>
             </div>
             <button
@@ -159,18 +180,68 @@ export function LibraryOrganizationPlanDialog({
             </div>
           </div>
 
-          <footer className="flex! items-center! justify-between! border-t! border-[var(--border)]! px-5! py-3.5!">
-            <span className="text-[11.5px]! text-[var(--muted)]!">
-              Read-only preview · No folders or files are created, renamed,
-              moved, or deleted.
-            </span>
-            <button
-              type="button"
-              className="h-9! rounded-md! border! border-[var(--accent)]! bg-[var(--accent)]! px-4! text-[12.5px]! font-[600]! text-[var(--on-accent)]!"
-              onClick={onClose}
-            >
-              Close plan
-            </button>
+          <footer className="grid! gap-3! border-t! border-[var(--border)]! px-5! py-3.5!">
+            {resultMessage ? (
+              <p className="m-0! text-[11.5px]! text-[var(--text)]!">
+                {resultMessage}
+              </p>
+            ) : null}
+            {recoveryWarning ? (
+              <p className="m-0! text-[11.5px]! text-[#d39a43]!">
+                {recoveryWarning}
+              </p>
+            ) : null}
+            {watcherWarning ? (
+              <p className="m-0! text-[11.5px]! text-[#d39a43]!">
+                Watcher warning: {watcherWarning}
+              </p>
+            ) : null}
+            <div className="flex! items-center! justify-between! gap-3!">
+              <span className="text-[11.5px]! text-[var(--muted)]!">
+                Apply uses the exact reviewed targets and preserves
+                transactional recovery details.
+              </span>
+              <div className="flex! items-center! gap-2!">
+                {canUndo ? (
+                  <button
+                    type="button"
+                    className="inline-flex! h-9! items-center! gap-2! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-4! text-[12.5px]!"
+                    onClick={onUndo}
+                    disabled={executing}
+                  >
+                    <RotateCcw className="h-4! w-4!" /> Undo organization
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="h-9! rounded-md! border! border-[var(--border)]! bg-transparent! px-4! text-[12.5px]!"
+                  onClick={onClose}
+                  disabled={executing}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex! h-9! items-center! gap-2! rounded-md! border! border-[var(--accent)]! bg-[var(--accent)]! px-4! text-[12.5px]! font-[600]! text-[var(--on-accent)]! disabled:cursor-not-allowed! disabled:opacity-50!"
+                  onClick={onApply}
+                  disabled={
+                    executing ||
+                    canUndo ||
+                    Boolean(plan?.hasBlockingConflicts) ||
+                    !plan ||
+                    plan.counts.rename +
+                      plan.counts.move +
+                      plan.counts.renameAndMove ===
+                      0
+                  }
+                >
+                  {executing ? (
+                    <Loader2 className="h-4! w-4! animate-spin!" />
+                  ) : null}
+                  {executing ? "Applying…" : "Apply organization"}
+                </button>
+              </div>
+            </div>
           </footer>
         </Dialog.Content>
       </Dialog.Portal>

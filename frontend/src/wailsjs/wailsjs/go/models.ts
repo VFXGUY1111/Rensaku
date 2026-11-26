@@ -1,3 +1,142 @@
+export namespace libraryorganization {
+	
+	export class MoveResult {
+	    sourcePath: string;
+	    targetPath: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MoveResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourcePath = source["sourcePath"];
+	        this.targetPath = source["targetPath"];
+	    }
+	}
+	export class Operation {
+	    sourcePath: string;
+	    temporaryPath: string;
+	    targetPath: string;
+	    kind: string;
+	    group?: string;
+	    state: string;
+	    error?: string;
+	    failurePhase?: string;
+	    failureError?: string;
+	    recoveryFailurePhase?: string;
+	    recoveryFailureError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Operation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourcePath = source["sourcePath"];
+	        this.temporaryPath = source["temporaryPath"];
+	        this.targetPath = source["targetPath"];
+	        this.kind = source["kind"];
+	        this.group = source["group"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.failurePhase = source["failurePhase"];
+	        this.failureError = source["failureError"];
+	        this.recoveryFailurePhase = source["recoveryFailurePhase"];
+	        this.recoveryFailureError = source["recoveryFailureError"];
+	    }
+	}
+	export class Result {
+	    completed: MoveResult[];
+	    rolledBack: string[];
+	    rollbackFailures: Operation[];
+	    createdDirectories: string[];
+	    leftoverTemporaryPaths: string[];
+	    rollbackComplete: boolean;
+	    success: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Result(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.completed = this.convertValues(source["completed"], MoveResult);
+	        this.rolledBack = source["rolledBack"];
+	        this.rollbackFailures = this.convertValues(source["rollbackFailures"], Operation);
+	        this.createdDirectories = source["createdDirectories"];
+	        this.leftoverTemporaryPaths = source["leftoverTemporaryPaths"];
+	        this.rollbackComplete = source["rollbackComplete"];
+	        this.success = source["success"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class UndoResult {
+	    restored: MoveResult[];
+	    forwardRecovered: MoveResult[];
+	    recoveryFailures: Operation[];
+	    leftoverTemporaryPaths: string[];
+	    recoveryComplete: boolean;
+	    removedDirectories: string[];
+	    success: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UndoResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.restored = this.convertValues(source["restored"], MoveResult);
+	        this.forwardRecovered = this.convertValues(source["forwardRecovered"], MoveResult);
+	        this.recoveryFailures = this.convertValues(source["recoveryFailures"], Operation);
+	        this.leftoverTemporaryPaths = source["leftoverTemporaryPaths"];
+	        this.recoveryComplete = source["recoveryComplete"];
+	        this.removedDirectories = source["removedDirectories"];
+	        this.success = source["success"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace libraryscan {
 	
 	export class Summary {
@@ -27,6 +166,88 @@ export namespace libraryscan {
 
 export namespace main {
 	
+	export class OrganizationPlanCandidate {
+	    sourcePath: string;
+	    targetPath: string;
+	    kind?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OrganizationPlanCandidate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sourcePath = source["sourcePath"];
+	        this.targetPath = source["targetPath"];
+	        this.kind = source["kind"];
+	    }
+	}
+	export class ExecuteLibraryOrganizationRequest {
+	    root: string;
+	    candidates: OrganizationPlanCandidate[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ExecuteLibraryOrganizationRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.root = source["root"];
+	        this.candidates = this.convertValues(source["candidates"], OrganizationPlanCandidate);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ExecuteLibraryOrganizationResponse {
+	    result: libraryorganization.Result;
+	    canUndo: boolean;
+	    watcherWarning?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExecuteLibraryOrganizationResponse(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.result = this.convertValues(source["result"], libraryorganization.Result);
+	        this.canUndo = source["canUndo"];
+	        this.watcherWarning = source["watcherWarning"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class SubtitleSidecar {
 	    original: string;
 	    newName: string;
@@ -129,6 +350,22 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class LibraryOrganizationUndoState {
+	    available: boolean;
+	    recoveryUnresolved: boolean;
+	    transactionId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LibraryOrganizationUndoState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.recoveryUnresolved = source["recoveryUnresolved"];
+	        this.transactionId = source["transactionId"];
+	    }
+	}
 	export class LibraryScanEvidence {
 	    fullPath: string;
 	    relativeDirectory?: string;
@@ -229,22 +466,7 @@ export namespace main {
 		    return a;
 		}
 	}
-	export class OrganizationPlanCandidate {
-	    sourcePath: string;
-	    targetPath: string;
-	    kind?: string;
 	
-	    static createFrom(source: any = {}) {
-	        return new OrganizationPlanCandidate(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.sourcePath = source["sourcePath"];
-	        this.targetPath = source["targetPath"];
-	        this.kind = source["kind"];
-	    }
-	}
 	export class OrganizationPlanConflict {
 	    code: string;
 	    sourcePath: string;
@@ -497,6 +719,40 @@ export namespace main {
 	    }
 	}
 	
+	export class UndoLibraryOrganizationResponse {
+	    result: libraryorganization.UndoResult;
+	    canUndo: boolean;
+	    watcherWarning?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UndoLibraryOrganizationResponse(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.result = this.convertValues(source["result"], libraryorganization.UndoResult);
+	        this.canUndo = source["canUndo"];
+	        this.watcherWarning = source["watcherWarning"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ValidationResult {
 	    ok: boolean;
 	    message: string;

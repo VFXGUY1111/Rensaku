@@ -13,13 +13,19 @@ export function CheckForUpdates():Promise<update.Result>;
 
 export function CheckSources(arg1:main.Settings):Promise<Array<main.SourceStatus>>;
 
+export function ClearLibraryOrganizationUndo():Promise<void>;
+
 export function ConfigureAniDBSessionPassword(arg1:string,arg2:boolean):Promise<void>;
+
+export function ExecuteLibraryOrganization(arg1:main.ExecuteLibraryOrganizationRequest):Promise<main.ExecuteLibraryOrganizationResponse>;
 
 export function ExportDiagnostics(arg1:string):Promise<boolean>;
 
 export function ExportSettingsBackup(arg1:main.SettingsBackupPayload):Promise<boolean>;
 
 export function ForgetSavedAniDBSessionPassword():Promise<void>;
+
+export function GetLibraryOrganizationUndoState():Promise<main.LibraryOrganizationUndoState>;
 
 export function HasSavedAniDBSessionPassword():Promise<boolean>;
 
@@ -76,6 +82,8 @@ export function StopFolderWatch():Promise<void>;
 export function StopLibraryPreviewWatcher():Promise<void>;
 
 export function Undo():Promise<void>;
+
+export function UndoLibraryOrganization():Promise<main.UndoLibraryOrganizationResponse>;
 
 export function ValidateProvider(arg1:string,arg2:string):Promise<main.ValidationResult>;
 
