@@ -512,6 +512,12 @@ function cleanStatusError(error: unknown) {
   return message.replace(/^error:\s*/i, "").trim();
 }
 
+function isEmptyLibraryPreviewError(error: unknown) {
+  return /no supported video files were found in the selected folder(?: or its scanned subfolders)?/i.test(
+    cleanStatusError(error),
+  );
+}
+
 function diagnosticFilename(value: string | undefined) {
   if (!value) return undefined;
   return value.split(/[\\/]/).pop() || undefined;
@@ -1446,7 +1452,7 @@ export default function App() {
       return "Add media to begin";
     }
     if (recursiveActionBlocked) {
-      return "Review the recursive library, then preview and apply a transactional organization plan.";
+      return "Subfolder mode uses Preview organization plan and Apply organization.";
     }
 
     if (ready === 0) {
@@ -2109,6 +2115,12 @@ export default function App() {
         `Review ${preview.scanResult.rows.length} discovered video files before loading.`,
       );
     } catch (error) {
+      if (isEmptyLibraryPreviewError(error)) {
+        setStatus(
+          "No supported video files were found in the selected folder.",
+        );
+        return;
+      }
       setStatus(`Library preview failed: ${cleanStatusError(error)}`);
       playErrorSound();
     }
