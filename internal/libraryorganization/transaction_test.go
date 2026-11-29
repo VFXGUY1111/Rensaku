@@ -529,3 +529,47 @@ func TestExecuteSuccessMessageIsUserFacing(t *testing.T) {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 }
+
+func TestExecuteCleansNestedEmptySourcesAndPreservesRoot(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/Nested/A.mkv", "a")
+	target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := Execute(&tx, DefaultFileSystem())
+	if err != nil || !result.Success {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	for _, d := range []string{filepath.Join(root, "Downloads", "Nested"), filepath.Join(root, "Downloads")} {
+		if _, err := os.Stat(d); !os.IsNotExist(err) {
+			t.Fatalf("empty source remains: %s %v", d, err)
+		}
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("root removed: %v", err)
+	}
+	if len(tx.RemovedSourceDirectories) != 2 {
+		t.Fatalf("removed=%#v", tx.RemovedSourceDirectories)
+	}
+}
+func TestExecutePreservesNonEmptySource(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/A.mkv", "a")
+	keep := fixture(t, root, "Downloads/keep.txt", "keep")
+	target := filepath.Join(root, "Show", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := Execute(&tx, DefaultFileSystem()); err != nil || !result.Success {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if data, err := os.ReadFile(keep); err != nil || string(data) != "keep" {
+		t.Fatalf("keep=%q err=%v", data, err)
+	}
+	if len(tx.RemovedSourceDirectories) != 0 {
+		t.Fatalf("removed=%#v", tx.RemovedSourceDirectories)
+	}
+}

@@ -84,3 +84,30 @@ func TestGetLibraryOrganizationUndoState(t *testing.T) {
 		t.Fatalf("unresolved state = %+v", state)
 	}
 }
+
+func TestExecuteAndUndoCleansAndRecreatesSourceDirectory(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "Downloads", "Episode.mkv")
+	target := filepath.Join(root, "Show", "Episode.mkv")
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("episode"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp("test")
+	response, err := app.ExecuteLibraryOrganization(ExecuteLibraryOrganizationRequest{Root: root, Candidates: []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}}})
+	if err != nil || !response.Result.Success {
+		t.Fatalf("response=%+v err=%v", response, err)
+	}
+	if _, err := os.Stat(filepath.Dir(source)); !os.IsNotExist(err) {
+		t.Fatalf("empty source remains: %v", err)
+	}
+	undo, err := app.UndoLibraryOrganization()
+	if err != nil || !undo.Result.Success {
+		t.Fatalf("undo=%+v err=%v", undo, err)
+	}
+	if data, err := os.ReadFile(source); err != nil || string(data) != "episode" {
+		t.Fatalf("source=%q err=%v", data, err)
+	}
+}

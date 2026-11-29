@@ -71,6 +71,69 @@ func cleanupDirectories(created []string, fs FileSystem) {
 	}
 }
 
+func directoryDepth(path string) int {
+	return strings.Count(filepath.Clean(path), string(os.PathSeparator))
+}
+func sourceDirectoryCleanupCandidates(transaction *Transaction) []string {
+	candidates := map[string]string{}
+	protected := map[string]bool{pathKey(transaction.Root): true}
+	for _, op := range transaction.Operations {
+		for current := filepath.Clean(filepath.Dir(op.TargetPath)); ; current = filepath.Dir(current) {
+			protected[pathKey(current)] = true
+			if pathKey(current) == pathKey(transaction.Root) || filepath.Dir(current) == current {
+				break
+			}
+		}
+	}
+	for _, op := range transaction.Operations {
+		for current := filepath.Clean(filepath.Dir(op.SourcePath)); ; current = filepath.Dir(current) {
+			if pathKey(current) == pathKey(transaction.Root) || filepath.Dir(current) == current {
+				break
+			}
+			if !protected[pathKey(current)] {
+				candidates[pathKey(current)] = current
+			}
+		}
+	}
+	ordered := make([]string, 0, len(candidates))
+	for _, d := range candidates {
+		ordered = append(ordered, d)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if directoryDepth(ordered[i]) == directoryDepth(ordered[j]) {
+			return pathKey(ordered[i]) < pathKey(ordered[j])
+		}
+		return directoryDepth(ordered[i]) > directoryDepth(ordered[j])
+	})
+	return ordered
+}
+func cleanupEmptySourceDirectories(transaction *Transaction, fs FileSystem) []string {
+	warnings := []string{}
+	for _, directory := range sourceDirectoryCleanupCandidates(transaction) {
+		if err := fs.ValidatePath(transaction.Root, directory); err != nil {
+			warnings = append(warnings, fmt.Sprintf("skip unsafe source directory %s: %v", filepath.Base(directory), err))
+			continue
+		}
+		entries, err := fs.ReadDir(directory)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("inspect source directory %s: %v", filepath.Base(directory), err))
+			continue
+		}
+		if len(entries) != 0 {
+			continue
+		}
+		if err := fs.Remove(directory); err != nil {
+			warnings = append(warnings, fmt.Sprintf("remove empty source directory %s: %v", filepath.Base(directory), err))
+			continue
+		}
+		transaction.RemovedSourceDirectories = append(transaction.RemovedSourceDirectories, directory)
+	}
+	return warnings
+}
+
 func uniqueTemporaryPath(transaction *Transaction, index int, fs FileSystem) (string, error) {
 	for attempt := 0; attempt < temporaryPathAttempts; attempt++ {
 		path := filepath.Join(transaction.Root, fmt.Sprintf(".aniloom-transaction-%s-%d-%d.tmp", transaction.ID, index, attempt))
@@ -107,7 +170,7 @@ func validateFreshTransaction(transaction *Transaction, fs FileSystem) error {
 	if len(transaction.Operations) == 0 {
 		return errors.New("organization transaction has no operations")
 	}
-	if len(transaction.CreatedDirectories) != 0 || len(transaction.OwnedTemporaryPaths) != 0 {
+	if len(transaction.CreatedDirectories) != 0 || len(transaction.RemovedSourceDirectories) != 0 || len(transaction.OwnedTemporaryPaths) != 0 {
 		return errors.New("organization transaction has already started")
 	}
 	validatedRoot, err := fs.ValidateRoot(transaction.Root)
@@ -353,6 +416,8 @@ func Execute(transaction *Transaction, fs FileSystem) (Result, error) {
 		operation.Error = ""
 		result.Completed = append(result.Completed, MoveResult{SourcePath: operation.SourcePath, TargetPath: operation.TargetPath})
 	}
+	result.SourceCleanupWarnings = cleanupEmptySourceDirectories(transaction, fs)
+	result.RemovedSourceDirectories = append([]string(nil), transaction.RemovedSourceDirectories...)
 	result.Success = true
 	result.RollbackComplete = false
 	result.Message = "Organization completed successfully."

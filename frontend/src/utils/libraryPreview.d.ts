@@ -49,6 +49,14 @@ export function buildRefreshedLibrarySelection(
   selectedFolders: string[],
   subtitlesIgnored: boolean,
 ): LibraryScanPreview;
+export function organizationUndoSelectionPaths(
+  rows: Array<{ sourcePath: string; action: string }>,
+): string[];
+export function buildPostOrganizationLibrarySelection(
+  preview: LibraryScanPreview,
+  targetPaths: string[],
+  subtitlesIgnored: boolean,
+): LibraryScanPreview;
 export function subtitleStateAfterLibraryRefresh(
   preserveDecision: boolean,
   subtitlesIgnored: boolean,
