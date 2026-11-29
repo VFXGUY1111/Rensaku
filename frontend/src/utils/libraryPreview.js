@@ -167,6 +167,19 @@ export function buildRefreshedLibrarySelection(
     .map((row) => row.fullPath);
   return buildSelectedLibraryPreview(preview, retainedPaths, subtitlesIgnored);
 }
+export function organizationUndoSelectionPaths(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => !["blocked", "skipped"].includes(row.action))
+    .map((row) => row.sourcePath)
+    .filter(Boolean);
+}
+export function buildPostOrganizationLibrarySelection(
+  preview,
+  targetPaths,
+  subtitlesIgnored,
+) {
+  return buildSelectedLibraryPreview(preview, targetPaths, subtitlesIgnored);
+}
 export function subtitleStateAfterLibraryRefresh(
   preserveDecision,
   subtitlesIgnored,

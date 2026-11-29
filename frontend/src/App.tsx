@@ -89,6 +89,8 @@ import {
   enrichLibraryRows,
   hasLibraryRowEvidence,
   libraryActionBlocked,
+  organizationUndoSelectionPaths,
+  buildPostOrganizationLibrarySelection,
   buildRefreshedLibrarySelection,
   buildSelectedLibraryPreview,
   selectedLibrarySourceFolders,
@@ -851,6 +853,7 @@ export default function App() {
   const libraryEvidenceRef = useRef<LibraryScanPreview["evidence"]>([]);
   const librarySelectedPathsRef = useRef<string[]>([]);
   const librarySelectedFoldersRef = useRef<string[]>([]);
+  const libraryOrganizationUndoPathsRef = useRef<string[]>([]);
   const [manualFolderRefreshing, setManualFolderRefreshing] = useState(false);
 
   const [sourceStatuses, setSourceStatuses] = useState<SourceStatus[]>(() => {
@@ -2309,7 +2312,9 @@ export default function App() {
       organizationPlan.hasBlockingConflicts
     )
       return;
-    const candidates = organizationCandidates(organizationPlan);
+    const appliedPlan = organizationPlan;
+    const undoSelectionPaths = organizationUndoSelectionPaths(appliedPlan.rows);
+    const candidates = organizationCandidates(appliedPlan);
     if (!candidates.length) return;
     setOrganizationExecuting(true);
     setOrganizationResultMessage("");
@@ -2341,16 +2346,38 @@ export default function App() {
         playErrorSound();
         return;
       }
-      const videoTargets = organizationPlan.rows
-        .filter(
-          (row) => !["blocked", "skipped", "unchanged"].includes(row.action),
-        )
+      libraryOrganizationUndoPathsRef.current = undoSelectionPaths;
+      const videoTargets = appliedPlan.rows
+        .filter((row) => !["blocked", "skipped"].includes(row.action))
         .map((row) => row.proposedPath);
       librarySelectedPathsRef.current = videoTargets;
-      await refreshLibraryPreview();
-      setStatus(
-        `Organized ${result.completed?.length || candidates.length} file${(result.completed?.length || candidates.length) === 1 ? "" : "s"}. Undo is available.`,
-      );
+      librarySelectedFoldersRef.current = [];
+      try {
+        const preview = (await api.previewLibraryFolder(
+          libraryPreviewRoot,
+          true,
+        )) as LibraryScanPreview;
+        const selectedPreview = buildPostOrganizationLibrarySelection(
+          preview,
+          videoTargets,
+          detectedSubtitlesIgnoredRef.current,
+        ) as LibraryScanPreview;
+        librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
+          (row) => row.fullPath,
+        );
+        await applyLibraryPreview(selectedPreview, true);
+        setOrganizationPlanOpen(false);
+        setOrganizationPlan(null);
+        setStatus(
+          `Organized ${result.completed?.length || candidates.length} file${(result.completed?.length || candidates.length) === 1 ? "" : "s"} and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}. Undo is available.`,
+        );
+      } catch (refreshError) {
+        setOrganizationPlanOpen(false);
+        setOrganizationPlan(null);
+        setStatus(
+          `Organization completed, but the library could not be refreshed: ${cleanStatusError(refreshError)}. Undo is still available.`,
+        );
+      }
       playSuccessSound();
     } catch (error) {
       setOrganizationResultMessage(
@@ -2380,10 +2407,34 @@ export default function App() {
         playErrorSound();
         return;
       }
-      librarySelectedPathsRef.current =
-        organizationPlan?.rows.map((row) => row.sourcePath) || [];
-      await refreshLibraryPreview();
-      setStatus("Library organization undone.");
+      const undoSelectionPaths = [...libraryOrganizationUndoPathsRef.current];
+      librarySelectedPathsRef.current = undoSelectionPaths;
+      librarySelectedFoldersRef.current = [];
+      try {
+        const preview = (await api.previewLibraryFolder(
+          libraryPreviewRoot,
+          true,
+        )) as LibraryScanPreview;
+        const selectedPreview = buildPostOrganizationLibrarySelection(
+          preview,
+          undoSelectionPaths,
+          detectedSubtitlesIgnoredRef.current,
+        ) as LibraryScanPreview;
+        librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
+          (row) => row.fullPath,
+        );
+        await applyLibraryPreview(selectedPreview, true);
+        libraryOrganizationUndoPathsRef.current = [];
+        setOrganizationPlanOpen(false);
+        setOrganizationPlan(null);
+        setStatus(
+          `Library organization undone and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}.`,
+        );
+      } catch (refreshError) {
+        setStatus(
+          `Library organization was undone, but the restored files could not be reloaded: ${cleanStatusError(refreshError)}. Refresh the library to try again.`,
+        );
+      }
       playSuccessSound();
     } catch (error) {
       setOrganizationResultMessage(`Undo failed: ${cleanStatusError(error)}`);
@@ -2736,6 +2787,7 @@ export default function App() {
     libraryEvidenceRef.current = [];
     librarySelectedPathsRef.current = [];
     librarySelectedFoldersRef.current = [];
+    libraryOrganizationUndoPathsRef.current = [];
     setLibraryReviewOpen(false);
     setLibraryReviewPreview(null);
     void api.stopFolderWatch();

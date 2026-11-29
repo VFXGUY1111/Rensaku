@@ -51,6 +51,8 @@ export namespace libraryorganization {
 	    rolledBack: string[];
 	    rollbackFailures: Operation[];
 	    createdDirectories: string[];
+	    removedSourceDirectories: string[];
+	    sourceCleanupWarnings?: string[];
 	    leftoverTemporaryPaths: string[];
 	    rollbackComplete: boolean;
 	    success: boolean;
@@ -66,6 +68,8 @@ export namespace libraryorganization {
 	        this.rolledBack = source["rolledBack"];
 	        this.rollbackFailures = this.convertValues(source["rollbackFailures"], Operation);
 	        this.createdDirectories = source["createdDirectories"];
+	        this.removedSourceDirectories = source["removedSourceDirectories"];
+	        this.sourceCleanupWarnings = source["sourceCleanupWarnings"];
 	        this.leftoverTemporaryPaths = source["leftoverTemporaryPaths"];
 	        this.rollbackComplete = source["rollbackComplete"];
 	        this.success = source["success"];
@@ -97,6 +101,7 @@ export namespace libraryorganization {
 	    leftoverTemporaryPaths: string[];
 	    recoveryComplete: boolean;
 	    removedDirectories: string[];
+	    recreatedDirectories: string[];
 	    success: boolean;
 	    message: string;
 	
@@ -112,6 +117,7 @@ export namespace libraryorganization {
 	        this.leftoverTemporaryPaths = source["leftoverTemporaryPaths"];
 	        this.recoveryComplete = source["recoveryComplete"];
 	        this.removedDirectories = source["removedDirectories"];
+	        this.recreatedDirectories = source["recreatedDirectories"];
 	        this.success = source["success"];
 	        this.message = source["message"];
 	    }

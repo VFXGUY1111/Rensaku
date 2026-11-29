@@ -35,12 +35,13 @@ type Operation struct {
 }
 
 type Transaction struct {
-	ID                  string      `json:"id"`
-	Root                string      `json:"root"`
-	Operations          []Operation `json:"operations"`
-	CreatedDirectories  []string    `json:"createdDirectories"`
-	OwnedTemporaryPaths []string    `json:"ownedTemporaryPaths"`
-	Executed            bool        `json:"executed"`
+	ID                       string      `json:"id"`
+	Root                     string      `json:"root"`
+	Operations               []Operation `json:"operations"`
+	CreatedDirectories       []string    `json:"createdDirectories"`
+	RemovedSourceDirectories []string    `json:"removedSourceDirectories"`
+	OwnedTemporaryPaths      []string    `json:"ownedTemporaryPaths"`
+	Executed                 bool        `json:"executed"`
 }
 
 type MoveResult struct {
@@ -49,12 +50,14 @@ type MoveResult struct {
 }
 
 type Result struct {
-	Completed              []MoveResult `json:"completed"`
-	RolledBack             []string     `json:"rolledBack"`
-	RollbackFailures       []Operation  `json:"rollbackFailures"`
-	CreatedDirectories     []string     `json:"createdDirectories"`
-	LeftoverTemporaryPaths []string     `json:"leftoverTemporaryPaths"`
-	RollbackComplete       bool         `json:"rollbackComplete"`
-	Success                bool         `json:"success"`
-	Message                string       `json:"message"`
+	Completed                []MoveResult `json:"completed"`
+	RolledBack               []string     `json:"rolledBack"`
+	RollbackFailures         []Operation  `json:"rollbackFailures"`
+	CreatedDirectories       []string     `json:"createdDirectories"`
+	RemovedSourceDirectories []string     `json:"removedSourceDirectories"`
+	SourceCleanupWarnings    []string     `json:"sourceCleanupWarnings,omitempty"`
+	LeftoverTemporaryPaths   []string     `json:"leftoverTemporaryPaths"`
+	RollbackComplete         bool         `json:"rollbackComplete"`
+	Success                  bool         `json:"success"`
+	Message                  string       `json:"message"`
 }

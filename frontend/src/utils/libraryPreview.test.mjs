@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildPostOrganizationLibrarySelection,
   buildRefreshedLibrarySelection,
   buildSelectedLibraryPreview,
   enrichLibraryRows,
@@ -8,6 +9,7 @@ import {
   hasLibraryRowEvidence,
   groupLibraryRows,
   libraryActionBlocked,
+  organizationUndoSelectionPaths,
   preserveReadOnlyLibraryNames,
   recursivePreviewCanvasClass,
   shouldApplyEpisodeRangeValidation,
@@ -265,4 +267,91 @@ test("keeps ignored subtitle choice during automatic library refresh", () => {
 test("asks for a subtitle choice on a new manual library load", () => {
   assert.equal(subtitleStateAfterLibraryRefresh(false, false, 9), "pending");
   assert.equal(subtitleStateAfterLibraryRefresh(false, false, 0), "none");
+});
+
+test("reloads only exact organized targets after Apply", () => {
+  const preview = selectionPreview();
+  preview.evidence.push({
+    fullPath: "C:/Anime/Season 01/Unrelated.mkv",
+    relativeDirectory: "Season 01",
+  });
+  preview.scanResult.rows.push({
+    fullPath: "C:/Anime/Season 01/Unrelated.mkv",
+    original: "Unrelated.mkv",
+  });
+  const refreshed = buildPostOrganizationLibrarySelection(
+    preview,
+    ["C:/Anime/S1/E01.mkv"],
+    true,
+  );
+  assert.deepEqual(
+    refreshed.scanResult.rows.map((row) => row.fullPath),
+    ["C:/Anime/S1/E01.mkv"],
+  );
+});
+
+test("matches organized target paths case-insensitively on Windows", () => {
+  const refreshed = buildPostOrganizationLibrarySelection(
+    selectionPreview(),
+    ["c:/anime/s2/e01.mkv"],
+    true,
+  );
+  assert.deepEqual(
+    refreshed.scanResult.rows.map((row) => row.fullPath),
+    ["C:/Anime/S2/E01.mkv"],
+  );
+});
+test("keeps moved and unchanged organized targets after Apply", () => {
+  const preview = selectionPreview();
+  const refreshed = buildPostOrganizationLibrarySelection(
+    preview,
+    ["C:/Anime/S1/E01.mkv", "C:/Anime/S2/E01.mkv"],
+    true,
+  );
+  assert.deepEqual(
+    refreshed.scanResult.rows.map((row) => row.fullPath),
+    ["C:/Anime/S1/E01.mkv", "C:/Anime/S2/E01.mkv"],
+  );
+});
+
+test("reloads exact original paths after organization Undo", () => {
+  const paths = organizationUndoSelectionPaths([
+    { sourcePath: "C:/Anime/Downloads/S1/E01.mkv", action: "move" },
+    { sourcePath: "C:/Anime/Season 02/E01.mkv", action: "unchanged" },
+    { sourcePath: "C:/Anime/Blocked/E01.mkv", action: "blocked" },
+    { sourcePath: "C:/Anime/Skipped/E01.mkv", action: "skipped" },
+  ]);
+  assert.deepEqual(paths, [
+    "C:/Anime/Downloads/S1/E01.mkv",
+    "C:/Anime/Season 02/E01.mkv",
+  ]);
+  const preview = selectionPreview();
+  preview.evidence = [
+    {
+      fullPath: "C:/Anime/Downloads/S1/E01.mkv",
+      relativeDirectory: "Downloads/S1",
+    },
+    { fullPath: "C:/Anime/Season 02/E01.mkv", relativeDirectory: "Season 02" },
+    {
+      fullPath: "C:/Anime/Downloads/S1/Unrelated.mkv",
+      relativeDirectory: "Downloads/S1",
+    },
+  ];
+  preview.scanResult.rows = [
+    { fullPath: "C:/Anime/Downloads/S1/E01.mkv", original: "S1E01.mkv" },
+    { fullPath: "C:/Anime/Season 02/E01.mkv", original: "S2E01.mkv" },
+    {
+      fullPath: "C:/Anime/Downloads/S1/Unrelated.mkv",
+      original: "Unrelated.mkv",
+    },
+  ];
+  const refreshed = buildPostOrganizationLibrarySelection(
+    preview,
+    paths.map((path) => path.toLowerCase()),
+    true,
+  );
+  assert.deepEqual(
+    refreshed.scanResult.rows.map((row) => row.fullPath),
+    ["C:/Anime/Downloads/S1/E01.mkv", "C:/Anime/Season 02/E01.mkv"],
+  );
 });

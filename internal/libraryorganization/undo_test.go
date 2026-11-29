@@ -151,6 +151,9 @@ func TestUndoRefusesOccupiedOriginalDestination(t *testing.T) {
 	if _, err := Execute(&transaction, DefaultFileSystem()); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(source, []byte("intruder"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -235,5 +238,28 @@ func TestUndoSuccessMessageIsUserFacing(t *testing.T) {
 	result, err := Undo(tx, DefaultFileSystem())
 	if err != nil || result.Message != "Organization was undone successfully." {
 		t.Fatalf("result=%+v err=%v", result, err)
+	}
+}
+
+func TestUndoRecreatesRemovedNestedSourceDirectories(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/Nested/A.mkv", "a")
+	target := filepath.Join(root, "Show", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := Execute(&tx, DefaultFileSystem()); err != nil || !result.Success {
+		t.Fatalf("execute=%+v err=%v", result, err)
+	}
+	undo, err := Undo(tx, DefaultFileSystem())
+	if err != nil || !undo.Success {
+		t.Fatalf("undo=%+v err=%v", undo, err)
+	}
+	if data, err := os.ReadFile(source); err != nil || string(data) != "a" {
+		t.Fatalf("source=%q err=%v", data, err)
+	}
+	if len(undo.RecreatedDirectories) != 2 {
+		t.Fatalf("recreated=%#v", undo.RecreatedDirectories)
 	}
 }
