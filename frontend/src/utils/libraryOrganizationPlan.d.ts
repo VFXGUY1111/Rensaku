@@ -55,6 +55,7 @@ export function buildLibraryOrganizationPlan(options: {
   provider: string;
   filenameTemplate: string;
   folderTemplate: string;
+  folderOrganizationEnabled?: boolean;
   quotes?: boolean;
   conflictBehavior?: "stop" | "skip" | "suffix";
 }): LibraryOrganizationPlan;

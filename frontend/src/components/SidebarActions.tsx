@@ -48,8 +48,8 @@ export function SidebarActions({
           onClick={onPreviewOrganizationPlan}
         >
           {organizationPlanLoading
-            ? "Inspecting plan..."
-            : "Preview organization plan"}
+            ? "Checking file changes..."
+            : "Review file changes"}
         </button>
       ) : null}
       <button

@@ -62,21 +62,21 @@ export function LibraryOrganizationPlanDialog({
           <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">
             <div className="min-w-0! flex-1!">
               <Dialog.Title className="m-0! text-[18px]! font-[650]!">
-                Organization plan
+                Review file changes
               </Dialog.Title>
               <Dialog.Description
                 className="mt-1! mb-0! truncate! text-[12px]! text-[var(--muted)]!"
                 title={root}
               >
-                Review proposed filenames and destinations before applying the
-                transactional organization plan.
+                Check how each video and subtitle will be renamed or moved
+                before continuing.
               </Dialog.Description>
             </div>
             <button
               type="button"
               className="grid! h-8! w-8! place-items-center! border-0! bg-transparent! text-[var(--muted)]!"
               onClick={onClose}
-              aria-label="Close organization plan"
+              aria-label="Close file review"
             >
               <X className="h-4! w-4!" />
             </button>
@@ -198,8 +198,7 @@ export function LibraryOrganizationPlanDialog({
             ) : null}
             <div className="flex! items-center! justify-between! gap-3!">
               <span className="text-[11.5px]! text-[var(--muted)]!">
-                Apply uses the exact reviewed targets and preserves
-                transactional recovery details.
+                AniLoom will use exactly the filenames and folders shown above.
               </span>
               <div className="flex! items-center! gap-2!">
                 {canUndo ? (
@@ -209,7 +208,7 @@ export function LibraryOrganizationPlanDialog({
                     onClick={onUndo}
                     disabled={executing}
                   >
-                    <RotateCcw className="h-4! w-4!" /> Undo organization
+                    <RotateCcw className="h-4! w-4!" /> Undo file changes
                   </button>
                 ) : null}
                 <button
@@ -238,7 +237,11 @@ export function LibraryOrganizationPlanDialog({
                   {executing ? (
                     <Loader2 className="h-4! w-4! animate-spin!" />
                   ) : null}
-                  {executing ? "Applying…" : "Apply organization"}
+                  {executing
+                    ? "Applying changes..."
+                    : plan && plan.counts.move + plan.counts.renameAndMove > 0
+                      ? "Rename and move files"
+                      : "Rename files"}
                 </button>
               </div>
             </div>
