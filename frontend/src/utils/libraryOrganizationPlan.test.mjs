@@ -86,6 +86,47 @@ test("plans different filenames and destinations for two seasons", () => {
   assert.equal(plan.counts.renameAndMove, 2);
 });
 
+test("keeps recursive videos and matched subtitles in their current folder when folder organization is off", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    folderOrganizationEnabled: false,
+    rows: [
+      row({
+        relativeDirectory: "Downloads",
+        subtitleSidecars: [
+          {
+            original: "Jujutsu Kaisen E01.en.ass",
+            fullPath: "C:/Anime/Downloads/Jujutsu Kaisen E01.en.ass",
+            language: "en",
+            flags: "",
+            matched: true,
+          },
+        ],
+      }),
+    ],
+  });
+  assert.equal(plan.rows[0].action, "rename");
+  assert.equal(plan.rows[0].relativeDestination, "Downloads");
+  assert.equal(
+    plan.rows[0].proposedPath,
+    "C:/Anime/Downloads/Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+  );
+  assert.equal(
+    plan.rows[0].subtitlePlans[0].proposedPath,
+    "C:/Anime/Downloads/Jujutsu Kaisen S01 E01 - Ryomen Sukuna.en.ass",
+  );
+  assert.equal(plan.counts.move, 0);
+  assert.equal(plan.counts.renameAndMove, 0);
+});
+test("uses the configured folder structure for recursive videos when folder organization is on", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    folderOrganizationEnabled: true,
+    rows: [row({ relativeDirectory: "Downloads" })],
+  });
+  assert.equal(plan.rows[0].action, "rename-and-move");
+  assert.equal(plan.rows[0].relativeDestination, "Jujutsu Kaisen/Season 01");
+});
 test("excludes deselected rows and does not mutate inputs", () => {
   const selected = row();
   const deselected = row({ original: "E02.mkv", included: false, episode: 2 });

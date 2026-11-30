@@ -465,7 +465,7 @@ export function NamingSettingsTab({
         <div className="flex items-start gap-2.5 text-[13px] font-[550] text-[var(--text)]">
           <AppCheckbox
             checked={folderOrganizationEnabled}
-            label="Organize renamed files into folders"
+            label="Move renamed files into folders"
             onCheckedChange={onFolderOrganizationEnabledChange}
           />
           <span className="grid gap-1 leading-[17px]">
@@ -476,11 +476,12 @@ export function NamingSettingsTab({
                 onFolderOrganizationEnabledChange(!folderOrganizationEnabled)
               }
             >
-              Organize renamed files into folders
+              Move renamed files into folders
             </button>
             <span className="text-[11.5px] font-normal text-[var(--muted)]">
-              Videos and matched subtitles move together when this option is
-              enabled.
+              When enabled, renamed videos and matched subtitles move into the
+              folder structure below. When disabled, they stay in their current
+              folders, including files loaded from subfolders.
             </span>
           </span>
         </div>

@@ -153,10 +153,14 @@ export function buildLibraryOrganizationPlan(options) {
   const title = String(options?.title || "Series Title");
   const provider = String(options?.provider || "Provider");
   const filenameTemplate = String(options?.filenameTemplate || "");
+  const folderOrganizationEnabled =
+    options?.folderOrganizationEnabled !== false;
   const folderTemplate = String(
     options?.folderTemplate || "{series_title}/Season {season:02}",
   );
-  const folderError = folderOrganizationTemplateError(folderTemplate);
+  const folderError = folderOrganizationEnabled
+    ? folderOrganizationTemplateError(folderTemplate)
+    : "";
   const conflictBehavior = ["stop", "skip", "suffix"].includes(
     options?.conflictBehavior,
   )
@@ -201,10 +205,14 @@ export function buildLibraryOrganizationPlan(options) {
       const proposedName = season
         ? ensureFilenameExtension(renderedName || row.original, extension)
         : row.original;
-      const relativeDestination = season
-        ? renderFolderTemplate(folderTemplate, values)
-        : String(row.relativeDirectory || "");
-      const destination = joinPath(root, relativeDestination);
+      const relativeDestination = folderOrganizationEnabled
+        ? season
+          ? renderFolderTemplate(folderTemplate, values)
+          : String(row.relativeDirectory || "")
+        : String(row.relativeDirectory || ".");
+      const destination = folderOrganizationEnabled
+        ? joinPath(root, relativeDestination)
+        : sourceDirectory(row.fullPath);
       const proposedPath = joinPath(destination, proposedName);
       const action = conflicts.length
         ? "blocked"

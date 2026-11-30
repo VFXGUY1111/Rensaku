@@ -1455,7 +1455,9 @@ export default function App() {
       return "Add media to begin";
     }
     if (recursiveActionBlocked) {
-      return "Subfolder mode uses Preview organization plan and Apply organization.";
+      return settings.folderOrganizationEnabled
+        ? "Review where files will be renamed and moved."
+        : "Review filename changes for files loaded from subfolders.";
     }
 
     if (ready === 0) {
@@ -2158,7 +2160,7 @@ export default function App() {
     if (!libraryPreviewActive || !libraryPreviewRoot || organizationPlanLoading)
       return;
     setOrganizationPlanLoading(true);
-    setStatus("Inspecting proposed filenames and destinations...");
+    setStatus("Checking filenames and destination folders...");
     try {
       const plan = buildLibraryOrganizationPlan({
         root: libraryPreviewRoot,
@@ -2168,6 +2170,7 @@ export default function App() {
         filenameTemplate:
           activeFormat === "custom" ? activeCustomNaming : activeFormat,
         folderTemplate: settings.folderOrganizationTemplate,
+        folderOrganizationEnabled: settings.folderOrganizationEnabled,
         quotes,
         conflictBehavior: settings.renameConflictBehavior,
       }) as LibraryOrganizationPlan;
@@ -2265,11 +2268,11 @@ export default function App() {
       setOrganizationPlanOpen(true);
       setStatus(
         plan.hasBlockingConflicts
-          ? `Organization plan ready with ${plan.counts.blocked} blocked file${plan.counts.blocked === 1 ? "" : "s"}.`
-          : `Organization plan ready for ${plan.counts.total} selected file${plan.counts.total === 1 ? "" : "s"}.`,
+          ? `${plan.counts.blocked} file${plan.counts.blocked === 1 ? " is" : "s are"} blocked and need attention.`
+          : `${plan.counts.total} selected file${plan.counts.total === 1 ? " is" : "s are"} ready for review.`,
       );
     } catch (error) {
-      setStatus(`Organization plan failed: ${cleanStatusError(error)}`);
+      setStatus(`File review failed: ${cleanStatusError(error)}`);
       playErrorSound();
     } finally {
       setOrganizationPlanLoading(false);
