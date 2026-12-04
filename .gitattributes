@@ -3,3 +3,7 @@ frontend/src/wailsjs/wailsjs/go/models.ts whitespace=-blank-at-eol
 
 # Wails generates bindings with LF line endings.
 frontend/src/wailsjs/** text eol=lf
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+frontend/package.json.md5 text eol=lf
