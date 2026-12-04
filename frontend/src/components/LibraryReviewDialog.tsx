@@ -56,9 +56,9 @@ export function LibraryReviewDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[40000]! bg-black/55!" />
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[40000]! bg-black/55!" />
         <Dialog.Content
-          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[40001]! grid! max-h-[min(760px,calc(100vh-40px))]! w-[min(760px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_minmax(0,1fr)_auto]! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_28px_90px_#000b]! outline-none!"
+          className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[40001]! grid! max-h-[min(760px,calc(100vh-40px))]! w-[min(760px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_minmax(0,1fr)_auto]! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_28px_90px_#000b]! outline-none!"
           onPointerDownOutside={(event) => event.preventDefault()}
         >
           <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">

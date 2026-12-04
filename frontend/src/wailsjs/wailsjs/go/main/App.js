@@ -70,16 +70,16 @@ export function LoadSettings() {
   return window['go']['main']['App']['LoadSettings']();
 }
 
-export function OpenAniLoomReleases() {
-  return window['go']['main']['App']['OpenAniLoomReleases']();
-}
-
 export function OpenConfigFolder() {
   return window['go']['main']['App']['OpenConfigFolder']();
 }
 
 export function OpenNextEpisode(arg1) {
   return window['go']['main']['App']['OpenNextEpisode'](arg1);
+}
+
+export function OpenRensakuReleases() {
+  return window['go']['main']['App']['OpenRensakuReleases']();
 }
 
 export function PickFiles() {

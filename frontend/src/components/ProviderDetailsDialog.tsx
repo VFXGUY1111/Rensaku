@@ -27,10 +27,10 @@ export function ProviderDetailsDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[48000]! bg-black/55!" />
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[48000]! bg-black/55!" />
         <Dialog.Content
           aria-label={`${provider.label} details`}
-          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[48001]! box-border! max-h-[calc(100vh-40px)]! w-[min(920px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! overflow-y-auto! rounded-[13px]! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_30px_95px_rgb(0_0_0/72%)]! focus:outline-none!"
+          className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[48001]! box-border! max-h-[calc(100vh-40px)]! w-[min(920px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! overflow-y-auto! rounded-[13px]! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_30px_95px_rgb(0_0_0/72%)]! focus:outline-none!"
         >
           <header
             className="relative overflow-hidden rounded-t-[13px] border-b border-[var(--border)] px-6 py-4"
@@ -98,10 +98,10 @@ export function ProviderDetailsDialog({
                 </div>
                 <div>
                   <h3 className="m-0 text-[12px] uppercase tracking-[0.07em] text-[var(--secondary)]">
-                    What AniLoom does
+                    What Rensaku does
                   </h3>
                   <div className="mt-2 grid gap-2">
-                    {provider.aniLoomBehavior.map((item) => (
+                    {provider.rensakuBehavior.map((item) => (
                       <span
                         key={item}
                         className="flex items-start gap-2 text-[12px] leading-[18px] text-[var(--secondary)]"
@@ -189,7 +189,7 @@ export function ProviderDetailsDialog({
 
             <footer className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
               <span className="text-[11.5px] text-[var(--secondary)]">
-                Information is bundled with AniLoom and opens without contacting
+                Information is bundled with Rensaku and opens without contacting
                 the provider.
               </span>
               <div className="flex flex-wrap gap-2">

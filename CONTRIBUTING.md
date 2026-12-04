@@ -1,6 +1,6 @@
-# Contributing to AniLoom
+# Contributing to Rensaku
 
-Thank you for helping improve AniLoom.
+Thank you for helping improve Rensaku.
 
 ## Before contributing
 

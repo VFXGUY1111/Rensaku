@@ -48,7 +48,7 @@ func aniDBUDPBlockedError(operation string) error {
 		Code:      ErrorUnavailable,
 		Provider:  "AniDB",
 		Operation: operation,
-		Err:       fmt.Errorf("AniDB rejected or temporarily blocked this UDP client; episode-title requests are stopped for this AniLoom session. Wait before trying again and verify that the client identifier is registered and accepted for UDP use"),
+		Err:       fmt.Errorf("AniDB rejected or temporarily blocked this UDP client; episode-title requests are stopped for this Rensaku session. Wait before trying again and verify that the client identifier is registered and accepted for UDP use"),
 	}
 }
 

@@ -60,9 +60,9 @@ export function RenameConfirmDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[20000]! bg-black/50! p-0!" />
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[20000]! bg-black/50! p-0!" />
         <Dialog.Content
-          className={`aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[20002]! ${duplicateTargets.length > 0 ? "w-[min(540px,calc(100vw-40px))]!" : "w-[min(500px,calc(100vw-40px))]!"} -translate-x-1/2! -translate-y-1/2! box-border! rounded-[10px]! border! border-[var(--border)]! bg-[var(--bg)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!`}
+          className={`rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[20002]! ${duplicateTargets.length > 0 ? "w-[min(540px,calc(100vw-40px))]!" : "w-[min(500px,calc(100vw-40px))]!"} -translate-x-1/2! -translate-y-1/2! box-border! rounded-[10px]! border! border-[var(--border)]! bg-[var(--bg)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!`}
           aria-describedby="rename-confirm-description"
           aria-label={`Confirm rename of ${totalRenameCount} file${totalRenameCount === 1 ? "" : "s"}`}
         >
@@ -74,12 +74,12 @@ export function RenameConfirmDialog({
             className="m-0! text-[var(--muted)]! leading-6!"
           >
             {moveOnly
-              ? `AniLoom will move ${selectedCount} selected file${selectedCount === 1 ? "" : "s"}.`
+              ? `Rensaku will move ${selectedCount} selected file${selectedCount === 1 ? "" : "s"}.`
               : selectedSubtitleOnlyRename
-                ? `AniLoom will rename ${ready} selected subtitle file${ready === 1 ? "" : "s"}.`
+                ? `Rensaku will rename ${ready} selected subtitle file${ready === 1 ? "" : "s"}.`
                 : matchedSubtitleOnlyRename
-                  ? `AniLoom will rename ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}.`
-                  : `AniLoom will rename ${ready} selected file${ready === 1 ? "" : "s"}${
+                  ? `Rensaku will rename ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}.`
+                  : `Rensaku will rename ${ready} selected file${ready === 1 ? "" : "s"}${
                       subtitleCount
                         ? ` and ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}`
                         : ""

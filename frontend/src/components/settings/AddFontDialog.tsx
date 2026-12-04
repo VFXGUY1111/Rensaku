@@ -30,10 +30,10 @@ export function AddFontDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[31000]! bg-black/50!" />
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[31000]! bg-black/50!" />
 
         <Dialog.Content
-          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[31001]! grid! w-[min(460px,calc(100vw-32px))]! max-h-[calc(100vh-32px)]! -translate-x-1/2! -translate-y-1/2! gap-5! overflow-x-hidden! overflow-y-auto! rounded-lg! border! border-[var(--border)]! bg-[var(--bg)]! p-[26px]! text-[var(--text)]! shadow-lg! focus:outline-none!"
+          className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[31001]! grid! w-[min(460px,calc(100vw-32px))]! max-h-[calc(100vh-32px)]! -translate-x-1/2! -translate-y-1/2! gap-5! overflow-x-hidden! overflow-y-auto! rounded-lg! border! border-[var(--border)]! bg-[var(--bg)]! p-[26px]! text-[var(--text)]! shadow-lg! focus:outline-none!"
           aria-describedby="add-font-description"
         >
           <header className="flex flex-col gap-2 text-left">

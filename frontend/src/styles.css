@@ -32,7 +32,7 @@
 }
 
 /* Spotflac-style Radix dialog motion: one sharp 50% dim layer, no blur. */
-@keyframes aniloom-dialog-overlay-in {
+@keyframes rensaku-dialog-overlay-in {
   from {
     opacity: 0;
   }
@@ -41,7 +41,7 @@
   }
 }
 
-@keyframes aniloom-dialog-overlay-out {
+@keyframes rensaku-dialog-overlay-out {
   from {
     opacity: 1;
   }
@@ -50,7 +50,7 @@
   }
 }
 
-@keyframes aniloom-dialog-content-in {
+@keyframes rensaku-dialog-content-in {
   from {
     opacity: 0;
     scale: 0.95;
@@ -62,7 +62,7 @@
   }
 }
 
-@keyframes aniloom-dialog-content-out {
+@keyframes rensaku-dialog-content-out {
   from {
     opacity: 1;
     scale: 1;
@@ -74,30 +74,30 @@
   }
 }
 
-.aniloom-dialog-overlay[data-state="open"] {
-  animation: aniloom-dialog-overlay-in 200ms ease-out;
+.rensaku-dialog-overlay[data-state="open"] {
+  animation: rensaku-dialog-overlay-in 200ms ease-out;
 }
 
-.aniloom-dialog-overlay[data-state="closed"] {
-  animation: aniloom-dialog-overlay-out 200ms ease-in;
+.rensaku-dialog-overlay[data-state="closed"] {
+  animation: rensaku-dialog-overlay-out 200ms ease-in;
 }
 
-.aniloom-dialog-content {
+.rensaku-dialog-content {
   transform-origin: center;
   will-change: opacity, scale;
 }
 
-.aniloom-dialog-content[data-state="open"] {
-  animation: aniloom-dialog-content-in 200ms ease-out;
+.rensaku-dialog-content[data-state="open"] {
+  animation: rensaku-dialog-content-in 200ms ease-out;
 }
 
-.aniloom-dialog-content[data-state="closed"] {
-  animation: aniloom-dialog-content-out 200ms ease-in;
+.rensaku-dialog-content[data-state="closed"] {
+  animation: rensaku-dialog-content-out 200ms ease-in;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aniloom-dialog-overlay,
-  .aniloom-dialog-content {
+  .rensaku-dialog-overlay,
+  .rensaku-dialog-content {
     animation-duration: 0.01ms !important;
   }
 }

@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="build/appicon.png" alt="AniLoom logo" width="112" height="112" />
+  <img src="build/appicon.png" alt="Rensaku logo" width="112" height="112" />
 
-# AniLoom
+# Rensaku
 
-**A modern Windows desktop application for preparing, previewing, and safely renaming anime episode files.**
+**Match, rename, and organize anime and TV episodes safely.**
 
 [![Version](https://img.shields.io/badge/version-1.6.0-46bff2?style=flat-square)](#)
 [![Wails](https://img.shields.io/badge/Wails-v2-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
@@ -19,7 +19,9 @@ Built with **Go**, **Wails**, **React**, **TypeScript**, **Tailwind CSS**, and *
 
 ## Overview
 
-AniLoom provides a focused desktop workflow for scanning anime video folders, matching episode metadata, previewing filename changes, and applying safe rename operations.
+Rensaku provides a focused desktop workflow for scanning anime video folders, matching episode metadata, previewing filename changes, and applying safe rename operations.
+
+Rensaku is an independent open-source project and is not affiliated with or endorsed by any metadata provider.
 
 The application uses a frameless Wails window with a Go backend and a React/TypeScript frontend. The current interface includes modular components, Tailwind CSS utilities, a theme-aware global design system, accessible Radix UI primitives, configurable metadata providers, and persistent user settings.
 
@@ -40,14 +42,14 @@ The application uses a frameless Wails window with a Go backend and a React/Type
 - Select an installed application font or add a local font
 - Resize the sidebar and filename-table columns
 - Use keyboard-accessible dialogs, checkboxes, switches, tabs, tooltips, and Select menus
-- Persist application and provider settings under `%APPDATA%\AniLoom\settings.json`
+- Persist application and provider settings under `%APPDATA%\Rensaku\settings.json`
 - Protect remembered AniDB session passwords with Windows DPAPI
 - Reset, export, and restore non-secret settings
 - Record sanitized, session-only failed-operation diagnostics for support
 
 ## Metadata providers
 
-AniLoom includes a provider-oriented metadata architecture with support for provider selection, status reporting, credential validation, search, and episode-title loading.
+Rensaku includes a provider-oriented metadata architecture with support for provider selection, status reporting, credential validation, search, and episode-title loading.
 
 Current integrations include providers such as:
 
@@ -64,7 +66,7 @@ Some providers work without credentials, while others require an API key or prov
 
 ### Appearance
 
-AniLoom includes four appearance modes:
+Rensaku includes four appearance modes:
 
 - **System**: follows the current Windows color preference
 - **Dark**: neutral charcoal interface
@@ -81,11 +83,11 @@ The Settings interface is divided into focused tabs for:
 - Filename naming rules
 - Metadata provider configuration
 
-Settings are saved outside the repository and restored when AniLoom starts. The About tab provides Reset, Backup/Restore, Open Config Folder, and session-only Debug Logs. Diagnostic reports remain local until the user explicitly copies or exports them.
+Settings are saved outside the repository and restored when Rensaku starts. The About tab provides Reset, Backup/Restore, Open Config Folder, and session-only Debug Logs. Diagnostic reports remain local until the user explicitly copies or exports them.
 
 ### Fonts
 
-AniLoom uses installed system fonts and supports a configurable application font stack. The **Add Font** dialog can add a local font for use in the interface without bundling a large font collection with the application.
+Rensaku uses installed system fonts and supports a configurable application font stack. The **Add Font** dialog can add a local font for use in the interface without bundling a large font collection with the application.
 
 ## Technology stack
 
@@ -105,12 +107,12 @@ AniLoom uses installed system fonts and supports a configurable application font
 - Radix UI primitives
 - Lucide icons
 
-Tailwind Preflight is intentionally omitted. This allows AniLoom to use Tailwind utilities in migrated components without applying a global browser reset to the desktop interface.
+Tailwind Preflight is intentionally omitted. This allows Rensaku to use Tailwind utilities in migrated components without applying a global browser reset to the desktop interface.
 
 ## Project structure
 
 ```text
-AniLoom/
+Rensaku/
 ├── app.go
 ├── main.go
 ├── build.cmd
@@ -153,7 +155,7 @@ Component layout and local presentation are implemented primarily with Tailwind 
 
 ## Prerequisites
 
-Install the following before building AniLoom:
+Install the following before building Rensaku:
 
 1. [Go](https://go.dev/dl/) 1.23 or newer
 2. [Node.js](https://nodejs.org/) 20 or newer
@@ -177,8 +179,8 @@ wails doctor
 Clone the repository and enter the project directory:
 
 ```powershell
-git clone https://github.com/VFXGUY1111/AniLoom.git
-cd AniLoom
+git clone https://github.com/VFXGUY1111/Rensaku.git
+cd Rensaku
 ```
 
 Install frontend dependencies:
@@ -208,7 +210,7 @@ Run the repository build script:
 The Windows executable is written to:
 
 ```text
-build/bin/AniLoom.exe
+build/bin/Rensaku.exe
 ```
 
 ### Frontend-only validation
@@ -241,7 +243,7 @@ npm run preview
 
 ## Safe rename workflow
 
-AniLoom is designed to make potentially destructive file operations reviewable:
+Rensaku is designed to make potentially destructive file operations reviewable:
 
 1. Select a folder containing episode files.
 2. Scan the folder and review detected files.
@@ -256,10 +258,10 @@ Always keep a backup of important media libraries before performing large rename
 
 ## Configuration
 
-AniLoom stores roaming settings at:
+Rensaku stores roaming settings at:
 
 ```text
-%APPDATA%\AniLoom\settings.json
+%APPDATA%\Rensaku\settings.json
 ```
 
 The settings file can include visual preferences, naming options, provider selection, and provider credentials. Do not commit personal API keys or local settings files to the repository.
@@ -285,7 +287,7 @@ npm run build --prefix frontend
 go test ./...
 ```
 
-When a failure is difficult to reproduce, export AniLoom's sanitized Debug Log and attach it to the bug report. Review the report before sharing it.
+When a failure is difficult to reproduce, export Rensaku's sanitized Debug Log and attach it to the bug report. Review the report before sharing it.
 
 ## Version
 
@@ -295,6 +297,6 @@ The version is configured in `wails.json` under `info.productVersion`.
 
 ## License
 
-AniLoom is available under the [MIT License](LICENSE).
+Rensaku is available under the [MIT License](LICENSE).
 
 Copyright (c) 2026 VFXGUY1111.

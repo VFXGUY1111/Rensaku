@@ -2651,7 +2651,7 @@ export default function App() {
       } else if (reason === "focus") {
         if (folderContentsChanged) {
           setTemporaryStatus(
-            `Folder updated after returning to AniLoom: ${
+            `Folder updated after returning to Rensaku: ${
               finalRows.length
             } video file${finalRows.length === 1 ? "" : "s"}.`,
             renameActionMessage,
@@ -3401,7 +3401,7 @@ export default function App() {
         )
       ) {
         throw new Error(
-          `${episodeProvider} does not provide episode titles for this release through AniLoom.`,
+          `${episodeProvider} does not provide episode titles for this release through Rensaku.`,
         );
       }
 
@@ -3724,10 +3724,10 @@ export default function App() {
         setUpdateDialogOpen(true);
       } else if (result?.latestVersion) {
         setUpdateState("current");
-        setUpdateMessage(`AniLoom is up to date (v${result.currentVersion})`);
+        setUpdateMessage(`Rensaku is up to date (v${result.currentVersion})`);
       } else {
         setUpdateState("unpublished");
-        setUpdateMessage("No published AniLoom release is available yet");
+        setUpdateMessage("No published Rensaku release is available yet");
       }
     } catch (error) {
       setUpdateState("error");
@@ -3735,7 +3735,7 @@ export default function App() {
       if (manual)
         setProviderFailure(
           providerFailureFromError(
-            "AniLoom Updates",
+            "Rensaku Updates",
             "Check for updates",
             error,
           ),
@@ -3861,7 +3861,7 @@ export default function App() {
   }
   function diagnosticsReport() {
     const lines = [
-      "AniLoom Failed-Operation Diagnostics",
+      "Rensaku Failed-Operation Diagnostics",
       `Generated: ${new Date().toISOString()}`,
       `Version: ${appVersion}`,
       "Privacy: credentials, passwords, authorization headers, and full folder paths are excluded.",
@@ -4470,7 +4470,7 @@ export default function App() {
           hasUpdate={Boolean(updateInfo?.updateAvailable)}
           onVersionClick={() => {
             if (updateInfo?.updateAvailable) setUpdateDialogOpen(true);
-            else api.openAniLoomReleases();
+            else api.openRensakuReleases();
           }}
           onMinimize={api.minimize}
           onMaximize={api.maximize}
@@ -4505,7 +4505,7 @@ export default function App() {
                   domain: provider.domain,
                   category: provider.category,
                   overview: provider.overview,
-                  aniLoomBehavior: provider.aniLoomBehavior,
+                  rensakuBehavior: provider.rensakuBehavior,
                   capabilities: provider.capabilities,
                   privacy: provider.privacy,
                   cachePolicy: provider.cachePolicy,
@@ -4527,7 +4527,7 @@ export default function App() {
                   domain: item.domain,
                   category: item.category,
                   overview: item.overview,
-                  aniLoomBehavior: item.aniLoomBehavior,
+                  rensakuBehavior: item.rensakuBehavior,
                   capabilities: item.capabilities,
                   privacy: item.privacy,
                   cachePolicy: item.cachePolicy,
@@ -5218,7 +5218,7 @@ export default function App() {
           }}
           onVersionClick={() => {
             if (updateInfo?.updateAvailable) setUpdateDialogOpen(true);
-            else api.openAniLoomReleases();
+            else api.openRensakuReleases();
           }}
           onFormatChange={(nextFormat) => {
             setFormat(nextFormat);

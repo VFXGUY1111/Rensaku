@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"aniloom/internal/libraryscan"
+	"rensaku/internal/libraryscan"
 )
 
 type OrganizationPlanCandidate struct {

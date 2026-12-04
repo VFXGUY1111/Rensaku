@@ -12,7 +12,7 @@ export type Provider = {
   domain: string;
   category: string;
   overview: string;
-  aniLoomBehavior: string[];
+  rensakuBehavior: string[];
   capabilities: ProviderCapability[];
   privacy: string;
   cachePolicy: string;
@@ -34,7 +34,7 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
-      "AniLoom sends the title being searched and provider-specific IDs. Local filenames are not sent during metadata search.",
+      "Rensaku sends the title being searched and provider-specific IDs. Local filenames are not sent during metadata search.",
     cachePolicy:
       "Search and metadata responses may be reused during the current workflow.",
     note: "TV metadata, seasons, and episode titles",
@@ -50,7 +50,7 @@ export const providers: Provider[] = [
     website: "https://www.tvmaze.com/",
     overview:
       "TVmaze is a television-focused database with show, season, cast, schedule, and episode information.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Searches TV series",
       "Loads seasons and episode titles",
       "Requires no credential",
@@ -74,9 +74,9 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
-      "AniLoom sends the search title and the configured Client ID. Local filenames are not sent during metadata search.",
+      "Rensaku sends the search title and the configured Client ID. Local filenames are not sent during metadata search.",
     cachePolicy:
-      "Metadata is retained only as needed by the active AniLoom workflow.",
+      "Metadata is retained only as needed by the active Rensaku workflow.",
     note: "Official anime metadata with verified TVmaze episode titles",
     logo: "/provider-logos/myanimelist.png",
     credential: "mal",
@@ -87,11 +87,11 @@ export const providers: Provider[] = [
       "Media type and episode count",
     ],
     limitation:
-      "The official API does not provide episode titles. AniLoom uses TVmaze only after strict matching. A Client ID is required.",
+      "The official API does not provide episode titles. Rensaku uses TVmaze only after strict matching. A Client ID is required.",
     website: "https://myanimelist.net/",
     overview:
       "MyAnimeList is an anime and manga catalog with official API access for searchable release metadata.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Uses the official API for metadata",
       "Loads release metadata",
       "Uses verified TVmaze episode-title fallback",
@@ -111,9 +111,9 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
-      "AniLoom sends the title being searched and provider-specific IDs. Local filenames are not sent during metadata search.",
+      "Rensaku sends the title being searched and provider-specific IDs. Local filenames are not sent during metadata search.",
     cachePolicy:
-      "Metadata is retained only as needed by the active AniLoom workflow.",
+      "Metadata is retained only as needed by the active Rensaku workflow.",
     note: "Anime metadata and alternative titles",
     logo: "/provider-logos/anilist.svg",
     bestFor:
@@ -128,7 +128,7 @@ export const providers: Provider[] = [
     website: "https://anilist.co/",
     overview:
       "AniList is an anime and manga discovery platform with a flexible GraphQL metadata API.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Searches anime",
       "Loads normalized release metadata",
       "Uses available episode information when present",
@@ -148,7 +148,7 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
-      "AniLoom sends the title being searched and provider-specific IDs. Local filenames are not sent during metadata search.",
+      "Rensaku sends the title being searched and provider-specific IDs. Local filenames are not sent during metadata search.",
     cachePolicy:
       "Related-release metadata may be reused for season verification during the current workflow.",
     note: "Anime metadata and related-release matching",
@@ -163,7 +163,7 @@ export const providers: Provider[] = [
     website: "https://kitsu.app/",
     overview:
       "Kitsu is an anime and manga platform with structured relationships between related releases.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Searches anime",
       "Compares related releases",
       "Supports mismatch verification when episode data exists",
@@ -183,9 +183,9 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
-      "AniLoom sends the search title, provider-specific IDs, and the configured API credential. Local filenames are not sent.",
+      "Rensaku sends the search title, provider-specific IDs, and the configured API credential. Local filenames are not sent.",
     cachePolicy:
-      "Metadata is retained only as needed by the active AniLoom workflow.",
+      "Metadata is retained only as needed by the active Rensaku workflow.",
     note: "Movie and TV metadata with episode titles",
     logo: "/provider-logos/tmdb_short.svg",
     credential: "tmdb",
@@ -199,7 +199,7 @@ export const providers: Provider[] = [
     website: "https://www.themoviedb.org/",
     overview:
       "The Movie Database is a community-maintained movie and television metadata catalog.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Searches movies and TV",
       "Loads season structures",
       "Loads episode titles",
@@ -219,9 +219,9 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
-      "AniLoom sends the search title, provider-specific IDs, and the configured API credential. Local filenames are not sent.",
+      "Rensaku sends the search title, provider-specific IDs, and the configured API credential. Local filenames are not sent.",
     cachePolicy:
-      "Metadata is retained only as needed by the active AniLoom workflow.",
+      "Metadata is retained only as needed by the active Rensaku workflow.",
     note: "TV metadata, seasons, and episode titles",
     logo: "/provider-logos/tvdb.svg",
     credential: "tvdb",
@@ -232,7 +232,7 @@ export const providers: Provider[] = [
     website: "https://thetvdb.com/",
     overview:
       "TheTVDB is a television metadata database focused on series, seasons, episodes, and artwork.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Searches television releases",
       "Loads season details",
       "Loads episode titles",
@@ -252,9 +252,9 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
-      "AniLoom sends the search title, provider-specific IDs, and the configured API key. Local filenames are not sent.",
+      "Rensaku sends the search title, provider-specific IDs, and the configured API key. Local filenames are not sent.",
     cachePolicy:
-      "Metadata is retained only as needed by the active AniLoom workflow.",
+      "Metadata is retained only as needed by the active Rensaku workflow.",
     note: "IMDb-based movie and TV metadata",
     logo: "/provider-logos/omdb.ico",
     credential: "omdb",
@@ -270,7 +270,7 @@ export const providers: Provider[] = [
     website: "https://www.omdbapi.com/",
     overview:
       "OMDb provides a compact web API for IMDb-oriented movie and television metadata.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Searches supported titles",
       "Loads basic release facts",
       "Loads supported episode information",
@@ -294,9 +294,9 @@ export const providers: Provider[] = [
       { label: "Caching", value: "Heavy local cache", supported: true },
     ],
     privacy:
-      "AniLoom sends provider-specific IDs and the registered client identifier for live metadata. UDP episode-title loading also authenticates with the configured AniDB account. Local filenames are not sent.",
+      "Rensaku sends provider-specific IDs and the registered client identifier for live metadata. UDP episode-title loading also authenticates with the configured AniDB account. Local filenames are not sent.",
     cachePolicy:
-      "AniLoom heavily caches the title index, XML metadata, posters, and retrieved episode titles. The first UDP episode-title load is paced; later loads use the local cache.",
+      "Rensaku heavily caches the title index, XML metadata, posters, and retrieved episode titles. The first UDP episode-title load is paced; later loads use the local cache.",
     note: "Detailed anime metadata and authenticated UDP episode titles",
     logo: "/provider-logos/anidb.png",
     credential: "anidb",
@@ -313,7 +313,7 @@ export const providers: Provider[] = [
     website: "https://anidb.net/",
     overview:
       "AniDB is a detailed anime database with broad title coverage and release-specific information.",
-    aniLoomBehavior: [
+    rensakuBehavior: [
       "Searches a locally cached title index",
       "Caches HTTP metadata, posters, and episode titles",
       "Loads regular episode titles through authenticated paced UDP",

@@ -177,7 +177,7 @@ export function GeneralSettingsTab({
           className="flex min-h-32 flex-col justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"
           style={{ fontFamily: `"${draft.font}", "Inter", sans-serif` }}
         >
-          <strong className="mb-2.5 text-sm">AniLoom typography preview</strong>
+          <strong className="mb-2.5 text-sm">Rensaku typography preview</strong>
           <span className="mb-3 text-xs text-[var(--muted)]">
             Jujutsu Kaisen S01 E01 - Ryomen Sukuna
           </span>

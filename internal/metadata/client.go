@@ -24,7 +24,7 @@ func NewClient(httpClient *http.Client) *Client {
 	}
 	return &Client{
 		httpClient:       httpClient,
-		userAgent:        "AniLoom-Wails/1.0",
+		userAgent:        "Rensaku-Wails/1.0",
 		maxResponseBytes: defaultMaxResponseBytes,
 	}
 }

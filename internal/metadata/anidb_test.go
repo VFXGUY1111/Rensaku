@@ -285,3 +285,37 @@ func TestAniDBFutureReleaseAllowsUnknownEpisodeCount(t *testing.T) {
 		t.Fatalf("future details = %+v, %v", details, err)
 	}
 }
+
+func TestPreferredAniDBCacheDirUsesCurrentCacheFirst(t *testing.T) {
+	root := t.TempDir()
+	current := filepath.Join(root, "Rensaku", "anidb")
+	legacy := filepath.Join(root, "AniLoom", "anidb")
+	if err := os.MkdirAll(current, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := preferredAniDBCacheDir(root); got != current {
+		t.Fatalf("cache dir = %q, want %q", got, current)
+	}
+}
+
+func TestPreferredAniDBCacheDirFallsBackToLegacyCache(t *testing.T) {
+	root := t.TempDir()
+	legacy := filepath.Join(root, "AniLoom", "anidb")
+	if err := os.MkdirAll(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := preferredAniDBCacheDir(root); got != legacy {
+		t.Fatalf("cache dir = %q, want %q", got, legacy)
+	}
+}
+
+func TestPreferredAniDBCacheDirDefaultsToCurrentCache(t *testing.T) {
+	root := t.TempDir()
+	current := filepath.Join(root, "Rensaku", "anidb")
+	if got := preferredAniDBCacheDir(root); got != current {
+		t.Fatalf("cache dir = %q, want %q", got, current)
+	}
+}

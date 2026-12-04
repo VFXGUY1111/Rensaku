@@ -54,9 +54,9 @@ export function LibraryOrganizationPlanDialog({
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[41000]! bg-black/55!" />
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[41000]! bg-black/55!" />
         <Dialog.Content
-          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[41001]! grid! max-h-[min(820px,calc(100vh-36px))]! w-[min(980px,calc(100vw-36px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_28px_90px_#000b]! outline-none!"
+          className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[41001]! grid! max-h-[min(820px,calc(100vh-36px))]! w-[min(980px,calc(100vw-36px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_28px_90px_#000b]! outline-none!"
           onPointerDownOutside={(event) => event.preventDefault()}
         >
           <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">
@@ -198,7 +198,7 @@ export function LibraryOrganizationPlanDialog({
             ) : null}
             <div className="flex! items-center! justify-between! gap-3!">
               <span className="text-[11.5px]! text-[var(--muted)]!">
-                AniLoom will use exactly the filenames and folders shown above.
+                Rensaku will use exactly the filenames and folders shown above.
               </span>
               <div className="flex! items-center! gap-2!">
                 {canUndo ? (

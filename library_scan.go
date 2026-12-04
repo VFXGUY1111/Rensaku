@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"aniloom/internal/libraryscan"
+	"rensaku/internal/libraryscan"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )

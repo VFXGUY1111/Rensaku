@@ -47,6 +47,18 @@ type AniDB struct {
 	lastRequest    *time.Time
 }
 
+func preferredAniDBCacheDir(cacheBase string) string {
+	current := filepath.Join(cacheBase, "Rensaku", "anidb")
+	if info, err := os.Stat(current); err == nil && info.IsDir() {
+		return current
+	}
+	legacy := filepath.Join(cacheBase, "AniLoom", "anidb")
+	if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+		return legacy
+	}
+	return current
+}
+
 func NewAniDB(client *Client) *AniDB {
 	if client == nil {
 		client = NewClient(nil)
@@ -60,7 +72,7 @@ func NewAniDB(client *Client) *AniDB {
 		titleURL:       aniDBTitleDumpURL,
 		apiURL:         aniDBHTTPAPIBaseURL,
 		pictureBaseURL: "https://cdn.anidb.net/images/main/",
-		cacheDir:       filepath.Join(cacheBase, "AniLoom", "anidb"),
+		cacheDir:       preferredAniDBCacheDir(cacheBase),
 		now:            time.Now,
 		sleep:          waitAniDB,
 		throttleMu:     &aniDBSharedThrottle.Mutex,

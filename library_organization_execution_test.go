@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"aniloom/internal/libraryorganization"
+	"rensaku/internal/libraryorganization"
 )
 
 func TestExecuteAndUndoLibraryOrganization(t *testing.T) {

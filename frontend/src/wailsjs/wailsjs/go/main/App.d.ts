@@ -39,11 +39,11 @@ export function LoadSeasons(arg1:string,arg2:string):Promise<Array<number>>;
 
 export function LoadSettings():Promise<main.Settings>;
 
-export function OpenAniLoomReleases():Promise<void>;
-
 export function OpenConfigFolder():Promise<void>;
 
 export function OpenNextEpisode(arg1:string):Promise<void>;
+
+export function OpenRensakuReleases():Promise<void>;
 
 export function PickFiles():Promise<main.ScanResult>;
 
