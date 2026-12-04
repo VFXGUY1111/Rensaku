@@ -54,9 +54,9 @@ export function providerFailureFromError(
       operation,
       title: "AniDB episode titles could not be loaded",
       message:
-        "AniDB temporarily blocked this UDP client. AniLoom stopped additional requests to avoid extending the block.",
+        "AniDB temporarily blocked this UDP client. Rensaku stopped additional requests to avoid extending the block.",
       actions: [
-        "Do not retry repeatedly during this AniLoom session.",
+        "Do not retry repeatedly during this Rensaku session.",
         "Wait before trying again.",
         "Verify that the client identifier is registered and approved for AniDB UDP use.",
       ],
@@ -93,7 +93,7 @@ export function providerFailureFromError(
       title: "AniDB client registration was not accepted",
       message: "AniDB rejected the configured client version or registration.",
       actions: [
-        "Verify the AniLoom AniDB client registration.",
+        "Verify the Rensaku AniDB client registration.",
         "Check the configured client identifier and version before retrying.",
       ],
       technicalMessage,
@@ -110,7 +110,7 @@ export function providerFailureFromError(
       operation,
       title: "AniDB account details are required",
       message:
-        "AniLoom needs the client identifier, AniDB username, and session password to load episode titles.",
+        "Rensaku needs the client identifier, AniDB username, and session password to load episode titles.",
       actions: ["Open Settings, complete the AniDB fields, and save changes."],
       technicalMessage,
       retryAllowed: true,

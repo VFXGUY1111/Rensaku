@@ -20,10 +20,10 @@ import (
 	"time"
 	"unicode"
 
-	"aniloom/internal/folderwatch"
-	"aniloom/internal/libraryorganization"
-	"aniloom/internal/metadata"
-	appupdate "aniloom/internal/update"
+	"rensaku/internal/folderwatch"
+	"rensaku/internal/libraryorganization"
+	"rensaku/internal/metadata"
+	appupdate "rensaku/internal/update"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -272,8 +272,46 @@ func (a *App) WindowToggleMaximise() {
 }
 func (a *App) WindowClose() { runtime.Quit(a.ctx) }
 
-func appDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d, "AniLoom") }
-func settingsPath() string { return filepath.Join(appDir(), "settings.json") }
+func appDir() string             { d, _ := os.UserConfigDir(); return filepath.Join(d, "Rensaku") }
+func legacyAppDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d, "AniLoom") }
+func settingsPath() string       { return filepath.Join(appDir(), "settings.json") }
+func legacySettingsPath() string { return filepath.Join(legacyAppDir(), "settings.json") }
+
+func migrateLegacySettings(destination, legacy string) ([]byte, error) {
+	if data, err := os.ReadFile(destination); err == nil {
+		return data, nil
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	data, err := os.ReadFile(legacy)
+	if err != nil {
+		return nil, err
+	}
+	var decoded Settings
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return nil, fmt.Errorf("decode legacy settings: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
+		return nil, fmt.Errorf("create Rensaku settings directory: %w", err)
+	}
+	temporary := destination + ".tmp"
+	if err := os.WriteFile(temporary, data, 0600); err != nil {
+		return nil, fmt.Errorf("write migrated settings: %w", err)
+	}
+	if err := os.Rename(temporary, destination); err != nil {
+		_ = os.Remove(temporary)
+		return nil, fmt.Errorf("finish settings migration: %w", err)
+	}
+	return data, nil
+}
+
+func loadSettingsData() ([]byte, error) {
+	data, err := os.ReadFile(settingsPath())
+	if err == nil || !os.IsNotExist(err) {
+		return data, err
+	}
+	return migrateLegacySettings(settingsPath(), legacySettingsPath())
+}
 func defaultSettings() Settings {
 	return Settings{
 		Theme:                      "system",
@@ -297,7 +335,7 @@ func defaultSettings() Settings {
 }
 func (a *App) LoadSettings() Settings {
 
-	b, e := os.ReadFile(settingsPath())
+	b, e := loadSettingsData()
 	if e != nil {
 		return defaultSettings()
 	}
@@ -434,8 +472,8 @@ func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) 
 	}
 	encoded := base64.StdEncoding.EncodeToString(data)
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Export AniLoom settings backup",
-		DefaultFilename: "aniloom-settings-backup.json",
+		Title:           "Export Rensaku settings backup",
+		DefaultFilename: "rensaku-settings-backup.json",
 		Filters:         []runtime.FileFilter{{DisplayName: "JSON backup", Pattern: "*.json"}},
 	})
 	if err != nil || path == "" {
@@ -453,7 +491,7 @@ func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) 
 
 func (a *App) RestoreSettingsBackup() (SettingsBackup, error) {
 	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title:   "Restore AniLoom settings backup",
+		Title:   "Restore Rensaku settings backup",
 		Filters: []runtime.FileFilter{{DisplayName: "JSON backup", Pattern: "*.json"}},
 	})
 	if err != nil || path == "" {
@@ -465,10 +503,10 @@ func (a *App) RestoreSettingsBackup() (SettingsBackup, error) {
 	}
 	var backup SettingsBackup
 	if err := json.Unmarshal(data, &backup); err != nil {
-		return SettingsBackup{}, errors.New("invalid AniLoom settings backup")
+		return SettingsBackup{}, errors.New("invalid Rensaku settings backup")
 	}
 	if backup.Version != 1 {
-		return SettingsBackup{}, errors.New("unsupported AniLoom settings backup version")
+		return SettingsBackup{}, errors.New("unsupported Rensaku settings backup version")
 	}
 	current := a.LoadSettings()
 	restored := backup.Settings
@@ -492,8 +530,8 @@ func (a *App) ExportDiagnostics(report string) (bool, error) {
 		return false, errors.New("there are no failed operations to export")
 	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Export AniLoom failed-operation log",
-		DefaultFilename: "AniLoom-Diagnostics-" + time.Now().Format("2006-01-02-150405") + ".txt",
+		Title:           "Export Rensaku failed-operation log",
+		DefaultFilename: "Rensaku-Diagnostics-" + time.Now().Format("2006-01-02-150405") + ".txt",
 		Filters:         []runtime.FileFilter{{DisplayName: "Text log", Pattern: "*.txt"}},
 	})
 	if err != nil || path == "" {
@@ -526,7 +564,7 @@ func (a *App) CheckForUpdates() (appupdate.Result, error) {
 	defer cancel()
 	return a.updater.Check(ctx, a.version)
 }
-func (a *App) OpenAniLoomReleases() { runtime.BrowserOpenURL(a.ctx, appupdate.ReleasesURL) }
+func (a *App) OpenRensakuReleases() { runtime.BrowserOpenURL(a.ctx, appupdate.ReleasesURL) }
 func (a *App) OpenNextEpisode(title string) {
 	q := strings.TrimSpace(title)
 	if q == "" {
@@ -1232,7 +1270,7 @@ func classifyAniDBUDPError(err error) (string, string) {
 	message := strings.TrimSpace(err.Error())
 	lower := strings.ToLower(message)
 	if strings.Contains(lower, "blocked") || strings.Contains(lower, "banned") {
-		return "error", "UDP requests are blocked for this AniLoom session"
+		return "error", "UDP requests are blocked for this Rensaku session"
 	}
 	if strings.Contains(lower, "credential") || strings.Contains(lower, "username") || strings.Contains(lower, "password") {
 		return "credentials", "UDP credentials were rejected or are incomplete"
@@ -1946,7 +1984,7 @@ func (a *App) CheckSources(
 
 		request.Header.Set(
 			"User-Agent",
-			"AniLoom-Wails/1.0",
+			"Rensaku-Wails/1.0",
 		)
 
 		return request, nil
@@ -2309,7 +2347,7 @@ func (a *App) ValidateProvider(
 
 	request.Header.Set(
 		"User-Agent",
-		"AniLoom-Wails/1.0",
+		"Rensaku-Wails/1.0",
 	)
 
 	response, err := a.client.Do(request)

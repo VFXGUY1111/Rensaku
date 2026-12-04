@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"aniloom/internal/libraryorganization"
-	"aniloom/internal/libraryscan"
+	"rensaku/internal/libraryorganization"
+	"rensaku/internal/libraryscan"
 )
 
 type ExecuteLibraryOrganizationRequest struct {

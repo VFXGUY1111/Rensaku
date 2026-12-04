@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	LatestReleaseAPI = "https://api.github.com/repos/VFXGUY1111/AniLoom/releases/latest"
-	ReleasesURL      = "https://github.com/VFXGUY1111/AniLoom/releases/latest"
+	LatestReleaseAPI = "https://api.github.com/repos/VFXGUY1111/Rensaku/releases/latest"
+	ReleasesURL      = "https://github.com/VFXGUY1111/Rensaku/releases/latest"
 	maxResponseBytes = 1 << 20
 )
 
@@ -60,7 +60,7 @@ func (c *Checker) Check(ctx context.Context, current string) (Result, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "AniLoom/"+current)
+	req.Header.Set("User-Agent", "Rensaku/"+current)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return Result{}, fmt.Errorf("check GitHub releases: %w", err)
@@ -85,7 +85,7 @@ func (c *Checker) Check(ctx context.Context, current string) (Result, error) {
 	}
 	releaseURL := strings.TrimSpace(release.HTMLURL)
 	if !OfficialReleaseURL(releaseURL) {
-		return Result{}, errors.New("release URL is not from the official AniLoom repository")
+		return Result{}, errors.New("release URL is not from the official Rensaku repository")
 	}
 	return Result{CurrentVersion: current, LatestVersion: latest, UpdateAvailable: IsNewer(latest, current), ReleaseURL: releaseURL, ReleaseNotes: strings.TrimSpace(release.Body), PublishedAt: release.PublishedAt}, nil
 }
@@ -143,5 +143,5 @@ func OfficialReleaseURL(value string) bool {
 		return false
 	}
 	path := strings.TrimSuffix(parsed.EscapedPath(), "/")
-	return strings.HasPrefix(strings.ToLower(path), "/vfxguy1111/aniloom/releases/") || strings.EqualFold(path, "/VFXGUY1111/AniLoom/releases")
+	return strings.HasPrefix(strings.ToLower(path), "/vfxguy1111/rensaku/releases/") || strings.EqualFold(path, "/VFXGUY1111/Rensaku/releases")
 }

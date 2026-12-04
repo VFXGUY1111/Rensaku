@@ -25,18 +25,18 @@ export function AppTitlebar({
       <div className="flex h-full items-center gap-2 pl-3 font-['Inter_24pt','Inter','Segoe_UI_Variable','Segoe_UI',sans-serif] text-[15px] font-semibold tracking-[0.1px]">
         <img
           className="size-[25px] object-contain"
-          src="/aniloom-mark.svg"
-          alt="AniLoom"
+          src="/rensaku-logo-rounded.svg"
+          alt="Rensaku"
         />
-        <span className="font-semibold">AniLoom</span>
+        <span className="font-semibold">Rensaku</span>
         <button
           type="button"
           onClick={onVersionClick}
           className="relative! inline-flex! h-[20px]! min-h-[20px]! items-center! rounded-full! border! border-[color-mix(in_srgb,var(--accent)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]! px-2! text-[10px]! font-[650]! text-[var(--accent)]! hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]!"
           title={
             hasUpdate
-              ? "A newer AniLoom release is available"
-              : "Open AniLoom releases"
+              ? "A newer Rensaku release is available"
+              : "Open Rensaku releases"
           }
         >
           v{version}

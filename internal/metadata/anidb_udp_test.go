@@ -122,7 +122,7 @@ func TestAniDBUDPClientBanStopsFurtherRequests(t *testing.T) {
 		return nil, nil
 	}
 	_, err = second.loadEpisodes(context.Background(), 100, 1, credentials, t.TempDir())
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "stopped for this aniloom session") {
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "stopped for this rensaku session") {
 		t.Fatalf("follow-up blocked error = %v", err)
 	}
 	if len(conn.requests) != requests {
@@ -162,7 +162,7 @@ func TestAniDBUDPEpisodeBanStopsFurtherRequests(t *testing.T) {
 		return nil, nil
 	}
 	_, err = second.loadEpisodes(context.Background(), 100, 1, credentials, t.TempDir())
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "stopped for this aniloom session") {
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "stopped for this rensaku session") {
 		t.Fatalf("follow-up blocked error = %v", err)
 	}
 }

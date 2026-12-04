@@ -2,7 +2,7 @@ package metadata
 
 import "context"
 
-// Provider defines the metadata operations used by AniLoom.
+// Provider defines the metadata operations used by Rensaku.
 type Provider interface {
 	Name() string
 	Capabilities() Capabilities

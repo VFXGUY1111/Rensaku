@@ -235,7 +235,7 @@
   --disabled-border: oklch(0.31 var(--base-chroma) var(--base-hue));
 }
 
-/* Exact SpotiFLAC dark tokens mapped directly to AniLoom Pure Black. */
+/* Exact SpotiFLAC dark tokens mapped directly to Rensaku Pure Black. */
 
 [data-theme="black"][data-base-color="stone"] {
   --bg: oklch(0.147 0.004 49.25);

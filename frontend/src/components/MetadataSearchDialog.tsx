@@ -121,11 +121,11 @@ export function MetadataSearchDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[24000]! bg-black/50!" />
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[24000]! bg-black/50!" />
 
-        <Dialog.Content className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[24001]! grid! max-h-[min(760px,calc(100vh-44px))]! w-[min(880px,calc(100vw-44px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! gap-4! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none! max-[760px]:w-[calc(100vw-24px)]! max-[760px]:p-4!">
+        <Dialog.Content className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[24001]! grid! max-h-[min(760px,calc(100vh-44px))]! w-[min(880px,calc(100vw-44px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)_auto]! gap-4! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-[22px]! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none! max-[760px]:w-[calc(100vw-24px)]! max-[760px]:p-4!">
           <style>{`
-            @keyframes aniloom-skeleton-pulse {
+            @keyframes rensaku-skeleton-pulse {
               0%,
               100% {
                 background-color: color-mix(
@@ -146,18 +146,18 @@ export function MetadataSearchDialog({
               }
             }
 
-            .aniloom-skeleton-shape {
+            .rensaku-skeleton-shape {
               background-color: color-mix(
                 in srgb,
                 var(--surface-2) 80%,
                 var(--surface)
               );
-              animation: aniloom-skeleton-pulse 1.55s ease-in-out infinite;
-              animation-delay: var(--aniloom-skeleton-delay, 0ms);
+              animation: rensaku-skeleton-pulse 1.55s ease-in-out infinite;
+              animation-delay: var(--rensaku-skeleton-delay, 0ms);
             }
 
             @media (prefers-reduced-motion: reduce) {
-              .aniloom-skeleton-shape {
+              .rensaku-skeleton-shape {
                 animation: none;
                 background-color: var(--surface-2);
                 opacity: 0.82;
@@ -291,38 +291,38 @@ export function MetadataSearchDialog({
                           className={`grid! w-full! min-w-0! items-start! overflow-hidden! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! p-[11px]! ${gridLayout ? "h-[176px]! grid-cols-[96px_minmax(0,1fr)_20px]! gap-[10px]! max-[760px]:grid-cols-[88px_minmax(0,1fr)_22px]!" : "h-[176px]! grid-cols-[96px_minmax(0,1fr)_24px]! gap-[14px]! max-[760px]:grid-cols-[88px_minmax(0,1fr)_22px]!"}`}
                           style={
                             {
-                              "--aniloom-skeleton-delay": `${item * 120}ms`,
+                              "--rensaku-skeleton-delay": `${item * 120}ms`,
                             } as CSSProperties
                           }
                         >
                           <span
-                            className={`aniloom-skeleton-shape block! rounded-[7px]! ${gridLayout ? "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!" : "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!"}`}
+                            className={`rensaku-skeleton-shape block! rounded-[7px]! ${gridLayout ? "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!" : "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!"}`}
                           />
 
                           <span
                             className={`flex! min-w-0! flex-col! items-start! gap-[7px]! overflow-hidden! py-px! ${gridLayout ? "h-[152px]! max-[760px]:h-[132px]!" : "h-[152px]! max-[760px]:h-[132px]!"}`}
                           >
-                            <span className="aniloom-skeleton-shape h-[17px]! w-[38%]! min-w-[150px]! rounded-full!" />
+                            <span className="rensaku-skeleton-shape h-[17px]! w-[38%]! min-w-[150px]! rounded-full!" />
 
                             <span className="flex! min-h-[22px]! w-full! items-center! gap-[6px]!">
-                              <span className="aniloom-skeleton-shape h-[20px]! w-[58px]! rounded-full!" />
-                              <span className="aniloom-skeleton-shape h-[20px]! w-[42px]! rounded-full!" />
+                              <span className="rensaku-skeleton-shape h-[20px]! w-[58px]! rounded-full!" />
+                              <span className="rensaku-skeleton-shape h-[20px]! w-[42px]! rounded-full!" />
                             </span>
 
                             <span className="flex! w-full! items-center! gap-[14px]!">
-                              <span className="aniloom-skeleton-shape h-[10px]! w-[150px]! rounded-full!" />
-                              <span className="aniloom-skeleton-shape h-[10px]! w-[120px]! rounded-full!" />
+                              <span className="rensaku-skeleton-shape h-[10px]! w-[150px]! rounded-full!" />
+                              <span className="rensaku-skeleton-shape h-[10px]! w-[120px]! rounded-full!" />
                             </span>
 
                             <span className="mt-[2px]! grid! w-full! gap-[7px]!">
-                              <span className="aniloom-skeleton-shape h-[10px]! w-[92%]! rounded-full!" />
-                              <span className="aniloom-skeleton-shape h-[10px]! w-[76%]! rounded-full!" />
+                              <span className="rensaku-skeleton-shape h-[10px]! w-[92%]! rounded-full!" />
+                              <span className="rensaku-skeleton-shape h-[10px]! w-[76%]! rounded-full!" />
                             </span>
 
-                            <span className="aniloom-skeleton-shape mt-auto! h-[9px]! w-[92px]! rounded-full!" />
+                            <span className="rensaku-skeleton-shape mt-auto! h-[9px]! w-[92px]! rounded-full!" />
                           </span>
 
-                          <span className="aniloom-skeleton-shape mt-[3px]! h-[18px]! w-[18px]! rounded-full!" />
+                          <span className="rensaku-skeleton-shape mt-[3px]! h-[18px]! w-[18px]! rounded-full!" />
                         </div>
                       ),
                     )}

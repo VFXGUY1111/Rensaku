@@ -3,7 +3,7 @@ package metadata
 import "strings"
 
 // Credentials keeps provider authentication data structured internally while
-// AniLoom continues to support its existing single-string settings fields.
+// Rensaku continues to support its existing single-string settings fields.
 type Credentials struct {
 	APIKey      string `json:"apiKey,omitempty"`
 	AccessToken string `json:"accessToken,omitempty"`

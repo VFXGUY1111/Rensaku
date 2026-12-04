@@ -53,9 +53,9 @@ export function SubtitleLanguageDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[20000]! bg-black/50!" />
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[20000]! bg-black/50!" />
         <Dialog.Content
-          className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[20002]! w-[min(460px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! rounded-[10px]! border! border-[var(--border)]! bg-[var(--bg)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!"
+          className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[20002]! w-[min(460px,calc(100vw-40px))]! -translate-x-1/2! -translate-y-1/2! rounded-[10px]! border! border-[var(--border)]! bg-[var(--bg)]! p-6! text-[var(--text)]! shadow-[0_24px_80px_rgb(0_0_0/58%)]! outline-none!"
           aria-describedby="subtitle-language-description"
           onPointerDownOutside={(event) => event.preventDefault()}
           onInteractOutside={(event) => event.preventDefault()}

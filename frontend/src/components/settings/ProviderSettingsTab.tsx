@@ -64,7 +64,7 @@ export function ProviderSettingsTab({
             Default metadata provider
           </h3>
           <p className="mt-1 mb-0 text-[11.5px] text-[var(--muted)]">
-            Choose the provider selected when AniLoom starts. Sidebar changes
+            Choose the provider selected when Rensaku starts. Sidebar changes
             remain session-only.
           </p>
         </div>
@@ -199,7 +199,7 @@ export function ProviderSettingsTab({
                     <small className="font-normal text-[var(--muted)]">
                       Windows protects remembered passwords for the current
                       Windows account. When remembering is disabled, the
-                      password remains in memory only until AniLoom closes.
+                      password remains in memory only until Rensaku closes.
                     </small>
                   </span>
                 ) : (

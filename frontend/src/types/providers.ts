@@ -14,7 +14,7 @@ export type ProviderSelectOption = {
   domain: string;
   category: string;
   overview: string;
-  aniLoomBehavior: string[];
+  rensakuBehavior: string[];
   capabilities: ProviderCapability[];
   privacy: string;
   cachePolicy: string;

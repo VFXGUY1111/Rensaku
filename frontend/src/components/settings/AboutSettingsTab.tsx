@@ -66,19 +66,19 @@ export function AboutSettingsTab({
       <header className="flex min-w-0 items-center gap-4 border-b border-[var(--border)] pb-5">
         <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
           <img
-            src="/aniloom-mark.svg"
-            alt="AniLoom"
+            src="/rensaku-logo-rounded.svg"
+            alt="Rensaku"
             className="h-11 w-11 object-contain"
           />
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h3 className="m-0 text-xl font-[650]">AniLoom</h3>
+            <h3 className="m-0 text-xl font-[650]">Rensaku</h3>
             <button
               type="button"
               className="inline-flex! h-auto! min-h-0! items-center! rounded-full! border! border-[var(--border)]! bg-[var(--surface)]! px-2! py-1! text-[10.5px]! font-[600]! text-[var(--secondary)]! hover:border-[var(--accent)]! hover:text-[var(--text)]!"
               title="Open release information"
-              aria-label={`Open release information for AniLoom version ${version}`}
+              aria-label={`Open release information for Rensaku version ${version}`}
               onClick={onVersionClick}
             >
               v{version}
@@ -88,9 +88,6 @@ export function AboutSettingsTab({
             Organize anime and television episode files with provider metadata,
             clear filename previews and safe batch renaming.
           </p>
-          <span className="mt-2 inline-flex text-[10.5px] text-[var(--muted)]">
-            Temporary development name
-          </span>
         </div>
       </header>
 

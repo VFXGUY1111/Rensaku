@@ -33,8 +33,8 @@ export function SeasonOverrideDetailsDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="aniloom-dialog-overlay fixed! inset-0! z-[52000]! bg-black/50!" />
-        <Dialog.Content className="aniloom-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[52001]! w-[min(520px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-0! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
+        <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[52000]! bg-black/50!" />
+        <Dialog.Content className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[52001]! w-[min(520px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-0! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
           <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">
             <span className="grid! h-9! w-9! shrink-0! place-items-center! rounded-full! bg-amber-500/12! text-amber-400! [&_svg]:h-[18px]! [&_svg]:w-[18px]!">
               <AlertTriangle />

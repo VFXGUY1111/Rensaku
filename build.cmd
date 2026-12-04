@@ -9,5 +9,5 @@ cd /d "%~dp0"
 wails build -clean -platform windows/amd64
 if errorlevel 1 (echo Build failed.& pause & exit /b 1)
 echo.
-echo Built: buildin\AniLoom.exe
+echo Built: build\bin\Rensaku.exe
 pause

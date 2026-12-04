@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"aniloom/internal/libraryscan"
+	"rensaku/internal/libraryscan"
 )
 
 func newTransactionID() (string, error) {

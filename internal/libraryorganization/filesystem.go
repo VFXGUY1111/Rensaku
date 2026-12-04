@@ -3,7 +3,7 @@ package libraryorganization
 import (
 	"os"
 
-	"aniloom/internal/libraryscan"
+	"rensaku/internal/libraryscan"
 )
 
 type FileSystem struct {

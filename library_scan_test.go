@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"aniloom/internal/libraryscan"
+	"rensaku/internal/libraryscan"
 )
 
 func writeLibraryPreviewFile(t *testing.T, path string) {
