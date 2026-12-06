@@ -30,3 +30,9 @@ build/bin/
 Thumbs.db
 Desktop.ini
 .DS_Store
+# Wails-generated NSIS files
+build/windows/installer/wails_tools.nsh
+build/windows/installer/tmp/
+# Generated Windows release artifacts
+build/bin/
+resource_windows_*.syso
