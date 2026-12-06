@@ -654,6 +654,8 @@ function detectImportedEvidence(rows: FilenameRow[]): ImportedEvidence | null {
   };
 }
 
+const MINIMUM_MANUAL_UPDATE_FEEDBACK_MS = 700;
+
 export default function App() {
   const { sidebarWidth, startSidebarResize, resetSidebarWidth } =
     useResizableSidebar();
@@ -726,6 +728,10 @@ export default function App() {
   const [updateState, setUpdateState] = useState<UpdateCheckState>("idle");
   const [updateMessage, setUpdateMessage] = useState("Not checked");
   const updateAutoCheckStartedRef = useRef(false);
+  const updateCheckRunningRef = useRef(false);
+  const updateCheckFeedbackTimerRef = useRef<number | null>(null);
+  const [manualUpdateFeedbackActive, setManualUpdateFeedbackActive] =
+    useState(false);
   const statusTimerRef = useRef<number | null>(null);
   const statusVersionRef = useRef(0);
 
@@ -920,6 +926,9 @@ export default function App() {
     return () => {
       if (statusTimerRef.current !== null) {
         window.clearTimeout(statusTimerRef.current);
+      }
+      if (updateCheckFeedbackTimerRef.current !== null) {
+        window.clearTimeout(updateCheckFeedbackTimerRef.current);
       }
     };
   }, []);
@@ -3712,34 +3721,52 @@ export default function App() {
   }
 
   async function checkForUpdates(manual = false) {
-    if (updateState === "checking") return;
-    setUpdateState("checking");
-    setUpdateMessage("Checking for updates...");
-    try {
-      const result = (await api.checkForUpdates()) as UpdateInfo;
-      setUpdateInfo(result);
-      if (result?.updateAvailable) {
-        setUpdateState("available");
-        setUpdateMessage(`Version ${result.latestVersion} is available`);
-        setUpdateDialogOpen(true);
-      } else if (result?.latestVersion) {
-        setUpdateState("current");
-        setUpdateMessage(`Rensaku is up to date (v${result.currentVersion})`);
-      } else {
-        setUpdateState("unpublished");
-        setUpdateMessage("No published Rensaku release is available yet");
+    if (updateCheckRunningRef.current) return;
+    updateCheckRunningRef.current = true;
+
+    if (manual) {
+      setManualUpdateFeedbackActive(true);
+      if (updateCheckFeedbackTimerRef.current !== null) {
+        window.clearTimeout(updateCheckFeedbackTimerRef.current);
       }
-    } catch (error) {
-      setUpdateState("error");
-      setUpdateMessage("Could not check for updates");
-      if (manual)
-        setProviderFailure(
-          providerFailureFromError(
-            "Rensaku Updates",
-            "Check for updates",
-            error,
-          ),
-        );
+      updateCheckFeedbackTimerRef.current = window.setTimeout(() => {
+        updateCheckFeedbackTimerRef.current = null;
+        setManualUpdateFeedbackActive(false);
+      }, MINIMUM_MANUAL_UPDATE_FEEDBACK_MS);
+    }
+
+    try {
+      if (updateState === "checking") return;
+      setUpdateState("checking");
+      setUpdateMessage("Checking for updates...");
+      try {
+        const result = (await api.checkForUpdates()) as UpdateInfo;
+        setUpdateInfo(result);
+        if (result?.updateAvailable) {
+          setUpdateState("available");
+          setUpdateMessage(`Version ${result.latestVersion} is available`);
+          setUpdateDialogOpen(true);
+        } else if (result?.latestVersion) {
+          setUpdateState("current");
+          setUpdateMessage(`Rensaku is up to date (v${result.currentVersion})`);
+        } else {
+          setUpdateState("unpublished");
+          setUpdateMessage("No published Rensaku release is available yet");
+        }
+      } catch (error) {
+        setUpdateState("error");
+        setUpdateMessage("Could not check for updates");
+        if (manual)
+          setProviderFailure(
+            providerFailureFromError(
+              "Rensaku Updates",
+              "Check for updates",
+              error,
+            ),
+          );
+      }
+    } finally {
+      updateCheckRunningRef.current = false;
     }
   }
 
@@ -5197,8 +5224,12 @@ export default function App() {
           onDraftChange={setDraft}
           onOpenAddFont={() => setFontModalOpen(true)}
           version={appVersion}
-          updateState={updateState}
-          updateMessage={updateMessage}
+          updateState={manualUpdateFeedbackActive ? "checking" : updateState}
+          updateMessage={
+            manualUpdateFeedbackActive
+              ? "Checking for updates..."
+              : updateMessage
+          }
           onCheckUpdates={() => void checkForUpdates(true)}
           settingsDataBusy={settingsDataBusy}
           onResetDefaults={resetSettingsDraft}
