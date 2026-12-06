@@ -191,3 +191,42 @@ jobs:
             git status --short
             exit 1
           fi
+
+  windows-package:
+    name: Windows release packaging
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Wails and NSIS
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
+          choco install nsis --yes --no-progress
+          "$(go env GOPATH)\bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build and validate Windows release artifacts
+        shell: pwsh
+        run: ./scripts/build-windows-release.ps1 -SkipValidation
+      - name: Upload private CI artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rensaku-windows-${{ github.sha }}
+          path: |
+            build/bin/Rensaku.exe
+            build/bin/Rensaku-1.6.0-Setup.exe
+            build/bin/Rensaku-1.6.0-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

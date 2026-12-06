@@ -10,8 +10,11 @@
     "name": "VFXGUY1111"
   },
   "info": {
+    "companyName": "VFXGuy Labs",
     "productName": "Rensaku",
-    "productVersion": "1.6.0"
+    "productVersion": "1.6.0",
+    "copyright": "Copyright (c) 2026 VFXGuy Labs",
+    "comments": "Match, rename, and organize anime and TV episodes safely."
   },
   "wailsjsdir": "./frontend/src/wailsjs",
   "assetdir": "./frontend/dist",

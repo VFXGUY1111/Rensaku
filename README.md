@@ -227,6 +227,24 @@ npm run build --prefix frontend
 wails build
 ```
 
+### Windows release artifacts
+
+A reproducible Windows release build requires PowerShell 7, NSIS, Go, Node.js, and Wails CLI v2.13.0:
+
+```powershell
+.\release.cmd
+```
+
+The release workflow pins `goversioninfo` v1.7.0, renders the Wails manifest template before embedding it, validates Windows VERSIONINFO, launches the portable candidate, creates the machine-wide NSIS installer, and writes SHA-256 checksums under `build/bin`.
+
+Generated release assets:
+
+```text
+build/bin/Rensaku.exe
+build/bin/Rensaku-1.6.0-Setup.exe
+build/bin/Rensaku-1.6.0-SHA256SUMS.txt
+```
+
 ## Frontend scripts
 
 Run these commands from the `frontend` directory, or use `--prefix frontend` from the repository root.
@@ -299,4 +317,4 @@ The version is configured in `wails.json` under `info.productVersion`.
 
 Rensaku is available under the [MIT License](LICENSE).
 
-Copyright (c) 2026 VFXGUY1111.
+Copyright (c) 2026 VFXGuy Labs.
