@@ -85,7 +85,8 @@ try {
     $env:PATH = "$(Split-Path -Parent $NSIS);$env:PATH"
 
     $WailsOutput = & wails version 2>&1 | Out-String
-    $ExpectedWailsVersion = $WailsVersion.TrimStart("v")`r`n    if ($WailsOutput -notmatch [regex]::Escape($ExpectedWailsVersion)) {
+    $ExpectedWailsVersion = $WailsVersion.TrimStart("v")
+    if ($WailsOutput -notmatch [regex]::Escape($ExpectedWailsVersion)) {
         throw "Wails $WailsVersion is required. Found: $WailsOutput"
     }
 
