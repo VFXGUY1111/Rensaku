@@ -10,7 +10,7 @@ Set-StrictMode -Version Latest
 $Repository = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Version = "1.6.0"
 $GoversioninfoVersion = "v1.7.0"
-$WailsVersion = "v2.13.0"
+$WailsVersion = "v2.17.1"
 $OutputDirectory = Join-Path $Repository "build\bin"
 $Portable = Join-Path $OutputDirectory "Rensaku.exe"
 $Installer = Join-Path $OutputDirectory "Rensaku-$Version-Setup.exe"
@@ -85,7 +85,7 @@ try {
     $env:PATH = "$(Split-Path -Parent $NSIS);$env:PATH"
 
     $WailsOutput = & wails version 2>&1 | Out-String
-    if ($WailsOutput -notmatch [regex]::Escape("2.13.0")) {
+    $ExpectedWailsVersion = $WailsVersion.TrimStart("v")`r`n    if ($WailsOutput -notmatch [regex]::Escape($ExpectedWailsVersion)) {
         throw "Wails $WailsVersion is required. Found: $WailsOutput"
     }
 
