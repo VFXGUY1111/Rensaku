@@ -1783,51 +1783,51 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 			continue
 		}
 		destination := filepath.Join(destinationDirectory, row.NewName)
-		if filepath.Clean(row.FullPath) == filepath.Clean(destination) {
-			continue
-		}
-		normalized := strings.ToLower(filepath.Clean(destination))
-		if reserved[normalized] {
-			switch behavior {
-			case "skip":
-				result.Skipped = append(result.Skipped, row.Original)
-				continue
-			case "suffix":
-				var suffixErr error
-				destination, suffixErr = availableConflictDestination(destination, reserved)
-				if suffixErr != nil {
-					return result, suffixErr
+		videoNeedsRename := filepath.Clean(row.FullPath) != filepath.Clean(destination)
+		if videoNeedsRename {
+			normalized := strings.ToLower(filepath.Clean(destination))
+			if reserved[normalized] {
+				switch behavior {
+				case "skip":
+					result.Skipped = append(result.Skipped, row.Original)
+					continue
+				case "suffix":
+					var suffixErr error
+					destination, suffixErr = availableConflictDestination(destination, reserved)
+					if suffixErr != nil {
+						return result, suffixErr
+					}
+					normalized = strings.ToLower(filepath.Clean(destination))
+					result.ResolvedConflicts++
+				default:
+					return result, errors.New("duplicate target filename: " + row.NewName)
 				}
-				normalized = strings.ToLower(filepath.Clean(destination))
-				result.ResolvedConflicts++
-			default:
-				return result, errors.New("duplicate target filename: " + row.NewName)
 			}
-		}
-		if _, err := os.Stat(destination); err == nil {
-			switch behavior {
-			case "skip":
-				result.Skipped = append(result.Skipped, row.Original)
-				continue
-			case "suffix":
-				var suffixErr error
-				destination, suffixErr = availableConflictDestination(destination, reserved)
-				if suffixErr != nil {
-					return result, suffixErr
+			if _, err := os.Stat(destination); err == nil {
+				switch behavior {
+				case "skip":
+					result.Skipped = append(result.Skipped, row.Original)
+					continue
+				case "suffix":
+					var suffixErr error
+					destination, suffixErr = availableConflictDestination(destination, reserved)
+					if suffixErr != nil {
+						return result, suffixErr
+					}
+					normalized = strings.ToLower(filepath.Clean(destination))
+					result.ResolvedConflicts++
+				default:
+					return result, errors.New("target already exists: " + row.NewName)
 				}
-				normalized = strings.ToLower(filepath.Clean(destination))
-				result.ResolvedConflicts++
-			default:
-				return result, errors.New("target already exists: " + row.NewName)
+			} else if !os.IsNotExist(err) {
+				return result, err
 			}
-		} else if !os.IsNotExist(err) {
-			return result, err
+			if reserved[normalized] {
+				return result, errors.New("duplicate target filename: " + filepath.Base(destination))
+			}
+			reserved[normalized] = true
+			todo = append(todo, RenamePair{Old: row.FullPath, New: destination})
 		}
-		if reserved[normalized] {
-			return result, errors.New("duplicate target filename: " + filepath.Base(destination))
-		}
-		reserved[normalized] = true
-		todo = append(todo, RenamePair{Old: row.FullPath, New: destination})
 		for _, sidecar := range row.SubtitleSidecars {
 			if !sidecar.Matched || strings.TrimSpace(sidecar.NewName) == "" {
 				continue

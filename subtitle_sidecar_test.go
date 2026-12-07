@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -91,5 +92,49 @@ func TestMediaEpisodeKeySupportsOneXAndLongForm(t *testing.T) {
 		if got := mediaEpisodeKey(name); got != "show:s1:e2" {
 			t.Fatalf("%s => %q", name, got)
 		}
+	}
+}
+
+func TestRenameProcessesSubtitleWhenVideoNameIsAlreadyCorrect(t *testing.T) {
+	dir := t.TempDir()
+	video := filepath.Join(dir, "Jujutsu Kaisen S02 E01 - Hidden Inventory.mkv")
+	subtitle := filepath.Join(dir, "Jujutsu Kaisen S02 E01.eng.ass")
+	if err := os.WriteFile(video, []byte("video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(subtitle, []byte("subtitle"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp("test")
+	app.folder = dir
+	rows := []FileRow{{
+		Original: filepath.Base(video), NewName: filepath.Base(video), FullPath: video, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{{
+			Original: filepath.Base(subtitle), NewName: "Jujutsu Kaisen S02 E01 - Hidden Inventory.en.ass",
+			FullPath: subtitle, Matched: true, Language: "en",
+		}},
+	}}
+	result, err := app.Rename(rows, "stop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Renamed) != 1 || result.Renamed[0].Old != subtitle {
+		t.Fatalf("renamed = %#v", result.Renamed)
+	}
+	if _, err := os.Stat(video); err != nil {
+		t.Fatalf("unchanged video missing: %v", err)
+	}
+	target := filepath.Join(dir, "Jujutsu Kaisen S02 E01 - Hidden Inventory.en.ass")
+	if data, err := os.ReadFile(target); err != nil || string(data) != "subtitle" {
+		t.Fatalf("subtitle target = %q, %v", data, err)
+	}
+	if _, err := os.Stat(subtitle); !os.IsNotExist(err) {
+		t.Fatalf("subtitle source still exists: %v", err)
+	}
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(subtitle); err != nil || string(data) != "subtitle" {
+		t.Fatalf("subtitle was not restored: %q, %v", data, err)
 	}
 }
