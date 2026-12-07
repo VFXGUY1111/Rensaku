@@ -221,7 +221,7 @@ jobs:
         shell: pwsh
         run: ./scripts/build-windows-release.ps1 -SkipValidation
       - name: Upload private CI artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rensaku-windows-${{ github.sha }}
           path: |
