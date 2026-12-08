@@ -14,10 +14,16 @@ export function sourceFolderCount(
 export function recursivePreviewCanvasClass(summary: unknown): string;
 
 import type { LibraryReviewGroup, LibraryScanPreview } from "../types/filename";
+export function libraryRootFolderLabel(root?: string): string;
+export function libraryGroupFullPath(
+  root: string | undefined,
+  relativeDirectory: string,
+): string;
 export function groupLibraryRows(
   rows: FilenameRow[],
   evidence: Array<Record<string, unknown>>,
-): LibraryReviewGroup[];
+  root?: string,
+): Array<LibraryReviewGroup & { fullPath: string }>;
 export function buildSelectedLibraryPreview(
   preview: LibraryScanPreview,
   selectedPaths: string[],

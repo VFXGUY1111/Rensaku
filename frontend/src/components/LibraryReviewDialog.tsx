@@ -26,6 +26,7 @@ export function LibraryReviewDialog({
       groupLibraryRows(
         preview?.scanResult?.rows || [],
         preview?.evidence || [],
+        preview?.root || "",
       ),
     [preview],
   );
@@ -135,7 +136,7 @@ export function LibraryReviewDialog({
                     <div className="flex! min-h-11! items-center! gap-2! px-3!">
                       <AppCheckbox
                         checked={checked}
-                        label={`Select ${formatLibraryFolderLabel(group.label)}`}
+                        label={`Select source folder ${formatLibraryFolderLabel(group.label)}`}
                         onCheckedChange={(value) =>
                           toggleGroup(group.key, paths, value)
                         }
@@ -143,6 +144,8 @@ export function LibraryReviewDialog({
                       <button
                         type="button"
                         className="flex! min-w-0! flex-1! items-center! gap-2! border-0! bg-transparent! p-0! text-left! text-[var(--text)]!"
+                        aria-label={`${openGroup ? "Collapse" : "Expand"} source folder ${formatLibraryFolderLabel(group.label)}`}
+                        title={group.fullPath}
                         onClick={() =>
                           setExpanded((current) => {
                             const next = new Set(current);
@@ -159,7 +162,10 @@ export function LibraryReviewDialog({
                           <ChevronRight className="h-4! w-4!" />
                         )}
                         <FolderTree className="h-4! w-4! text-[var(--muted)]!" />
-                        <strong className="truncate! text-[12.5px]!">
+                        <strong
+                          className="truncate! text-[12.5px]!"
+                          title={group.fullPath}
+                        >
                           {formatLibraryFolderLabel(group.label)}
                         </strong>
                         <span className="ml-auto! text-[11.5px]! text-[var(--muted)]!">
