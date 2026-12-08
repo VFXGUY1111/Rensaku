@@ -9,6 +9,8 @@ import {
   hasLibraryRowEvidence,
   groupLibraryRows,
   libraryActionBlocked,
+  libraryGroupFullPath,
+  libraryRootFolderLabel,
   organizationUndoSelectionPaths,
   preserveReadOnlyLibraryNames,
   recursivePreviewCanvasClass,
@@ -135,6 +137,47 @@ test("formats nested source folders as a readable hierarchy", () => {
     "Jujutsu Kaisen › Season 02",
   );
   assert.equal(formatLibraryFolderLabel("Season 02"), "Season 02");
+});
+
+test("uses the imported root name for the selected folder group", () => {
+  const [group] = groupLibraryRows(
+    [{ fullPath: "D:/Z/Anime/Jujutsu Kaisen Season 1/E16.mkv" }],
+    [
+      {
+        fullPath: "D:/Z/Anime/Jujutsu Kaisen Season 1/E16.mkv",
+        relativeDirectory: ".",
+      },
+    ],
+    "D:\\Z\\Anime\\Jujutsu Kaisen Season 1",
+  );
+  assert.equal(group.label, "Jujutsu Kaisen Season 1");
+  assert.equal(group.fullPath, "D:\\Z\\Anime\\Jujutsu Kaisen Season 1");
+});
+
+test("derives root labels for Windows Unix and fallback paths", () => {
+  assert.equal(libraryRootFolderLabel("D:\\Z\\Anime\\Show"), "Show");
+  assert.equal(libraryRootFolderLabel("/media/anime/Show/"), "Show");
+  assert.equal(libraryRootFolderLabel("D:\\"), "Selected folder");
+  assert.equal(libraryRootFolderLabel(""), "Selected folder");
+});
+
+test("preserves nested labels and builds complete source-folder paths", () => {
+  const [group] = groupLibraryRows(
+    [{ fullPath: "D:/Anime/Show/Season 02/E01.mkv" }],
+    [
+      {
+        fullPath: "D:/Anime/Show/Season 02/E01.mkv",
+        relativeDirectory: "Season 02",
+      },
+    ],
+    "D:\\Anime\\Show",
+  );
+  assert.equal(group.label, "Season 02");
+  assert.equal(group.fullPath, "D:\\Anime\\Show\\Season 02");
+  assert.equal(
+    libraryGroupFullPath("/media/anime/Show", "Extras/Creditless"),
+    "/media/anime/Show/Extras/Creditless",
+  );
 });
 
 test("restores recursive evidence after later filename previews", () => {

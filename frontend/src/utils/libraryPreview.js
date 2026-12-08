@@ -32,7 +32,20 @@ export function recursivePreviewCanvasClass(summary) {
     : "grid min-h-0 grid-rows-[minmax(0,1fr)]";
 }
 
-export function groupLibraryRows(rows, evidence) {
+export function libraryRootFolderLabel(root) {
+  const normalized = String(root ?? "").replace(/[\\/]+$/g, "");
+  const segments = normalized.split(/[\\/]+/).filter(Boolean);
+  const leaf = segments.at(-1) ?? "";
+  return leaf && !/^[A-Za-z]:$/.test(leaf) ? leaf : "Selected folder";
+}
+export function libraryGroupFullPath(root, relativeDirectory) {
+  const selectedRoot = String(root ?? "").replace(/[\\/]+$/g, "");
+  const relative = String(relativeDirectory ?? ".");
+  if (!selectedRoot || relative === ".") return selectedRoot;
+  const separator = selectedRoot.includes("\\") ? "\\" : "/";
+  return `${selectedRoot}${separator}${relative.replace(/[\\/]+/g, separator)}`;
+}
+export function groupLibraryRows(rows, evidence, root = "") {
   const enriched = enrichLibraryRows(rows, evidence);
   const groups = new Map();
   for (const row of enriched) {
@@ -46,7 +59,8 @@ export function groupLibraryRows(rows, evidence) {
     )
     .map(([key, groupedRows]) => ({
       key,
-      label: key === "." ? "Selected folder" : key,
+      label: key === "." ? libraryRootFolderLabel(root) : key,
+      fullPath: libraryGroupFullPath(root, key),
       rows: groupedRows,
     }));
 }
