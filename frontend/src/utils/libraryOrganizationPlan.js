@@ -26,13 +26,26 @@ function stemOf(name) {
     : String(name ?? "");
 }
 
+function cleanRenderedFilename(name) {
+  const rendered = String(name ?? "").trim();
+  const extension = extensionOf(rendered);
+  const suffix = extension ? `.${extension}` : "";
+  const stem = extension ? rendered.slice(0, -suffix.length) : rendered;
+  const normalizedStem = stem.replace(
+    /\s*-\s*([IVXLCDM]+|\d+)\s*-?\s*$/i,
+    " $1",
+  );
+  const cleanedStem = normalizedStem.replace(/[ ._–—-]+$/g, "").trim();
+  return cleanedStem ? `${cleanedStem}${suffix}` : rendered;
+}
+
 function ensureFilenameExtension(name, extension) {
   const rendered = String(name ?? "").trim();
   const normalizedExtension = String(extension ?? "").replace(/^\./, "");
-  if (!normalizedExtension || !rendered) return rendered;
-  return extensionOf(rendered)
-    ? rendered
-    : `${rendered}.${normalizedExtension}`;
+  if (!normalizedExtension || !rendered) return cleanRenderedFilename(rendered);
+  return cleanRenderedFilename(
+    extensionOf(rendered) ? rendered : `${rendered}.${normalizedExtension}`,
+  );
 }
 
 function joinPath(...parts) {
@@ -101,11 +114,18 @@ function subtitlePlans(row, destination, proposedName) {
       const flags = String(subtitle.flags || "").trim();
       const suffix = [language, flags].filter(Boolean).join(".");
       const proposedSubtitleName = `${videoStem}.${suffix}.${extension}`;
+      const proposedPath = joinPath(destination, proposedSubtitleName);
       return {
         sourcePath: subtitle.fullPath,
         sourceName: subtitle.original,
         proposedName: proposedSubtitleName,
-        proposedPath: joinPath(destination, proposedSubtitleName),
+        proposedPath,
+        action: classifyOrganizationPlanAction(
+          subtitle.fullPath,
+          proposedPath,
+          subtitle.original,
+          proposedSubtitleName,
+        ),
         conflicts: [],
       };
     },
@@ -293,6 +313,9 @@ export function buildLibraryOrganizationPlan(options) {
     });
   }
 
+  const subtitleItems = planRows.flatMap((row) => row.subtitlePlans);
+  const subtitleCount = (action) =>
+    subtitleItems.filter((subtitle) => subtitle.action === action).length;
   const counts = {
     total: planRows.length,
     rename: planRows.filter((row) => row.action === "rename").length,
@@ -302,6 +325,18 @@ export function buildLibraryOrganizationPlan(options) {
     unchanged: planRows.filter((row) => row.action === "unchanged").length,
     skipped: planRows.filter((row) => row.action === "skipped").length,
     blocked: planRows.filter((row) => row.action === "blocked").length,
+    subtitleRename: subtitleCount("rename"),
+    subtitleMove: subtitleCount("move"),
+    subtitleRenameAndMove: subtitleCount("rename-and-move"),
+    subtitleUnchanged: subtitleCount("unchanged"),
+    actionable: 0,
   };
+  counts.actionable =
+    counts.rename +
+    counts.move +
+    counts.renameAndMove +
+    counts.subtitleRename +
+    counts.subtitleMove +
+    counts.subtitleRenameAndMove;
   return { rows: planRows, counts, hasBlockingConflicts: counts.blocked > 0 };
 }

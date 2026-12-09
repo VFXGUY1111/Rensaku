@@ -194,6 +194,24 @@ export function buildPostOrganizationLibrarySelection(
 ) {
   return buildSelectedLibraryPreview(preview, targetPaths, subtitlesIgnored);
 }
+export function resolveOrganizationUndoVideoPaths(
+  preview,
+  restoredMoves,
+  savedPaths,
+) {
+  const videoPaths = (preview?.scanResult?.rows ?? []).map(
+    (row) => row.fullPath,
+  );
+  const videoPathKeys = new Set(videoPaths.map(normalizeLibraryPath));
+  const restoredTargets = (Array.isArray(restoredMoves) ? restoredMoves : [])
+    .map((move) => move?.targetPath)
+    .filter((path) => path && videoPathKeys.has(normalizeLibraryPath(path)));
+  if (restoredTargets.length) return restoredTargets;
+  const retainedSavedPaths = (
+    Array.isArray(savedPaths) ? savedPaths : []
+  ).filter((path) => videoPathKeys.has(normalizeLibraryPath(path)));
+  return retainedSavedPaths.length ? retainedSavedPaths : videoPaths;
+}
 export function subtitleStateAfterLibraryRefresh(
   preserveDecision,
   subtitlesIgnored,

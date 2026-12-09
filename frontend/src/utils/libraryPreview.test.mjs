@@ -14,6 +14,7 @@ import {
   organizationUndoSelectionPaths,
   preserveReadOnlyLibraryNames,
   recursivePreviewCanvasClass,
+  resolveOrganizationUndoVideoPaths,
   shouldApplyEpisodeRangeValidation,
   shouldShowRowSourceContext,
   selectedLibrarySourceFolders,
@@ -396,5 +397,37 @@ test("reloads exact original paths after organization Undo", () => {
   assert.deepEqual(
     refreshed.scanResult.rows.map((row) => row.fullPath),
     ["C:/Anime/Downloads/S1/E01.mkv", "C:/Anime/Season 02/E01.mkv"],
+  );
+});
+
+test("recovers restored video paths from backend Undo after frontend refresh", () => {
+  const preview = selectionPreview();
+  const paths = resolveOrganizationUndoVideoPaths(
+    preview,
+    [
+      { targetPath: "c:/anime/s1/e01.mkv" },
+      { targetPath: "C:/Anime/S1/E01.en.ass" },
+      { targetPath: "C:/Anime/S2/E01.mkv" },
+    ],
+    [],
+  );
+  assert.deepEqual(paths, ["c:/anime/s1/e01.mkv", "C:/Anime/S2/E01.mkv"]);
+});
+
+test("uses saved Undo paths when backend restored paths are unavailable", () => {
+  assert.deepEqual(
+    resolveOrganizationUndoVideoPaths(
+      selectionPreview(),
+      [],
+      ["c:/anime/s1/e02.mkv", "C:/Anime/missing.mkv"],
+    ),
+    ["c:/anime/s1/e02.mkv"],
+  );
+});
+
+test("falls back to all rescanned videos instead of accepting an empty Undo reload", () => {
+  assert.deepEqual(
+    resolveOrganizationUndoVideoPaths(selectionPreview(), undefined, []),
+    ["C:/Anime/S1/E01.mkv", "C:/Anime/S1/E02.mkv", "C:/Anime/S2/E01.mkv"],
   );
 });

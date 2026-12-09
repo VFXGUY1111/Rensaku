@@ -77,6 +77,11 @@ import {
 } from "./utils/folderRefresh.js";
 import { applySubtitleLanguage } from "./utils/subtitleLanguage.js";
 import { formatElapsedDuration } from "./utils/duration";
+import {
+  applyEpisodeTitlesBySeason,
+  episodeMapsBySeason,
+  importedSeasonNumbers,
+} from "./utils/multiSeasonEpisodes.js";
 import { buildSeasonOverrideDetails } from "./utils/seasonOverrideDetails.js";
 import type {
   FilenameColumn,
@@ -92,6 +97,7 @@ import {
   organizationUndoSelectionPaths,
   buildPostOrganizationLibrarySelection,
   buildRefreshedLibrarySelection,
+  resolveOrganizationUndoVideoPaths,
   buildSelectedLibraryPreview,
   selectedLibrarySourceFolders,
   subtitleStateAfterLibraryRefresh,
@@ -2244,8 +2250,15 @@ export default function App() {
               subtitle.proposedName =
                 conflict.suggestedTarget.replace(/\\/g, "/").split("/").pop() ||
                 subtitle.proposedName;
+              subtitle.action = classifyOrganizationPlanAction(
+                subtitle.sourcePath,
+                subtitle.proposedPath,
+                subtitle.sourceName,
+                subtitle.proposedName,
+              );
             } else if (conflict.code === "skipped-target") {
               row.action = "skipped";
+              subtitle.action = "skipped";
               if (!subtitle.conflicts.includes(conflict.message))
                 subtitle.conflicts.push(conflict.message);
               if (!row.conflicts.includes(conflict.message))
@@ -2260,8 +2273,17 @@ export default function App() {
         }
         if (row.conflicts.length && row.action !== "skipped")
           row.action = "blocked";
+        if (row.action === "blocked" || row.action === "skipped") {
+          for (const subtitle of row.subtitlePlans)
+            subtitle.action = row.action;
+        }
       }
-      plan.counts = {
+      const subtitleItems = plan.rows.flatMap((row) => row.subtitlePlans);
+      const subtitleCount = (
+        action: "rename" | "move" | "rename-and-move" | "unchanged",
+      ) =>
+        subtitleItems.filter((subtitle) => subtitle.action === action).length;
+      const counts = {
         total: plan.rows.length,
         rename: plan.rows.filter((row) => row.action === "rename").length,
         move: plan.rows.filter((row) => row.action === "move").length,
@@ -2271,14 +2293,39 @@ export default function App() {
         unchanged: plan.rows.filter((row) => row.action === "unchanged").length,
         skipped: plan.rows.filter((row) => row.action === "skipped").length,
         blocked: plan.rows.filter((row) => row.action === "blocked").length,
+        subtitleRename: subtitleCount("rename"),
+        subtitleMove: subtitleCount("move"),
+        subtitleRenameAndMove: subtitleCount("rename-and-move"),
+        subtitleUnchanged: subtitleCount("unchanged"),
+        actionable: 0,
       };
+      counts.actionable =
+        counts.rename +
+        counts.move +
+        counts.renameAndMove +
+        counts.subtitleRename +
+        counts.subtitleMove +
+        counts.subtitleRenameAndMove;
+      plan.counts = counts;
       plan.hasBlockingConflicts = plan.counts.blocked > 0;
       setOrganizationPlan(plan);
       setOrganizationPlanOpen(true);
+      const videoActionable =
+        plan.counts.rename + plan.counts.move + plan.counts.renameAndMove;
+      const subtitleActionable =
+        plan.counts.subtitleRename +
+        plan.counts.subtitleMove +
+        plan.counts.subtitleRenameAndMove;
       setStatus(
         plan.hasBlockingConflicts
-          ? `${plan.counts.blocked} file${plan.counts.blocked === 1 ? " is" : "s are"} blocked and need attention.`
-          : `${plan.counts.total} selected file${plan.counts.total === 1 ? " is" : "s are"} ready for review.`,
+          ? `${plan.counts.blocked} video file${plan.counts.blocked === 1 ? " is" : "s are"} blocked and need attention.`
+          : plan.counts.actionable === 0
+            ? "No video or subtitle filename or folder changes are needed."
+            : videoActionable === 0
+              ? `${subtitleActionable} subtitle file${subtitleActionable === 1 ? " is" : "s are"} ready for review; selected video filenames are unchanged.`
+              : subtitleActionable === 0
+                ? `${videoActionable} video file${videoActionable === 1 ? " is" : "s are"} ready for review.`
+                : `${videoActionable} video and ${subtitleActionable} subtitle change${videoActionable + subtitleActionable === 1 ? " is" : "s are"} ready for review.`,
       );
     } catch (error) {
       setStatus(`File review failed: ${cleanStatusError(error)}`);
@@ -2341,10 +2388,9 @@ export default function App() {
       setOrganizationWatcherWarning(response?.watcherWarning || "");
       setCanOrganizationUndo(Boolean(response?.canUndo));
       setOrganizationResultMessage(
-        result?.message ||
-          (result?.success
-            ? "Organization completed."
-            : "Organization did not complete."),
+        result?.success
+          ? "Organization completed successfully. No further video or subtitle changes are needed."
+          : result?.message || "Organization did not complete.",
       );
       if (!result?.success) {
         const leftovers = Array.isArray(result?.leftoverTemporaryPaths)
@@ -2419,19 +2465,27 @@ export default function App() {
         playErrorSound();
         return;
       }
-      const undoSelectionPaths = [...libraryOrganizationUndoPathsRef.current];
-      librarySelectedPathsRef.current = undoSelectionPaths;
       librarySelectedFoldersRef.current = [];
       try {
         const preview = (await api.previewLibraryFolder(
           libraryPreviewRoot,
           true,
         )) as LibraryScanPreview;
+        const undoSelectionPaths = resolveOrganizationUndoVideoPaths(
+          preview,
+          result?.restored,
+          libraryOrganizationUndoPathsRef.current,
+        );
         const selectedPreview = buildPostOrganizationLibrarySelection(
           preview,
           undoSelectionPaths,
           detectedSubtitlesIgnoredRef.current,
         ) as LibraryScanPreview;
+        if (selectedPreview.scanResult.rows.length === 0) {
+          throw new Error(
+            "the restored video selection could not be recovered from the library scan",
+          );
+        }
         librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
           (row) => row.fullPath,
         );
@@ -3113,7 +3167,7 @@ export default function App() {
 
   async function selectMetadataHit(
     nextHit: Hit,
-    preserveEpisodeTitles = false,
+    preserveEpisodeTitles = true,
     bypassMismatch = false,
   ) {
     const filenameTitle = useFullMetadataTitle
@@ -3125,11 +3179,10 @@ export default function App() {
 
     const resetRows = rows.map((row) => ({
       ...row,
-      episodeTitle: preserveEpisodeTitles
-        ? importedEpisodeTitlesRef.current.get(row.fullPath) ||
-          row.episodeTitle ||
-          `Episode ${row.episode}`
-        : `Episode ${row.episode}`,
+      episodeTitle:
+        importedEpisodeTitlesRef.current.get(row.fullPath) ||
+        row.episodeTitle ||
+        `Episode ${row.episode}`,
       newName: row.original,
     }));
 
@@ -3274,16 +3327,7 @@ export default function App() {
           ...item,
           season: Math.max(1, item.season || 1),
         }));
-      const selectionRows = automaticallyVerifiedSeason
-        ? rows.map((row) => ({
-            ...row,
-            episodeTitle:
-              importedEpisodeTitlesRef.current.get(row.fullPath) ||
-              row.episodeTitle ||
-              `Episode ${row.episode}`,
-            newName: row.original,
-          }))
-        : resetRows;
+      const selectionRows = resetRows;
       const metadataResolvedRows = selectionRows.map((row) =>
         resolveAbsoluteCandidate(row, validNextDetails),
       );
@@ -3414,45 +3458,56 @@ export default function App() {
         );
       }
 
-      const episodes = await api.episodes(
-        episodeProvider,
-        episodeShowId,
-        season,
+      const targetSeasons = importedSeasonNumbers(rows, season);
+      const results = await Promise.all(
+        targetSeasons.map(async (targetSeason) => {
+          const seasonHit =
+            episodeProvider === "Kitsu"
+              ? findKitsuReleaseForSeason(hits, selectedHit.title, targetSeason)
+              : selectedHit;
+          if (!seasonHit)
+            return {
+              season: targetSeason,
+              episodes: [],
+              error: `No ${episodeProvider} release was found for season ${targetSeason}.`,
+            };
+          try {
+            const loaded = await api.episodes(
+              episodeProvider,
+              seasonHit.id,
+              targetSeason,
+            );
+            return {
+              season: targetSeason,
+              episodes: Array.isArray(loaded) ? loaded : [],
+              error: "",
+            };
+          } catch (error) {
+            return {
+              season: targetSeason,
+              episodes: [],
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }),
       );
       if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
-      if (!Array.isArray(episodes) || !episodes.length) {
+      const successful = results.filter((result) => result.episodes.length > 0);
+      if (!successful.length)
         throw new Error(
-          `No episode titles were returned for season ${season}.`,
+          results
+            .map(
+              (result) =>
+                result.error || `No titles for season ${result.season}`,
+            )
+            .join(" "),
         );
-      }
-
-      const titleMap = new Map<number, string>(
-        (
-          episodes as Array<{
-            number: number;
-            absoluteEpisode?: number;
-            title: string;
-          }>
-        ).map((episode) => [episode.number, episode.title] as [number, string]),
-      );
-
-      const absoluteMap = new Map<number, number>(
-        (episodes as Array<{ number: number; absoluteEpisode?: number }>)
-          .filter((episode) => (episode.absoluteEpisode ?? 0) > 0)
-          .map(
-            (episode) =>
-              [episode.number, episode.absoluteEpisode!] as [number, number],
-          ),
-      );
-      const updated = rows.map((row): FilenameRow => ({
-        ...row,
-        absoluteEpisode: absoluteMap.get(row.episode),
-        absoluteEpisodeSource: absoluteMap.has(row.episode)
-          ? ("provider" as const)
-          : undefined,
-        episodeTitle: titleMap.get(row.episode) ?? `Episode ${row.episode}`,
-      }));
-
+      const maps = episodeMapsBySeason(successful);
+      const updated = applyEpisodeTitlesBySeason(
+        rows,
+        maps,
+        season,
+      ) as FilenameRow[];
       const absoluteRows = rowsWithAbsoluteEpisodes(
         updated,
         season,
@@ -3466,33 +3521,48 @@ export default function App() {
         activeFormat === "custom" ? activeCustomNaming : activeFormat,
         quotes,
       );
-
       const previewRows = Array.isArray(preview) ? preview : absoluteRows;
-      setRows(
-        previewRows.map((row: FilenameRow, index: number) => ({
-          ...row,
-          episodeTitle:
-            absoluteRows[index]?.episodeTitle ||
-            row.episodeTitle ||
-            `Episode ${row.episode}`,
-        })),
+      const previewByPath = new Map(
+        previewRows.map((row: FilenameRow, index: number) => [
+          row.fullPath,
+          {
+            ...row,
+            episodeTitle:
+              absoluteRows[index]?.episodeTitle ||
+              row.episodeTitle ||
+              `Episode ${row.episode}`,
+          },
+        ]),
       );
-      const matchedCount = updated.filter((row) =>
-        titleMap.has(row.episode),
+      setRows((currentRows) =>
+        currentRows.map((currentRow) => {
+          const nextRow = previewByPath.get(currentRow.fullPath);
+          if (!nextRow) return currentRow;
+          if (
+            nextRow.episodeTitle === currentRow.episodeTitle &&
+            nextRow.newName === currentRow.newName &&
+            nextRow.absoluteEpisode === currentRow.absoluteEpisode &&
+            nextRow.absoluteEpisodeSource === currentRow.absoluteEpisodeSource
+          )
+            return currentRow;
+          return { ...currentRow, ...nextRow };
+        }),
+      );
+      const matched = updated.filter((row) =>
+        maps.titles.get(row.detectedSeason || season)?.has(row.episode),
       ).length;
-      const episodeTitleSource =
-        episodeProvider === "MyAnimeList" ? "TVmaze fallback" : episodeProvider;
-      const elapsedSeconds = Math.max(
+      const loaded = successful.reduce(
+        (total, result) => total + result.episodes.length,
         0,
-        Math.round(
-          (performance.now() -
-            (episodeLoadStartedAtRef.current ?? performance.now())) /
-            1000,
-        ),
       );
-      completionStatus =
-        seasonOverrideFooterStatus(season, matchedCount) ??
-        `Loaded ${episodes.length} episode titles from ${episodeTitleSource} in ${formatElapsedDuration(elapsedSeconds)}; matched ${matchedCount} selected file${matchedCount === 1 ? "" : "s"}.`;
+      const failed = results
+        .filter((result) => !result.episodes.length)
+        .map((result) => result.season);
+      const source =
+        episodeProvider === "MyAnimeList" ? "TVmaze fallback" : episodeProvider;
+      completionStatus = failed.length
+        ? `Loaded ${loaded} titles from ${source}; season${failed.length === 1 ? "" : "s"} ${failed.join(", ")} returned no titles. Preserved imported titles for failed seasons and matched ${matched} files.`
+        : `Loaded ${loaded} titles from ${source} for ${targetSeasons.length} season${targetSeasons.length === 1 ? "" : "s"}; matched ${matched} files.`;
       playSuccessSound();
     } catch (error) {
       if (episodeLoadRequest !== episodeLoadRequestRef.current) return;

@@ -307,3 +307,58 @@ test("reclassifies a backend-suffixed move using the final target", () => {
     "rename",
   );
 });
+
+test("cleans decorative title suffixes and dangling separators in review plans", () => {
+  const roman = buildLibraryOrganizationPlan({
+    ...defaults,
+    folderOrganizationEnabled: false,
+    rows: [
+      row({
+        episode: 5,
+        detectedEpisode: 5,
+        episodeTitle: "Curse Womb Must Die -II-",
+      }),
+    ],
+  });
+  assert.equal(
+    roman.rows[0].proposedName,
+    "Jujutsu Kaisen S01 E05 - Curse Womb Must Die II.mkv",
+  );
+
+  const dangling = buildLibraryOrganizationPlan({
+    ...defaults,
+    folderOrganizationEnabled: false,
+    filenameTemplate:
+      "{series_title} S{season:02} E{episode:02} - {episode_title} - {episode_part}.{extension}",
+    rows: [row({ episodeTitle: "Group Battle 2", episodePart: "" })],
+  });
+  assert.equal(
+    dangling.rows[0].proposedName,
+    "Jujutsu Kaisen S01 E01 - Group Battle 2.mkv",
+  );
+});
+
+test("counts subtitle-only rename as actionable", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    folderOrganizationEnabled: false,
+    filenameTemplate: "Jujutsu Kaisen E01.mkv",
+    rows: [
+      row({
+        subtitleSidecars: [
+          {
+            original: "Jujutsu Kaisen E01.eng.ass",
+            fullPath: "C:/Anime/Downloads/Jujutsu Kaisen E01.eng.ass",
+            language: "en",
+            flags: "",
+            matched: true,
+          },
+        ],
+      }),
+    ],
+  });
+  assert.equal(plan.rows[0].action, "unchanged");
+  assert.equal(plan.rows[0].subtitlePlans[0].action, "rename");
+  assert.equal(plan.counts.subtitleRename, 1);
+  assert.equal(plan.counts.actionable, 1);
+});

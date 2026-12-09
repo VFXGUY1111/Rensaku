@@ -180,3 +180,24 @@ func TestBuildPreviewUsesEachRowsDetectedSeasonForVideosAndSubtitles(t *testing.
 		t.Fatalf("season 2 subtitle = %q", preview[1].SubtitleSidecars[0].NewName)
 	}
 }
+
+func TestBuildPreviewCleansTrailingNumericTitlePartAndSeparator(t *testing.T) {
+	app := NewApp("test")
+	rows := []FileRow{{Original: "Jujutsu Kaisen S01 E23.mkv", DetectedSeason: 1, DetectedEpisode: 23, Episode: 23, EpisodeTitle: "The Origin of Blind Obedience - 2 -"}}
+	preview := app.BuildPreview(rows, "Jujutsu Kaisen", 1, 23, "{series_title} S{season:02} E{episode:02} - {episode_title}", false)
+	if preview[0].EpisodeTitle != "The Origin of Blind Obedience 2" {
+		t.Fatalf("episode title=%q", preview[0].EpisodeTitle)
+	}
+	if preview[0].NewName != "Jujutsu Kaisen S01 E23 - The Origin of Blind Obedience 2.mkv" {
+		t.Fatalf("new name=%q", preview[0].NewName)
+	}
+}
+
+func TestBuildPreviewRemovesDanglingSeparatorBeforeExtension(t *testing.T) {
+	app := NewApp("test")
+	rows := []FileRow{{Original: "Show S01 E01.mkv", Episode: 1, DetectedEpisode: 1, EpisodeTitle: "Group Battle 2"}}
+	preview := app.BuildPreview(rows, "Show", 1, 1, "{series_title} S{season:02} E{episode:02} - {episode_title} - {episode_part}", false)
+	if preview[0].NewName != "Show S01 E01 - Group Battle 2.mkv" {
+		t.Fatalf("new name=%q", preview[0].NewName)
+	}
+}

@@ -63,6 +63,11 @@ export function buildPostOrganizationLibrarySelection(
   targetPaths: string[],
   subtitlesIgnored: boolean,
 ): LibraryScanPreview;
+export function resolveOrganizationUndoVideoPaths(
+  preview: LibraryScanPreview,
+  restoredMoves: Array<{ targetPath?: string }> | undefined,
+  savedPaths: string[],
+): string[];
 export function subtitleStateAfterLibraryRefresh(
   preserveDecision: boolean,
   subtitlesIgnored: boolean,

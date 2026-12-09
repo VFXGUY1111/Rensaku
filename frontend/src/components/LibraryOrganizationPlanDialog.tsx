@@ -51,6 +51,23 @@ export function LibraryOrganizationPlanDialog({
   onUndo: () => void;
 }) {
   const counts = plan?.counts;
+  const videoChanges =
+    (counts?.rename ?? 0) + (counts?.move ?? 0) + (counts?.renameAndMove ?? 0);
+  const subtitleChanges =
+    (counts?.subtitleRename ?? 0) +
+    (counts?.subtitleMove ?? 0) +
+    (counts?.subtitleRenameAndMove ?? 0);
+  const matchedSubtitles = subtitleChanges + (counts?.subtitleUnchanged ?? 0);
+  const summaryItems = [
+    ["Selected videos", counts?.total ?? 0],
+    ["Video changes", videoChanges],
+    ["Videos unchanged", counts?.unchanged ?? 0],
+    ["Matched subtitles", matchedSubtitles],
+    ["Subtitle changes", subtitleChanges],
+    ["Subtitles unchanged", counts?.subtitleUnchanged ?? 0],
+    ["Skipped", counts?.skipped ?? 0],
+    ["Blocked", counts?.blocked ?? 0],
+  ] as const;
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
@@ -82,16 +99,8 @@ export function LibraryOrganizationPlanDialog({
             </button>
           </header>
 
-          <div className="grid! grid-cols-7! gap-2! border-b! border-[var(--border)]! px-5! py-3! text-center! text-[11.5px]! max-[820px]:grid-cols-3!">
-            {[
-              ["Selected", counts?.total ?? 0],
-              ["Rename", counts?.rename ?? 0],
-              ["Move", counts?.move ?? 0],
-              ["Rename + move", counts?.renameAndMove ?? 0],
-              ["Unchanged", counts?.unchanged ?? 0],
-              ["Skipped", counts?.skipped ?? 0],
-              ["Blocked", counts?.blocked ?? 0],
-            ].map(([label, value]) => (
+          <div className="grid! grid-cols-4! gap-2! border-b! border-[var(--border)]! px-5! py-3! text-center! text-[11.5px]! max-[820px]:grid-cols-2!">
+            {summaryItems.map(([label, value]) => (
               <div
                 key={label}
                 className="rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! px-2! py-2!"
@@ -162,11 +171,56 @@ export function LibraryOrganizationPlanDialog({
                     </span>
                   </div>
                   {row.subtitlePlans.length ? (
-                    <p className="m-0! text-[11px]! text-[var(--muted)]!">
-                      {row.subtitlePlans.length} matched subtitle file
-                      {row.subtitlePlans.length === 1 ? "" : "s"} will follow
-                      this destination.
-                    </p>
+                    <div className="grid! gap-1.5! border-t! border-[var(--border)]! pt-2!">
+                      {row.subtitlePlans.map((subtitle) => (
+                        <div
+                          key={subtitle.sourcePath}
+                          className={`grid! min-w-0! grid-cols-[78px_minmax(0,1fr)_90px]! gap-x-2! gap-y-1! rounded-md! border-l-2! px-2.5! py-2! text-[11px]! ${
+                            subtitle.action === "unchanged"
+                              ? "border-l-transparent! bg-[var(--bg)]!"
+                              : subtitle.action === "blocked"
+                                ? "border-l-[#df5757]! bg-[#df57570d]!"
+                                : subtitle.action === "skipped"
+                                  ? "border-l-[#d39a43]! bg-[#d39a430d]!"
+                                  : subtitle.action === "move" ||
+                                      subtitle.action === "rename-and-move"
+                                    ? "border-l-[#9b7de3]! bg-[#9b7de30d]!"
+                                    : "border-l-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_6%,var(--bg))]!"
+                          }`}
+                        >
+                          <span className="text-[var(--muted)]!">Subtitle</span>
+                          <span
+                            className="truncate!"
+                            title={subtitle.sourceName}
+                          >
+                            {subtitle.sourceName}
+                          </span>
+                          <span
+                            className={`row-span-2! inline-flex! min-h-7! min-w-[82px]! self-center! justify-self-end! items-center! justify-center! rounded-full! border! px-2.5! py-1! text-center! text-[10px]! leading-none! ${
+                              subtitle.action === "unchanged"
+                                ? "border-[var(--border)]! bg-[var(--surface)]! text-[var(--muted)]!"
+                                : subtitle.action === "blocked"
+                                  ? "border-[#df575766]! bg-[#df57571a]! text-[#f07a7a]!"
+                                  : subtitle.action === "skipped"
+                                    ? "border-[#d39a4366]! bg-[#d39a431a]! text-[#d9ad64]!"
+                                    : subtitle.action === "move" ||
+                                        subtitle.action === "rename-and-move"
+                                      ? "border-[#9b7de366]! bg-[#9b7de31a]! text-[#b39aea]!"
+                                      : "border-[color-mix(in_srgb,var(--accent)_50%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]! text-[var(--accent)]!"
+                            }`}
+                          >
+                            {actionLabels[subtitle.action]}
+                          </span>
+                          <span className="text-[var(--muted)]!">Proposed</span>
+                          <span
+                            className="truncate!"
+                            title={subtitle.proposedName}
+                          >
+                            {subtitle.proposedName}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
                   {row.conflicts.length ? (
                     <ul className="m-0! grid! gap-1! pl-5! text-[11px]! text-[#d39a43]!">
@@ -181,11 +235,6 @@ export function LibraryOrganizationPlanDialog({
           </div>
 
           <footer className="grid! gap-3! border-t! border-[var(--border)]! px-5! py-3.5!">
-            {resultMessage ? (
-              <p className="m-0! text-[11.5px]! text-[var(--text)]!">
-                {resultMessage}
-              </p>
-            ) : null}
             {recoveryWarning ? (
               <p className="m-0! text-[11.5px]! text-[#d39a43]!">
                 {recoveryWarning}
@@ -197,8 +246,16 @@ export function LibraryOrganizationPlanDialog({
               </p>
             ) : null}
             <div className="flex! items-center! justify-between! gap-3!">
-              <span className="text-[11.5px]! text-[var(--muted)]!">
-                Rensaku will use exactly the filenames and folders shown above.
+              <span
+                className={`min-w-0! flex-1! text-[11.5px]! ${
+                  resultMessage ? "text-[var(--text)]!" : "text-[var(--muted)]!"
+                }`}
+                aria-live="polite"
+              >
+                {resultMessage ||
+                  (plan && plan.counts.actionable === 0
+                    ? "No video or subtitle changes are needed."
+                    : "Rensaku will use exactly the video and subtitle changes shown above.")}
               </span>
               <div className="flex! items-center! gap-2!">
                 {canUndo ? (
@@ -228,10 +285,7 @@ export function LibraryOrganizationPlanDialog({
                     canUndo ||
                     Boolean(plan?.hasBlockingConflicts) ||
                     !plan ||
-                    plan.counts.rename +
-                      plan.counts.move +
-                      plan.counts.renameAndMove ===
-                      0
+                    plan.counts.actionable === 0
                   }
                 >
                   {executing ? (
@@ -239,9 +293,16 @@ export function LibraryOrganizationPlanDialog({
                   ) : null}
                   {executing
                     ? "Applying changes..."
-                    : plan && plan.counts.move + plan.counts.renameAndMove > 0
+                    : plan &&
+                        plan.counts.move +
+                          plan.counts.renameAndMove +
+                          plan.counts.subtitleMove +
+                          plan.counts.subtitleRenameAndMove >
+                          0
                       ? "Rename and move files"
-                      : "Rename files"}
+                      : plan && videoChanges === 0 && subtitleChanges > 0
+                        ? "Rename subtitles"
+                        : "Rename files"}
                 </button>
               </div>
             </div>
