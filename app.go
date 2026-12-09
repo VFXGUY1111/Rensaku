@@ -1293,6 +1293,17 @@ func sanitize(v string) string {
 	return strings.Trim(v, " .-")
 }
 
+func cleanRenderedFilename(name string) string {
+	extension := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, extension)
+	stem = strings.TrimSpace(strings.TrimRight(stem, " .-_–—"))
+	stem = sanitize(stem)
+	if stem == "" {
+		return sanitize(name)
+	}
+	return stem + extension
+}
+
 func dottedFilenamePart(v string) string {
 	v = sanitize(v)
 	v = regexp.MustCompile(`[^\p{L}\p{N}]+`).ReplaceAllString(v, ".")
@@ -1520,19 +1531,12 @@ func (a *App) BuildPreview(
 					strconv.Itoa(episodeNumber)
 		}
 
-		// Remove separators accidentally left at the end of metadata titles.
-		episodeTitle = strings.TrimSpace(
-			strings.TrimRight(episodeTitle, "-–— "),
-		)
-
-		// Normalize a decorative trailing part marker such as "-II-", "-II",
-		// "- 2 -", or "- 2" to a filename-friendly "II" or "2".
+		// Normalize decorative terminal part markers before removing leftover separators.
+		episodeTitle = strings.TrimSpace(strings.TrimRight(episodeTitle, "-–— "))
 		episodeTitle = regexp.MustCompile(
-			`\s*-\s*([IVXLCDM]+|\d+)$`,
-		).ReplaceAllString(
-			episodeTitle,
-			" $1",
-		)
+			`\s*-\s*([IVXLCDM]+|\d+)\s*-?\s*$`,
+		).ReplaceAllString(episodeTitle, " $1")
+		episodeTitle = strings.TrimSpace(strings.TrimRight(episodeTitle, "-–— "))
 
 		rows[index].EpisodeTitle = episodeTitle
 
@@ -1565,9 +1569,9 @@ func (a *App) BuildPreview(
 		}
 		name := renderFilenameTemplate(format, values, effectiveSeason, episodeNumber)
 		if strings.Contains(format, "{extension}") {
-			rows[index].NewName = sanitize(name)
+			rows[index].NewName = cleanRenderedFilename(name)
 		} else {
-			rows[index].NewName = sanitize(name) + "." + extension
+			rows[index].NewName = cleanRenderedFilename(name + "." + extension)
 		}
 		if rows[index].SubtitleOnly {
 			base := strings.TrimSuffix(rows[index].NewName, filepath.Ext(rows[index].NewName))

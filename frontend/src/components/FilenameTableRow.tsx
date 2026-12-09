@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useLayoutEffect, useState } from "react";
 import { AlertTriangle, Captions, FolderTree } from "lucide-react";
 import { AppCheckbox } from "./AppCheckbox";
 import type { FilenameRow } from "../types/filename";
@@ -33,7 +33,7 @@ export function FilenameTableRow({
   const resolvedEpisodeTitle = row.episodeTitle || `Episode ${row.episode}`;
   const [episodeTitle, setEpisodeTitle] = useState(resolvedEpisodeTitle);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setEpisodeTitle(resolvedEpisodeTitle);
   }, [resolvedEpisodeTitle, row.fullPath]);
 

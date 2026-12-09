@@ -9,6 +9,7 @@ export type LibraryOrganizationSubtitlePlan = {
   sourceName: string;
   proposedName: string;
   proposedPath: string;
+  action: OrganizationPlanAction;
   conflicts: string[];
 };
 export type LibraryOrganizationPlanRow = {
@@ -33,6 +34,11 @@ export type LibraryOrganizationPlan = {
     unchanged: number;
     skipped: number;
     blocked: number;
+    subtitleRename: number;
+    subtitleMove: number;
+    subtitleRenameAndMove: number;
+    subtitleUnchanged: number;
+    actionable: number;
   };
   hasBlockingConflicts: boolean;
 };
