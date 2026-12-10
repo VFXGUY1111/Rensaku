@@ -9,6 +9,10 @@ export function importedSeasonNumbers(
   rows: FilenameRow[],
   fallbackSeason?: number,
 ): number[];
+export function detectedSeasonCounts(
+  rows: FilenameRow[],
+  selectedOnly?: boolean,
+): Record<number, number>;
 
 export function episodeMapsBySeason(results: SeasonEpisodeResult[]): {
   titles: Map<number, Map<number, string>>;

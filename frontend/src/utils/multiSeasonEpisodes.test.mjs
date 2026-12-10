@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   applyEpisodeTitlesBySeason,
   episodeMapsBySeason,
+  detectedSeasonCounts,
   importedSeasonNumbers,
 } from "./multiSeasonEpisodes.js";
 
@@ -14,6 +15,25 @@ test("lists only selected imported season numbers", () => {
     { detectedSeason: 3, included: false },
   ];
   assert.deepEqual(importedSeasonNumbers(rows, 3), [1, 2]);
+  assert.deepEqual(detectedSeasonCounts(rows), { 1: 1, 2: 2, 3: 1 });
+  assert.deepEqual(detectedSeasonCounts(rows, true), { 1: 1, 2: 2 });
+});
+
+test("does not assign undetected rows to the focused season", () => {
+  const rows = [
+    { detectedSeason: 1, included: true },
+    { detectedSeason: 0, included: true },
+  ];
+  assert.deepEqual(detectedSeasonCounts(rows), { 1: 1 });
+});
+
+test("keeps an imported season visible when every row is deselected", () => {
+  const rows = [
+    { detectedSeason: 2, included: false },
+    { detectedSeason: 2, included: false },
+  ];
+  assert.deepEqual(detectedSeasonCounts(rows), { 2: 2 });
+  assert.deepEqual(detectedSeasonCounts(rows, true), {});
 });
 test("matches titles by both season and episode", () => {
   const maps = episodeMapsBySeason([

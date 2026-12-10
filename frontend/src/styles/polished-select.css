@@ -427,8 +427,8 @@
 
 /* Visible scrollbar for the anime metadata-results dropdown. */
 .metadata-results-select-viewport {
-  overflow-y: scroll !important;
-  scrollbar-gutter: stable !important;
+  overflow-y: auto !important;
+  scrollbar-gutter: auto !important;
   scrollbar-color: var(--border-strong) var(--surface) !important;
   scrollbar-width: thin !important;
 }

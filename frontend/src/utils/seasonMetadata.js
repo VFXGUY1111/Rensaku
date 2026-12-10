@@ -47,6 +47,35 @@ export function buildVerifiedSeasonMetadata(show, seasonDetail) {
   };
 }
 
+export function multiSeasonEpisodeRangeIssue(
+  rows,
+  seasonDetails,
+  fallbackSeason,
+) {
+  const details = new Map(
+    (Array.isArray(seasonDetails) ? seasonDetails : []).map((item) => [
+      Number(item.season),
+      Number(item.episodes) || 0,
+    ]),
+  );
+  const groups = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const rowSeason = Number(row.detectedSeason) || Number(fallbackSeason) || 1;
+    const group = groups.get(rowSeason) ?? [];
+    group.push(row);
+    groups.set(rowSeason, group);
+  }
+  for (const [rowSeason, group] of groups) {
+    const issue = seasonEpisodeRangeIssue(
+      group,
+      details.get(rowSeason) ?? 0,
+      rowSeason,
+    );
+    if (issue) return issue;
+  }
+  return null;
+}
+
 export function seasonEpisodeRangeIssue(rows, episodeCount, season) {
   if (!Array.isArray(rows) || rows.length === 0 || episodeCount <= 0)
     return null;

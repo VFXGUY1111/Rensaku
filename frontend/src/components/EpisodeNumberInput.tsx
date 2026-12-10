@@ -3,6 +3,9 @@ type EpisodeNumberInputProps = {
   min?: number;
   max: number;
   disabled?: boolean;
+  readOnly?: boolean;
+  compact?: boolean;
+  ariaLabel?: string;
   title?: string;
   onChange: (value: number) => void;
 };
@@ -12,6 +15,9 @@ export function EpisodeNumberInput({
   min = 1,
   max,
   disabled = false,
+  readOnly = false,
+  compact = false,
+  ariaLabel = "First episode",
   title,
   onChange,
 }: EpisodeNumberInputProps) {
@@ -19,25 +25,28 @@ export function EpisodeNumberInput({
     Math.min(max, Math.max(min, Math.trunc(requestedValue || min)));
 
   const updateValue = (requestedValue: number) => {
-    if (disabled) return;
+    if (disabled || readOnly) return;
     onChange(clamp(requestedValue));
   };
 
   return (
     <div
       title={title}
-      className={`relative h-[62px]! w-[78px]! min-w-[78px]! max-w-[78px]! overflow-hidden rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! focus-within:border-[var(--accent)]! focus-within:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! ${
-        disabled ? "opacity-60" : ""
-      }`}
+      className={`relative overflow-hidden rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! focus-within:border-[var(--accent)]! focus-within:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! ${
+        compact
+          ? "h-[34px]! w-[74px]! min-w-[74px]! max-w-[74px]!"
+          : "h-[62px]! w-[78px]! min-w-[78px]! max-w-[78px]!"
+      } ${disabled ? "opacity-60" : ""}`}
     >
       <input
         type="text"
         inputMode="numeric"
         pattern="[0-9]*"
         disabled={disabled}
+        readOnly={readOnly}
         value={value}
-        aria-label="First episode"
-        className="h-full! w-full! min-w-0! max-w-none! border-0! bg-transparent! py-0! pr-[22px]! pl-1! text-center! text-[17px]! leading-none! font-semibold! text-[var(--text)]! shadow-none! outline-none! [font-variant-numeric:tabular-nums] disabled:cursor-default!"
+        aria-label={ariaLabel}
+        className={`h-full! w-full! min-w-0! max-w-none! border-0! bg-transparent! py-0! pr-[22px]! pl-1! text-center! ${compact ? "text-[15px]!" : "text-[17px]!"} leading-none! font-semibold! text-[var(--text)]! shadow-none! outline-none! [font-variant-numeric:tabular-nums] disabled:cursor-default! ${readOnly ? "cursor-default!" : ""}`}
         onKeyDown={(event) => {
           if (event.key === "ArrowUp") {
             event.preventDefault();
@@ -66,7 +75,7 @@ export function EpisodeNumberInput({
           type="button"
           tabIndex={-1}
           aria-label="Increase first episode"
-          disabled={disabled || value >= max}
+          disabled={disabled || readOnly || value >= max}
           onClick={() => updateValue(value + 1)}
           className="grid! h-auto! min-h-0! w-5! min-w-5! place-items-center! rounded-none! border-0! border-b! border-[var(--border)]! bg-transparent! p-0! font-sans! text-[8px]! leading-none! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]! hover:text-[var(--accent)]! disabled:cursor-default! disabled:opacity-30!"
         >
@@ -77,7 +86,7 @@ export function EpisodeNumberInput({
           type="button"
           tabIndex={-1}
           aria-label="Decrease first episode"
-          disabled={disabled || value <= min}
+          disabled={disabled || readOnly || value <= min}
           onClick={() => updateValue(value - 1)}
           className="grid! h-auto! min-h-0! w-5! min-w-5! place-items-center! rounded-none! border-0! bg-transparent! p-0! font-sans! text-[8px]! leading-none! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]! hover:text-[var(--accent)]! disabled:cursor-default! disabled:opacity-30!"
         >

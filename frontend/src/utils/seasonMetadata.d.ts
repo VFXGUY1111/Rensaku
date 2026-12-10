@@ -19,6 +19,16 @@ export function buildVerifiedSeasonMetadata(
   seasonDetail: SeasonDetail | undefined,
 ): Hit | null;
 
+export function multiSeasonEpisodeRangeIssue(
+  rows: Array<{
+    episode: number;
+    episodeEnd?: number;
+    detectedSeason?: number;
+  }>,
+  seasonDetails: Array<{ season: number; episodes: number }>,
+  fallbackSeason: number,
+): string | null;
+
 export function seasonEpisodeRangeIssue(
   rows: Array<{ episode: number; episodeEnd?: number }>,
   episodeCount: number,

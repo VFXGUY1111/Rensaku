@@ -8,6 +8,17 @@ export function importedSeasonNumbers(rows, fallbackSeason = 1) {
   return [...seasons].sort((a, b) => a - b);
 }
 
+export function detectedSeasonCounts(rows, selectedOnly = false) {
+  const counts = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (selectedOnly && row?.included === false) continue;
+    const season = Number(row?.detectedSeason) || 0;
+    if (season < 1) continue;
+    counts.set(season, (counts.get(season) ?? 0) + 1);
+  }
+  return Object.fromEntries([...counts.entries()].sort(([a], [b]) => a - b));
+}
+
 export function episodeMapsBySeason(results) {
   const titles = new Map();
   const absolutes = new Map();

@@ -23,10 +23,17 @@ function metadataTitle(hit: Hit) {
   return `${title} (${year})`;
 }
 
+function metadataDisplayKind(hit: Hit) {
+  const anime = (hit.genres ?? []).some(
+    (genre) => genre.trim().toLowerCase() === "anime",
+  );
+  return anime ? "Anime" : hit.mediaType || hit.contentType || "";
+}
 function metadataSubtitle(hit: Hit) {
   const parts = [hit.provider];
   if (hit.year) parts.push(hit.year);
-  if (hit.mediaType) parts.push(hit.mediaType);
+  const displayKind = metadataDisplayKind(hit);
+  if (displayKind) parts.push(displayKind);
   if (hit.episodeCount) {
     if (hit.mediaType?.toLowerCase() === "music") {
       parts.push(
@@ -166,7 +173,7 @@ export function SelectedMetadataPreview({
           className={`relative grid w-full! min-w-0! box-border! items-center text-left! text-[var(--text)]! bg-[var(--surface)]! border! border-[var(--border)]! rounded-[8px]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! disabled:cursor-default! disabled:opacity-[0.58]! ${
             selectedHit
               ? "h-[62px]! min-h-[62px]! grid-cols-[38px_minmax(0,1fr)_16px]! gap-[8px]! py-[5px]! pr-[53px]! pl-[6px]!"
-              : "h-[48px]! min-h-[48px]! grid-cols-[minmax(0,1fr)_auto]! py-[7px]! px-[12px]!"
+              : "h-[62px]! min-h-[62px]! grid-cols-[minmax(0,1fr)_auto]! py-[7px]! px-[12px]!"
           }`}
           aria-label="Select a search result"
         >
@@ -290,14 +297,29 @@ export function SelectedMetadataPreview({
               <span className="text-[10.5px] leading-[14px] text-[var(--secondary)]">
                 {releaseSummary(selectedHit)}
               </span>
-              <span className="text-[10.5px] leading-[14px] text-[var(--secondary)]">
+              <span className="flex flex-wrap gap-1.5">
                 {[
                   selectedHit.contentType,
-                  selectedHit.mediaType,
+                  metadataDisplayKind(selectedHit),
                   selectedHit.language,
                 ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                  .filter(
+                    (item, index, list): item is string =>
+                      Boolean(item) &&
+                      list.findIndex(
+                        (candidate) =>
+                          candidate?.trim().toLowerCase() ===
+                          item?.trim().toLowerCase(),
+                      ) === index,
+                  )
+                  .map((item) => (
+                    <span
+                      key={item}
+                      className="rounded-full border border-[color-mix(in_srgb,var(--text)_14%,var(--border))] bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))] px-2.5 py-1 text-[10.5px] font-[650] leading-[13px] text-[var(--text)]"
+                    >
+                      {item}
+                    </span>
+                  ))}
               </span>
               <span className="text-[10.5px] leading-[14px] text-[var(--secondary)]">
                 {productionSummary(selectedHit)}
