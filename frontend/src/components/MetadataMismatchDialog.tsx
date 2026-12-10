@@ -13,9 +13,13 @@ type ImportedEvidence = {
   fileCount: number;
 };
 
+type ImportedSeasonEvidence = Omit<ImportedEvidence, "title">;
+
 type Props = {
   open: boolean;
   imported: ImportedEvidence | null;
+  importedSeasons?: ImportedSeasonEvidence[];
+  focusOnly?: boolean;
   importedMetadata: Hit | null;
   selected: Hit | null;
   selectedSeason: number;
@@ -32,6 +36,8 @@ const button =
 export function MetadataMismatchDialog({
   open,
   imported,
+  importedSeasons = [],
+  focusOnly = false,
   importedMetadata,
   selected,
   selectedSeason,
@@ -67,7 +73,9 @@ export function MetadataMismatchDialog({
   }
 
   if (!imported || !selected) return null;
+  const displaySeasons = importedSeasons.length ? importedSeasons : [imported];
   const episodeRangeConflict =
+    !focusOnly &&
     Boolean(selected.episodeCount) &&
     imported.lastEpisode > (selected.episodeCount || 0);
 
@@ -96,7 +104,7 @@ export function MetadataMismatchDialog({
           </div>
 
           <div className="grid grid-cols-2 gap-3 max-[680px]:grid-cols-1">
-            <section className="grid h-[178px] grid-cols-[96px_minmax(0,1fr)] gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+            <section className="grid min-h-[178px] grid-cols-[96px_minmax(0,1fr)] gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
               <MetadataArtwork
                 src={importedMetadata?.poster}
                 alt={`${imported.title || "Imported series"} poster`}
@@ -120,14 +128,22 @@ export function MetadataMismatchDialog({
                         : ""}
                     </span>
                   ) : null}
-                  <span>Season {imported.season}</span>
-                  <span>
-                    Episodes {imported.firstEpisode} to {imported.lastEpisode}
-                  </span>
-                  <span>
-                    {imported.fileCount} selected file
-                    {imported.fileCount === 1 ? "" : "s"}
-                  </span>
+                  {displaySeasons.map((item) => (
+                    <span key={item.season}>
+                      Season {item.season}: Episodes {item.firstEpisode} to{" "}
+                      {item.lastEpisode} · {item.fileCount} file
+                      {item.fileCount === 1 ? "" : "s"}
+                    </span>
+                  ))}
+                  {displaySeasons.length > 1 ? (
+                    <span>
+                      {displaySeasons.reduce(
+                        (total, item) => total + item.fileCount,
+                        0,
+                      )}{" "}
+                      files across {displaySeasons.length} seasons
+                    </span>
+                  ) : null}
                   <span className="mt-auto pt-1">
                     Evidence:{" "}
                     {verification
@@ -138,7 +154,7 @@ export function MetadataMismatchDialog({
               </div>
             </section>
 
-            <section className="grid h-[178px] grid-cols-[96px_minmax(0,1fr)] gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+            <section className="grid min-h-[178px] grid-cols-[96px_minmax(0,1fr)] gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
               <MetadataArtwork
                 src={selected.poster}
                 alt={`${selected.title} poster`}
@@ -176,9 +192,16 @@ export function MetadataMismatchDialog({
           </div>
 
           <div className="my-4 rounded-lg border border-[color-mix(in_srgb,var(--danger)_45%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_8%,transparent)] px-4 py-3 text-[12px] leading-5">
-            <strong>Season mismatch:</strong> imported files indicate Season{" "}
-            {imported.season}, but the selected metadata represents Season{" "}
-            {selectedSeason}.
+            <strong>Season mismatch:</strong> imported files contain{" "}
+            {displaySeasons.length > 1
+              ? displaySeasons.length === 2
+                ? `Seasons ${displaySeasons[0].season} and ${displaySeasons[1].season}`
+                : `Seasons ${displaySeasons.map((item) => item.season).join(", ")}`
+              : `Season ${imported.season}`}
+            , but the selected metadata represents Season {selectedSeason}.
+            {focusOnly
+              ? ` Focusing Season ${selectedSeason} only views provider details; imported files and episode-title loading will not change.`
+              : ""}
             {episodeRangeConflict ? (
               <div>
                 <strong>Episode-range conflict:</strong> imported files include
@@ -234,6 +257,8 @@ export function MetadataMismatchDialog({
                   <LoaderCircle className="h-4! w-4! animate-spin! motion-reduce:animate-none!" />
                   Applying...
                 </>
+              ) : focusOnly ? (
+                <>Focus Season {selectedSeason}</>
               ) : (
                 <>Continue with Season {selectedSeason} anyway</>
               )}
@@ -249,6 +274,10 @@ export function MetadataMismatchDialog({
                   <LoaderCircle className="h-4! w-4! animate-spin! motion-reduce:animate-none!" />
                   Applying...
                 </>
+              ) : focusOnly && displaySeasons.length > 1 ? (
+                <>Keep imported seasons</>
+              ) : focusOnly ? (
+                <>Keep imported Season {imported.season}</>
               ) : (
                 <>
                   {verification ? "Use verified" : "Use imported"} Season{" "}

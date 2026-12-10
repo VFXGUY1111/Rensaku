@@ -51,6 +51,12 @@ function initialResultLayout(): ResultLayout {
   }
 }
 
+function metadataSearchDisplayKind(hit: Hit) {
+  const anime = (hit.genres ?? []).some(
+    (genre) => genre.trim().toLowerCase() === "anime",
+  );
+  return anime ? "Anime" : hit.mediaType || "";
+}
 export function MetadataSearchDialog({
   open,
   query,
@@ -392,17 +398,18 @@ export function MetadataSearchDialog({
                           </strong>
 
                           <div className="flex! min-h-[22px]! w-full! flex-nowrap! items-center! gap-[6px]! overflow-hidden!">
-                            <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! bg-[var(--surface-2)]! px-[7px]! py-[3px]! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
+                            <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! border! border-[color-mix(in_srgb,var(--text)_14%,var(--border))]! bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))]! px-[8px]! py-[3px]! text-[10.5px]! leading-[14px]! font-[650]! text-ellipsis! whitespace-nowrap! text-[var(--text)]!">
                               {hit.contentType || "TV series"}
                             </span>
-                            {hit.mediaType &&
-                              hit.mediaType !== hit.contentType && (
-                                <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! bg-[var(--surface-2)]! px-[7px]! py-[3px]! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
-                                  {hit.mediaType}
+                            {metadataSearchDisplayKind(hit) &&
+                              metadataSearchDisplayKind(hit).toLowerCase() !==
+                                (hit.contentType || "").toLowerCase() && (
+                                <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! border! border-[color-mix(in_srgb,var(--text)_14%,var(--border))]! bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))]! px-[8px]! py-[3px]! text-[10.5px]! leading-[14px]! font-[650]! text-ellipsis! whitespace-nowrap! text-[var(--text)]!">
+                                  {metadataSearchDisplayKind(hit)}
                                 </span>
                               )}
                             {hit.language && (
-                              <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! bg-[var(--surface-2)]! px-[7px]! py-[3px]! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
+                              <span className="max-w-[150px]! min-w-0! overflow-hidden! rounded-full! border! border-[color-mix(in_srgb,var(--text)_14%,var(--border))]! bg-[color-mix(in_srgb,var(--text)_8%,var(--surface))]! px-[8px]! py-[3px]! text-[10.5px]! leading-[14px]! font-[650]! text-ellipsis! whitespace-nowrap! text-[var(--text)]!">
                                 {hit.language}
                               </span>
                             )}
@@ -432,7 +439,11 @@ export function MetadataSearchDialog({
 
                           <small className="mt-auto! block! w-full! min-w-0! overflow-hidden! text-[10.5px]! leading-[14px]! text-ellipsis! whitespace-nowrap! text-[var(--secondary)]!">
                             {[
-                              ...(hit.genres || []),
+                              ...(hit.genres || []).filter(
+                                (genre) =>
+                                  metadataSearchDisplayKind(hit) !== "Anime" ||
+                                  genre.trim().toLowerCase() !== "anime",
+                              ),
                               `Source: ${hit.provider}`,
                             ].join(" · ")}
                           </small>

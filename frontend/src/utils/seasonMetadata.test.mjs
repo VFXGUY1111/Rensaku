@@ -4,6 +4,7 @@ import {
   buildSeasonMetadata,
   buildVerifiedSeasonMetadata,
   chooseVerifiedSeason,
+  multiSeasonEpisodeRangeIssue,
   seasonEpisodeRangeIssue,
   seasonSelectionState,
 } from "./seasonMetadata.js";
@@ -128,4 +129,21 @@ test("blocks ranges beyond the selected season", () => {
     "The selected files exceed Season 3's 12 available episodes. Choose a valid first episode or another season.",
   );
   assert.equal(seasonEpisodeRangeIssue([{ episode: 99 }], 0, 3), null);
+});
+
+test("validates each detected season against its own provider limit", () => {
+  assert.equal(
+    multiSeasonEpisodeRangeIssue(
+      [
+        { episode: 24, detectedSeason: 1 },
+        { episode: 23, detectedSeason: 2 },
+      ],
+      [
+        { season: 1, episodes: 24 },
+        { season: 2, episodes: 23 },
+      ],
+      2,
+    ),
+    null,
+  );
 });

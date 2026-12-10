@@ -29,6 +29,7 @@ type SidebarMetadataControlsProps = {
   onSearch: () => void;
   onOpenProviderSettings: (credential: CredentialKey) => void;
   onSelectedMetadataChange: (id: string) => void;
+  loadTitlesTitle?: string;
   onLoadTitles: () => void;
   onNextEpisode: () => void;
 };
@@ -57,6 +58,7 @@ export function SidebarMetadataControls({
   onSearch,
   onOpenProviderSettings,
   onSelectedMetadataChange,
+  loadTitlesTitle,
   onLoadTitles,
   onNextEpisode,
 }: SidebarMetadataControlsProps) {
@@ -139,10 +141,10 @@ export function SidebarMetadataControls({
           }
           title={
             selectedHit?.provider === "MyAnimeList"
-              ? "Uses a verified TVmaze fallback because the official MyAnimeList API does not provide episode titles"
+              ? `${loadTitlesTitle ? `${loadTitlesTitle} ` : ""}Uses a verified TVmaze fallback because the official MyAnimeList API does not provide episode titles`
               : selectedHit?.provider === "AniDB"
-                ? "AniDB episode titles use authenticated UDP and are cached after the first paced load"
-                : undefined
+                ? `${loadTitlesTitle ? `${loadTitlesTitle} ` : ""}AniDB episode titles use authenticated UDP and are cached after the first paced load`
+                : loadTitlesTitle
           }
           onClick={onLoadTitles}
         >

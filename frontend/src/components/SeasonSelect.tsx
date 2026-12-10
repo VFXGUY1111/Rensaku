@@ -11,6 +11,8 @@ type Props = {
   value: number;
   seasons: SeasonDetail[];
   show: Hit | null;
+  importedSeasonTotals?: Record<number, number>;
+  importedSeasonSelected?: Record<number, number>;
   onChange: (season: number) => void;
 };
 
@@ -34,6 +36,8 @@ export function SeasonSelect({
   value,
   seasons,
   show,
+  importedSeasonTotals = {},
+  importedSeasonSelected = {},
   onChange,
   disabled = false,
 }: Props) {
@@ -45,6 +49,16 @@ export function SeasonSelect({
   const [selectOpen, setSelectOpen] = useState(false);
   const [previewStyle, setPreviewStyle] = useState<CSSProperties>({});
   const selected = seasons.find((item) => item.season === value) || null;
+  const importedSeasonTotal = Object.keys(importedSeasonTotals).length;
+  const importedFileCount = importedSeasonTotals[value] ?? 0;
+  const selectedCountLabel = (targetSeason: number) => {
+    const total = importedSeasonTotals[targetSeason] ?? 0;
+    const selected = importedSeasonSelected[targetSeason] ?? 0;
+    if (total === 0) return "No local files";
+    return selected === total
+      ? `${selected} file${selected === 1 ? "" : "s"} selected`
+      : `${selected} of ${total} files selected`;
+  };
   const hasRealMetadata = Boolean(
     show &&
     selected &&
@@ -161,10 +175,10 @@ export function SeasonSelect({
         }}
       >
         <Select.Trigger
-          className={`relative grid w-full! min-w-0! box-border! items-center rounded-[8px]! border! border-[var(--border)]! bg-[var(--surface)]! text-left! text-[var(--text)]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! disabled:cursor-default! disabled:opacity-[0.58]! ${
+          className={`season-select-trigger relative grid w-full! min-w-0! box-border! items-center rounded-[8px]! border! border-[var(--border)]! bg-[var(--surface)]! text-left! text-[var(--text)]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! disabled:cursor-default! disabled:opacity-[0.58]! ${
             hasRealMetadata
-              ? "h-[62px]! min-h-[62px]! grid-cols-[27px_minmax(0,1fr)_14px]! gap-[6px]! py-[5px]! pr-[46px]! pl-[5px]!"
-              : "h-[62px]! min-h-[62px]! grid-cols-[minmax(0,1fr)_auto]! px-[10px]! py-[7px]!"
+              ? "h-auto! min-h-[62px]! grid-cols-[27px_minmax(0,1fr)_14px]! gap-[6px]! py-[5px]! pr-[46px]! pl-[5px]!"
+              : "h-auto! min-h-[62px]! grid-cols-[minmax(0,1fr)_auto]! px-[10px]! py-[7px]!"
           }`}
           aria-label="Season"
         >
@@ -176,7 +190,7 @@ export function SeasonSelect({
                 alt=""
                 className="h-[43px]! w-[27px]!"
               />
-              <span className="grid w-full min-w-0 gap-0.5!">
+              <span className="grid w-full min-w-0 gap-0.5! overflow-hidden">
                 <strong className="overflow-hidden text-ellipsis whitespace-nowrap text-[12px]! leading-[14px]!">
                   {compactSeasonName(
                     selected.name,
@@ -184,7 +198,7 @@ export function SeasonSelect({
                     selected.season,
                   )}
                 </strong>
-                <small className="max-w-none! overflow-visible! whitespace-nowrap text-[11px]! leading-[14px]! text-[var(--muted)]! [text-overflow:clip]!">
+                <small className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[11px]! leading-[14px]! text-[var(--muted)]!">
                   {compactSeasonName(
                     selected.name,
                     show?.title,
@@ -194,11 +208,27 @@ export function SeasonSelect({
                     : ""}
                   {selected.year || "Year TBD"} · {selected.episodes || "?"} eps
                 </small>
+                {importedSeasonTotal > 1 ? (
+                  <small className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[10.5px]! leading-[14px]! text-[var(--muted)]!">
+                    {importedFileCount > 0
+                      ? selectedCountLabel(value)
+                      : "No local files"}
+                  </small>
+                ) : null}
               </span>
             </>
           ) : (
-            <span className="w-full! min-w-0! justify-self-stretch! overflow-hidden! pl-[2px]! text-left! text-ellipsis! whitespace-nowrap! text-[11px]! font-[650]!">
-              Season {value} (S{String(value).padStart(2, "0")})
+            <span className="grid w-full min-w-0 gap-0.5 overflow-hidden pl-[2px]! text-left!">
+              <span className="w-full! min-w-0! justify-self-stretch! overflow-hidden! text-ellipsis! whitespace-nowrap! text-[11px]! font-[650]!">
+                Season {value} (S{String(value).padStart(2, "0")})
+              </span>
+              {importedSeasonTotal > 1 ? (
+                <small className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[10.5px]! leading-[14px]! text-[var(--muted)]!">
+                  {importedFileCount > 0
+                    ? selectedCountLabel(value)
+                    : "No local files"}
+                </small>
+              ) : null}
             </span>
           )}
           <Select.Icon asChild>
@@ -208,11 +238,7 @@ export function SeasonSelect({
 
         <Select.Portal>
           <Select.Content
-            className={`polished-select-content season-select-content ${
-              hasRealMetadata
-                ? "w-[280px]! min-w-[280px]! max-w-[280px]! max-[760px]:w-[min(280px,calc(100vw-24px))]!"
-                : "w-[var(--radix-select-trigger-width)]! min-w-[var(--radix-select-trigger-width)]! max-w-[var(--radix-select-trigger-width)]!"
-            }`}
+            className="polished-select-content season-select-content w-[var(--radix-select-trigger-width)]! min-w-[var(--radix-select-trigger-width)]! max-w-[min(var(--radix-select-trigger-width),calc(100vw-24px))]!"
             position="popper"
             sideOffset={6}
             collisionPadding={12}
@@ -229,10 +255,12 @@ export function SeasonSelect({
                     item.summary ||
                     item.episodes > 0),
                 );
+                const imported = (importedSeasonTotals[item.season] ?? 0) > 0;
                 return (
                   <Select.Item
                     key={item.season}
                     value={String(item.season)}
+                    data-imported={imported ? "true" : "false"}
                     className={`polished-select-item w-full! box-border! ${
                       richItem
                         ? "min-h-[56px]! grid-cols-[30px_minmax(0,1fr)_18px]! gap-[9px]! px-2! py-[6px]!"
@@ -274,6 +302,17 @@ export function SeasonSelect({
                                 .join(" · ")
                             : `S${String(item.season).padStart(2, "0")}`}
                         </small>
+                        {importedSeasonTotal > 1 && imported ? (
+                          <small className="flex! min-w-0 items-center! gap-1.5! overflow-hidden! whitespace-nowrap! text-[10px]! leading-[13px]! text-[var(--muted)]!">
+                            <span
+                              aria-hidden="true"
+                              className="inline-block! h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+                            />
+                            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                              {selectedCountLabel(item.season)}
+                            </span>
+                          </small>
+                        ) : null}
                       </span>
                     </Select.ItemText>
                     <Select.ItemIndicator className="polished-select-indicator">
