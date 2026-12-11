@@ -1,13 +1,21 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   CheckCircle2,
+  CircleSlash2,
+  FolderInput,
   FolderTree,
   Loader2,
+  PencilLine,
   RotateCcw,
   X,
 } from "lucide-react";
-import type { LibraryOrganizationPlan } from "../utils/libraryOrganizationPlan.js";
+import type {
+  LibraryOrganizationPlan,
+  LibraryOrganizationPlanRow,
+  OrganizationPlanAction,
+} from "../utils/libraryOrganizationPlan.js";
 
 const actionLabels = {
   rename: "Rename",
@@ -17,6 +25,145 @@ const actionLabels = {
   skipped: "Skipped",
   blocked: "Blocked",
 } as const;
+
+function videoActionLabel(row: LibraryOrganizationPlanRow) {
+  if (
+    row.action === "unchanged" &&
+    row.subtitlePlans.some((subtitle) => subtitle.action !== "unchanged")
+  ) {
+    return "Video unchanged";
+  }
+  return actionLabels[row.action];
+}
+
+type PlanRowGroup = "blocked" | "change" | "skipped" | "unchanged";
+
+const changedPlanActions = new Set<OrganizationPlanAction>([
+  "rename",
+  "move",
+  "rename-and-move",
+]);
+
+const groupPriority: Record<PlanRowGroup, number> = {
+  blocked: 0,
+  change: 1,
+  skipped: 2,
+  unchanged: 3,
+};
+
+function rowDisplayGroup(row: LibraryOrganizationPlanRow): PlanRowGroup {
+  if (
+    row.action === "blocked" ||
+    row.subtitlePlans.some((subtitle) => subtitle.action === "blocked")
+  ) {
+    return "blocked";
+  }
+  if (row.action === "skipped") {
+    return "skipped";
+  }
+  if (
+    changedPlanActions.has(row.action) ||
+    row.subtitlePlans.some((subtitle) =>
+      changedPlanActions.has(subtitle.action),
+    )
+  ) {
+    return "change";
+  }
+  if (row.subtitlePlans.some((subtitle) => subtitle.action === "skipped")) {
+    return "skipped";
+  }
+  return "unchanged";
+}
+
+function groupDividerStyle(group: PlanRowGroup, count: number) {
+  switch (group) {
+    case "blocked":
+      return {
+        label: `${count} blocked`,
+        textClass: "text-[color-mix(in_srgb,#df5757_80%,var(--text))]!",
+        lineClass: "bg-[#df575740]!",
+      };
+    case "change":
+      return {
+        label: `${count} ${count === 1 ? "item with changes" : "items with changes"}`,
+        textClass: "text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]!",
+        lineClass: "bg-[color-mix(in_srgb,var(--accent)_25%,var(--border))]!",
+      };
+    case "skipped":
+      return {
+        label: `${count} skipped`,
+        textClass: "text-[color-mix(in_srgb,#d39a43_80%,var(--text))]!",
+        lineClass: "bg-[#d39a4340]!",
+      };
+    case "unchanged":
+      return {
+        label: `${count} unchanged`,
+        textClass: "text-[var(--muted)]!",
+        lineClass: "bg-[var(--border)]!",
+      };
+  }
+}
+
+function actionBadgeClass(action: OrganizationPlanAction) {
+  switch (action) {
+    case "unchanged":
+      return "border-[var(--border)]! bg-transparent! text-[var(--muted)]!";
+    case "blocked":
+      return "border-[#df575766]! bg-[#df57571a]! text-[color-mix(in_srgb,#df5757_80%,var(--text))]! font-[600]!";
+    case "skipped":
+      return "border-[#d39a4366]! bg-[#d39a431a]! text-[color-mix(in_srgb,#d39a43_80%,var(--text))]! font-[600]!";
+    case "move":
+    case "rename-and-move":
+      return "border-[#9b7de366]! bg-[#9b7de31a]! text-[color-mix(in_srgb,#9b7de3_78%,var(--text))]! font-[600]!";
+    case "rename":
+      return "border-[color-mix(in_srgb,var(--accent)_50%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]! text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]! font-[600]!";
+  }
+}
+
+function videoCardClass(action: OrganizationPlanAction) {
+  switch (action) {
+    case "unchanged":
+      return "border-[var(--border)]! bg-[color-mix(in_srgb,var(--surface)_55%,var(--bg))]!";
+    case "blocked":
+      return "border-[#df575773]! bg-[color-mix(in_srgb,#df5757_7%,var(--surface))]!";
+    case "skipped":
+      return "border-[#d39a4373]! bg-[color-mix(in_srgb,#d39a43_7%,var(--surface))]!";
+    case "move":
+    case "rename-and-move":
+      return "border-[#9b7de366]! bg-[color-mix(in_srgb,#9b7de3_8%,var(--surface))]!";
+    case "rename":
+      return "border-[color-mix(in_srgb,var(--accent)_48%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_7%,var(--surface))]!";
+  }
+}
+
+function VideoActionIcon({ action }: { action: OrganizationPlanAction }) {
+  switch (action) {
+    case "blocked":
+      return (
+        <AlertTriangle className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#df5757_80%,var(--text))]!" />
+      );
+    case "skipped":
+      return (
+        <CircleSlash2 className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#d39a43_80%,var(--text))]!" />
+      );
+    case "move":
+      return (
+        <FolderInput className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#9b7de3_78%,var(--text))]!" />
+      );
+    case "rename-and-move":
+      return (
+        <ArrowRightLeft className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#9b7de3_78%,var(--text))]!" />
+      );
+    case "rename":
+      return (
+        <PencilLine className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]!" />
+      );
+    case "unchanged":
+      return (
+        <CheckCircle2 className="h-4! w-4! shrink-0! text-[var(--muted)]! opacity-75!" />
+      );
+  }
+}
 
 function formatOrganizationDestinationLabel(value: string) {
   return String(value || ".")
@@ -58,6 +205,22 @@ export function LibraryOrganizationPlanDialog({
     (counts?.subtitleMove ?? 0) +
     (counts?.subtitleRenameAndMove ?? 0);
   const matchedSubtitles = subtitleChanges + (counts?.subtitleUnchanged ?? 0);
+  const groupedRows = [...(plan?.rows ?? [])]
+    .map((row) => ({ row, group: rowDisplayGroup(row) }))
+    .sort(
+      (left, right) => groupPriority[left.group] - groupPriority[right.group],
+    );
+  const groupCounts: Record<PlanRowGroup, number> = {
+    blocked: 0,
+    change: 0,
+    skipped: 0,
+    unchanged: 0,
+  };
+  for (const item of groupedRows) {
+    groupCounts[item.group] += 1;
+  }
+  const showGroupHeaders =
+    Object.values(groupCounts).filter((count) => count > 0).length > 1;
   const summaryItems = [
     ["Selected videos", counts?.total ?? 0],
     ["Video changes", videoChanges],
@@ -115,122 +278,206 @@ export function LibraryOrganizationPlanDialog({
 
           <div className="min-h-0! overflow-y-auto! px-5! py-4!">
             <div className="grid! gap-2.5!">
-              {(plan?.rows ?? []).map((row) => (
-                <section
-                  key={row.sourcePath}
-                  className={`grid! gap-2! rounded-lg! border! bg-[var(--surface)]! px-4! py-3! ${row.action === "blocked" ? "border-[#c58a32]!" : "border-[var(--border)]!"}`}
-                >
-                  <div className="flex! min-w-0! items-center! gap-2!">
-                    {row.action === "blocked" ? (
-                      <AlertTriangle className="h-4! w-4! shrink-0! text-[#d39a43]!" />
-                    ) : (
-                      <CheckCircle2 className="h-4! w-4! shrink-0! text-[#21ce9f]!" />
-                    )}
-                    <strong
-                      className="min-w-0! flex-1! truncate! text-[12.5px]!"
-                      title={row.sourceName}
-                    >
-                      {row.sourceName}
-                    </strong>
-                    <span className="rounded-full! border! border-[var(--border)]! px-2! py-0.5! text-[10.5px]! text-[var(--muted)]!">
-                      {actionLabels[row.action]}
-                    </span>
-                    <span className="text-[10.5px]! text-[var(--muted)]!">
-                      {row.effectiveSeason
-                        ? `Season ${String(row.effectiveSeason).padStart(2, "0")}`
-                        : "Season unresolved"}{" "}
-                      ·{" "}
-                      {row.seasonSource === "both"
-                        ? "Filename + folder"
-                        : row.seasonSource === "filename"
-                          ? "Filename"
-                          : row.seasonSource === "folder"
-                            ? "Folder"
-                            : "Unresolved"}
-                    </span>
-                  </div>
-                  <div className="grid! min-w-0! grid-cols-[92px_minmax(0,1fr)]! gap-x-3! gap-y-1.5! text-[11.5px]!">
-                    <span className="text-[var(--muted)]!">Proposed name</span>
-                    <span
-                      className="truncate! text-[var(--text)]!"
-                      title={row.proposedName}
-                    >
-                      {row.proposedName}
-                    </span>
-                    <span className="text-[var(--muted)]!">Destination</span>
-                    <span className="inline-flex! min-w-0! items-center! gap-1.5!">
-                      <FolderTree className="h-3.5! w-3.5! shrink-0! text-[var(--muted)]!" />
-                      <code
-                        className="truncate!"
-                        title={row.relativeDestination}
+              {groupedRows.map(({ row, group }, index) => {
+                const previousGroup = groupedRows[index - 1]?.group;
+                const startsGroup = showGroupHeaders && previousGroup !== group;
+                const divider = startsGroup
+                  ? groupDividerStyle(group, groupCounts[group])
+                  : null;
+                const showFilenameDiff =
+                  row.action === "rename" || row.action === "rename-and-move";
+                const showProposedOnly =
+                  !showFilenameDiff &&
+                  (row.action === "blocked" || row.action === "skipped") &&
+                  row.proposedName !== row.sourceName;
+                const movesFolder =
+                  row.action === "move" || row.action === "rename-and-move";
+                return (
+                  <div key={row.sourcePath} className="grid! gap-2.5!">
+                    {divider ? (
+                      <div
+                        className={`flex! items-center! gap-2! ${index === 0 ? "pt-0.5!" : "pt-1.5!"} text-[10.5px]! font-[650]! uppercase! tracking-[0.08em]! ${divider.textClass}`}
                       >
-                        {formatOrganizationDestinationLabel(
-                          row.relativeDestination,
-                        )}
-                      </code>
-                    </span>
-                  </div>
-                  {row.subtitlePlans.length ? (
-                    <div className="grid! gap-1.5! border-t! border-[var(--border)]! pt-2!">
-                      {row.subtitlePlans.map((subtitle) => (
-                        <div
-                          key={subtitle.sourcePath}
-                          className={`grid! min-w-0! grid-cols-[78px_minmax(0,1fr)_90px]! gap-x-2! gap-y-1! rounded-md! border-l-2! px-2.5! py-2! text-[11px]! ${
-                            subtitle.action === "unchanged"
-                              ? "border-l-transparent! bg-[var(--bg)]!"
-                              : subtitle.action === "blocked"
-                                ? "border-l-[#df5757]! bg-[#df57570d]!"
-                                : subtitle.action === "skipped"
-                                  ? "border-l-[#d39a43]! bg-[#d39a430d]!"
-                                  : subtitle.action === "move" ||
-                                      subtitle.action === "rename-and-move"
-                                    ? "border-l-[#9b7de3]! bg-[#9b7de30d]!"
-                                    : "border-l-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_6%,var(--bg))]!"
+                        <span>{divider.label}</span>
+                        <span
+                          className={`h-px! flex-1! ${divider.lineClass}`}
+                        />
+                      </div>
+                    ) : null}
+                    <section
+                      className={`grid! gap-2! rounded-lg! border! px-4! py-3! ${videoCardClass(row.action)}`}
+                    >
+                      <div className="flex! min-w-0! items-center! gap-2!">
+                        <VideoActionIcon action={row.action} />
+                        <strong
+                          className={`min-w-0! flex-1! truncate! text-[12.5px]! ${
+                            row.action === "unchanged"
+                              ? "font-[550]! text-[var(--secondary)]!"
+                              : "text-[var(--text)]!"
+                          }`}
+                          title={row.sourceName}
+                        >
+                          {row.sourceName}
+                        </strong>
+                        <span
+                          className={`inline-flex! min-h-6! min-w-[82px]! items-center! justify-center! whitespace-nowrap! rounded-full! border! px-2.5! py-1! text-center! text-[10px]! leading-none! ${actionBadgeClass(row.action)}`}
+                        >
+                          {videoActionLabel(row)}
+                        </span>
+                        <span className="text-[10.5px]! text-[var(--muted)]!">
+                          {row.effectiveSeason
+                            ? `Season ${String(row.effectiveSeason).padStart(2, "0")}`
+                            : "Season unresolved"}{" "}
+                          ·{" "}
+                          {row.seasonSource === "both"
+                            ? "Filename + folder"
+                            : row.seasonSource === "filename"
+                              ? "Filename"
+                              : row.seasonSource === "folder"
+                                ? "Folder"
+                                : "Unresolved"}
+                        </span>
+                      </div>
+                      <div className="grid! min-w-0! grid-cols-[92px_minmax(0,1fr)]! gap-x-3! gap-y-1.5! text-[11.5px]!">
+                        {showFilenameDiff ? (
+                          <>
+                            <span className="text-[var(--muted)]!">
+                              Current
+                            </span>
+                            <span
+                              className="truncate! text-[var(--secondary)]!"
+                              title={row.sourceName}
+                            >
+                              {row.sourceName}
+                            </span>
+                            <span className="text-[var(--muted)]!">
+                              Proposed
+                            </span>
+                            <span
+                              className="truncate! font-[600]! text-[var(--text)]!"
+                              title={row.proposedName}
+                            >
+                              {row.proposedName}
+                            </span>
+                          </>
+                        ) : showProposedOnly ? (
+                          <>
+                            <span className="text-[var(--muted)]!">
+                              Proposed
+                            </span>
+                            <span
+                              className="truncate! text-[var(--secondary)]!"
+                              title={row.proposedName}
+                            >
+                              {row.proposedName}
+                            </span>
+                          </>
+                        ) : null}
+                        <span className="text-[var(--muted)]!">
+                          Destination
+                        </span>
+                        <span
+                          className={`inline-flex! min-w-0! items-center! gap-1.5! ${
+                            movesFolder
+                              ? "font-[600]! text-[var(--text)]!"
+                              : "text-[var(--muted)]!"
                           }`}
                         >
-                          <span className="text-[var(--muted)]!">Subtitle</span>
-                          <span
+                          <FolderTree className="h-3.5! w-3.5! shrink-0!" />
+                          <code
                             className="truncate!"
-                            title={subtitle.sourceName}
+                            title={row.relativeDestination}
                           >
-                            {subtitle.sourceName}
-                          </span>
-                          <span
-                            className={`row-span-2! inline-flex! min-h-7! min-w-[82px]! self-center! justify-self-end! items-center! justify-center! rounded-full! border! px-2.5! py-1! text-center! text-[10px]! leading-none! ${
-                              subtitle.action === "unchanged"
-                                ? "border-[var(--border)]! bg-[var(--surface)]! text-[var(--muted)]!"
-                                : subtitle.action === "blocked"
-                                  ? "border-[#df575766]! bg-[#df57571a]! text-[#f07a7a]!"
-                                  : subtitle.action === "skipped"
-                                    ? "border-[#d39a4366]! bg-[#d39a431a]! text-[#d9ad64]!"
-                                    : subtitle.action === "move" ||
+                            {formatOrganizationDestinationLabel(
+                              row.relativeDestination,
+                            )}
+                          </code>
+                        </span>
+                      </div>
+                      {row.subtitlePlans.length ? (
+                        <div className="grid! gap-1.5! border-t! border-[var(--border)]! pt-2!">
+                          {row.subtitlePlans.map((subtitle) => {
+                            const showSubtitleProposed =
+                              subtitle.action === "rename" ||
+                              subtitle.action === "rename-and-move" ||
+                              ((subtitle.action === "blocked" ||
+                                subtitle.action === "skipped") &&
+                                subtitle.proposedName !== subtitle.sourceName);
+                            return (
+                              <div
+                                key={subtitle.sourcePath}
+                                className={`grid! min-w-0! grid-cols-[78px_minmax(0,1fr)_90px]! items-center! gap-x-2! gap-y-1! rounded-md! border! px-2.5! ${showSubtitleProposed ? "py-2!" : "py-1.5!"} text-[11px]! ${
+                                  subtitle.action === "unchanged"
+                                    ? "border-transparent! bg-[var(--bg)]!"
+                                    : subtitle.action === "blocked"
+                                      ? "border-[#df575759]! bg-[#df57570f]!"
+                                      : subtitle.action === "skipped"
+                                        ? "border-[#d39a4359]! bg-[#d39a430f]!"
+                                        : subtitle.action === "move" ||
+                                            subtitle.action ===
+                                              "rename-and-move"
+                                          ? "border-[#9b7de359]! bg-[#9b7de30f]!"
+                                          : "border-[color-mix(in_srgb,var(--accent)_40%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_7%,var(--bg))]!"
+                                }`}
+                              >
+                                <span className="text-[var(--muted)]!">
+                                  Subtitle
+                                </span>
+                                <span
+                                  className={`truncate! ${
+                                    subtitle.action === "unchanged"
+                                      ? "text-[var(--secondary)]!"
+                                      : "text-[var(--text)]!"
+                                  }`}
+                                  title={subtitle.sourceName}
+                                >
+                                  {subtitle.sourceName}
+                                </span>
+                                <span
+                                  className={`${showSubtitleProposed ? "row-span-2! min-h-7!" : "min-h-6!"} inline-flex! min-w-[82px]! self-center! justify-self-end! items-center! justify-center! whitespace-nowrap! rounded-full! border! px-2.5! py-1! text-center! text-[10px]! leading-none! ${actionBadgeClass(subtitle.action)}`}
+                                >
+                                  {actionLabels[subtitle.action]}
+                                </span>
+                                {showSubtitleProposed ? (
+                                  <>
+                                    <span className="text-[var(--muted)]!">
+                                      Proposed
+                                    </span>
+                                    <span
+                                      className={`truncate! ${
+                                        subtitle.action === "rename" ||
                                         subtitle.action === "rename-and-move"
-                                      ? "border-[#9b7de366]! bg-[#9b7de31a]! text-[#b39aea]!"
-                                      : "border-[color-mix(in_srgb,var(--accent)_50%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]! text-[var(--accent)]!"
-                            }`}
-                          >
-                            {actionLabels[subtitle.action]}
-                          </span>
-                          <span className="text-[var(--muted)]!">Proposed</span>
-                          <span
-                            className="truncate!"
-                            title={subtitle.proposedName}
-                          >
-                            {subtitle.proposedName}
-                          </span>
+                                          ? "font-[550]! text-[var(--text)]!"
+                                          : "text-[var(--secondary)]!"
+                                      }`}
+                                      title={subtitle.proposedName}
+                                    >
+                                      {subtitle.proposedName}
+                                    </span>
+                                  </>
+                                ) : null}
+                              </div>
+                            );
+                          })}
                         </div>
-                      ))}
-                    </div>
-                  ) : null}
-                  {row.conflicts.length ? (
-                    <ul className="m-0! grid! gap-1! pl-5! text-[11px]! text-[#d39a43]!">
-                      {row.conflicts.map((conflict) => (
-                        <li key={conflict}>{conflict}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </section>
-              ))}
+                      ) : null}
+                      {row.conflicts.length ? (
+                        <ul
+                          className={`m-0! grid! gap-1! pl-5! text-[11px]! ${
+                            row.action === "blocked"
+                              ? "text-[color-mix(in_srgb,#df5757_80%,var(--text))]!"
+                              : "text-[color-mix(in_srgb,#d39a43_80%,var(--text))]!"
+                          }`}
+                        >
+                          {row.conflicts.map((conflict) => (
+                            <li key={conflict}>{conflict}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </section>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
