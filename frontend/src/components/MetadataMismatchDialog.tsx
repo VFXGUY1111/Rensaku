@@ -52,11 +52,14 @@ export function MetadataMismatchDialog({
   >(null);
   const previousOpenRef = useRef(false);
   const frozenShowChooseAnotherRef = useRef(showChooseAnother);
+  const frozenFocusOnlyRef = useRef(focusOnly);
   if (open && !previousOpenRef.current) {
     frozenShowChooseAnotherRef.current = showChooseAnother;
+    frozenFocusOnlyRef.current = focusOnly;
   }
   previousOpenRef.current = open;
   const stableShowChooseAnother = frozenShowChooseAnotherRef.current;
+  const stableFocusOnly = frozenFocusOnlyRef.current;
 
   async function runAction(
     actionName: "imported" | "continue" | "choose",
@@ -75,7 +78,7 @@ export function MetadataMismatchDialog({
   if (!imported || !selected) return null;
   const displaySeasons = importedSeasons.length ? importedSeasons : [imported];
   const episodeRangeConflict =
-    !focusOnly &&
+    !stableFocusOnly &&
     Boolean(selected.episodeCount) &&
     imported.lastEpisode > (selected.episodeCount || 0);
 
@@ -199,7 +202,7 @@ export function MetadataMismatchDialog({
                 : `Seasons ${displaySeasons.map((item) => item.season).join(", ")}`
               : `Season ${imported.season}`}
             , but the selected metadata represents Season {selectedSeason}.
-            {focusOnly
+            {stableFocusOnly
               ? ` Focusing Season ${selectedSeason} only views provider details; imported files and episode-title loading will not change.`
               : ""}
             {episodeRangeConflict ? (
@@ -257,7 +260,7 @@ export function MetadataMismatchDialog({
                   <LoaderCircle className="h-4! w-4! animate-spin! motion-reduce:animate-none!" />
                   Applying...
                 </>
-              ) : focusOnly ? (
+              ) : stableFocusOnly ? (
                 <>Focus Season {selectedSeason}</>
               ) : (
                 <>Continue with Season {selectedSeason} anyway</>
@@ -274,9 +277,9 @@ export function MetadataMismatchDialog({
                   <LoaderCircle className="h-4! w-4! animate-spin! motion-reduce:animate-none!" />
                   Applying...
                 </>
-              ) : focusOnly && displaySeasons.length > 1 ? (
+              ) : stableFocusOnly && displaySeasons.length > 1 ? (
                 <>Keep imported seasons</>
-              ) : focusOnly ? (
+              ) : stableFocusOnly ? (
                 <>Keep imported Season {imported.season}</>
               ) : (
                 <>

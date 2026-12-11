@@ -8,6 +8,20 @@ export function importedSeasonNumbers(rows, fallbackSeason = 1) {
   return [...seasons].sort((a, b) => a - b);
 }
 
+export function defaultImportedSeason(rows) {
+  const seasons = Object.keys(detectedSeasonCounts(rows, true))
+    .map(Number)
+    .filter((season) => season >= 1)
+    .sort((left, right) => left - right);
+  return seasons[0] ?? null;
+}
+
+export function seasonFocusKind(rows, requestedSeason) {
+  const counts = detectedSeasonCounts(rows);
+  if ((counts[Number(requestedSeason)] ?? 0) > 0) return "imported";
+  return Object.keys(counts).length > 0 ? "provider-only" : "ambiguous";
+}
+
 export function detectedSeasonCounts(rows, selectedOnly = false) {
   const counts = new Map();
   for (const row of Array.isArray(rows) ? rows : []) {

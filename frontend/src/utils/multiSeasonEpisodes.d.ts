@@ -9,6 +9,13 @@ export function importedSeasonNumbers(
   rows: FilenameRow[],
   fallbackSeason?: number,
 ): number[];
+export function defaultImportedSeason(
+  rows: Array<{ detectedSeason?: number; included?: boolean }>,
+): number | null;
+export function seasonFocusKind(
+  rows: Array<{ detectedSeason?: number }>,
+  requestedSeason: number,
+): "imported" | "provider-only" | "ambiguous";
 export function detectedSeasonCounts(
   rows: FilenameRow[],
   selectedOnly?: boolean,
