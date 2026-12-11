@@ -80,8 +80,10 @@ import { formatElapsedDuration } from "./utils/duration";
 import {
   applyEpisodeTitlesBySeason,
   episodeMapsBySeason,
+  defaultImportedSeason,
   detectedSeasonCounts,
   importedSeasonNumbers,
+  seasonFocusKind,
 } from "./utils/multiSeasonEpisodes.js";
 import { buildSeasonOverrideDetails } from "./utils/seasonOverrideDetails.js";
 import type {
@@ -3287,13 +3289,18 @@ export default function App() {
 
       const nextDetails = Array.isArray(details) ? details : [];
       const evidence = detectImportedEvidence(rows);
-      const importedSeasonDetail = evidence
+      const explicitImportedSeason =
+        Object.keys(detectedSeasonCounts(rows, true)).length > 0
+          ? defaultImportedSeason(rows)
+          : null;
+      const importedSeasonDetail = explicitImportedSeason
         ? nextDetails.find(
-            (item: SeasonDetail) => item.season === evidence.season,
+            (item: SeasonDetail) => item.season === explicitImportedSeason,
           )
         : undefined;
-      const preferredImportedSeason =
-        evidence && importedSeasonDetail ? evidence.season : undefined;
+      const preferredImportedSeason = importedSeasonDetail
+        ? explicitImportedSeason
+        : undefined;
       const preferredSeasonDetail = importedSeasonDetail ?? nextDetails[0];
       const nextSeason = Math.max(
         1,
@@ -3319,7 +3326,7 @@ export default function App() {
 
       const nextMismatchKey = `${nextHit.provider}:${nextHit.id}:${nextSeason}`;
       let verification: SeasonVerificationResult | null = null;
-      if (!evidence) {
+      if (!explicitImportedSeason) {
         try {
           verification = await verifyAmbiguousImportedSeason(
             nextHit,
@@ -3332,7 +3339,7 @@ export default function App() {
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
       const automaticallyVerifiedSeason = chooseVerifiedSeason(
         nextDetails,
-        evidence,
+        explicitImportedSeason ? { season: explicitImportedSeason } : evidence,
         verification,
       );
       const effectiveSeason = automaticallyVerifiedSeason ?? nextSeason;
@@ -4843,7 +4850,17 @@ export default function App() {
                       true,
                     );
                     const requestedSeasonImported =
-                      (explicitDetectedCounts[nextSeason] ?? 0) > 0;
+                      seasonFocusKind(rows, nextSeason) === "imported";
+                    if (requestedSeasonImported) {
+                      setMismatchVerification(null);
+                      setMismatchFromSeasonSelector(false);
+                      setMismatchOpen(false);
+                      applyApprovedSeason(nextSeason, seasonalHit);
+                      setStatus(
+                        `Focused imported Season ${nextSeason}. Imported files and title-loading scope remain unchanged.`,
+                      );
+                      return;
+                    }
                     const detectedSeasonKeys = Object.keys(
                       explicitDetectedCounts,
                     ).map(Number);
@@ -4938,9 +4955,11 @@ export default function App() {
                       setMismatchFromSeasonSelector(true);
                       setMismatchOpen(true);
                       setStatus(
-                        explicitEvidence
-                          ? `Season mismatch: imported files indicate Season ${evidence.season}, but the selected season is Season ${nextSeason}.`
-                          : `Season mismatch: episode-title verification indicates Season ${evidence.season}, but the selected season is Season ${nextSeason}.`,
+                        Object.keys(explicitDetectedCounts).length > 0
+                          ? `Season ${nextSeason} has no imported files. Review metadata-only focus.`
+                          : explicitEvidence
+                            ? `Season mismatch: imported files indicate Season ${evidence.season}, but the selected season is Season ${nextSeason}.`
+                            : `Season mismatch: episode-title verification indicates Season ${evidence.season}, but the selected season is Season ${nextSeason}.`,
                       );
                       return;
                     }
