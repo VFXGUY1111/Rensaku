@@ -1,0 +1,253 @@
+/* Scoped Show Details styles: neutralizes unlayered controls.css overrides cleanly. */
+.rensaku-sd h2,
+.rensaku-sd h3,
+.rensaku-sd p,
+.rensaku-sd dl,
+.rensaku-sd dt,
+.rensaku-sd dd,
+.rensaku-sd ul {
+  margin: 0;
+}
+
+.rensaku-sd .sd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.rensaku-sd .sd-btn:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  border-color: var(--border-strong) !important;
+}
+
+.rensaku-sd .sd-btn-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--muted);
+}
+
+.rensaku-sd .sd-btn-icon:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text) !important;
+}
+
+.rensaku-sd .sd-btn-accent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--accent) !important;
+  background: var(--accent) !important;
+  color: var(--on-accent) !important;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.rensaku-sd .sd-btn-accent:hover:not(:disabled) {
+  background: var(--accent-hover) !important;
+  border-color: var(--accent-hover) !important;
+  color: var(--on-accent) !important;
+}
+
+.rensaku-sd .sd-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.rensaku-sd .sd-pill-btn:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text) !important;
+}
+
+.rensaku-sd .sd-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 4px;
+  background: transparent !important;
+  color: color-mix(in srgb, var(--accent) 78%, var(--text));
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.rensaku-sd .sd-link-btn:hover:not(:disabled),
+.rensaku-sd .sd-link-btn:active:not(:disabled) {
+  background: transparent !important;
+  border-color: transparent !important;
+  text-decoration: underline;
+  transform: none;
+}
+
+.rensaku-sd .sd-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  min-height: 29px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.rensaku-sd .sd-chip-btn:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border)) !important;
+}
+
+.rensaku-sd .sd-card-btn {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font-weight: 400;
+}
+
+.rensaku-sd .sd-card-btn:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border)) !important;
+}
+
+.rensaku-sd .sd-card-btn:active:not(:disabled) {
+  background: var(--surface-selected) !important;
+  transform: scale(0.994);
+}
+
+.rensaku-sd .sd-tabs-list {
+  overflow-x: auto;
+  overflow-y: hidden;
+  box-shadow: inset 0 -1px 0
+    color-mix(in srgb, var(--border-strong) 60%, var(--border));
+}
+
+.rensaku-sd .sd-tab {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 13px;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 6px 6px 0 0;
+  background: transparent !important;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.rensaku-sd .sd-tab:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  color: var(--text) !important;
+}
+
+.rensaku-sd .sd-tab[data-state="active"] {
+  border-bottom-color: var(--accent) !important;
+  color: var(--text);
+}
+
+.rensaku-sd .sd-tab:active:not(:disabled) {
+  background: var(--surface-hover) !important;
+  transform: none;
+}
+
+.rensaku-sd .sd-episode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  color: color-mix(in srgb, var(--accent) 34%, var(--text));
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes sd-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+.rensaku-sd .sd-skeleton {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 9%, var(--surface));
+  animation: sd-skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rensaku-sd .sd-skeleton {
+    animation: none;
+  }
+}

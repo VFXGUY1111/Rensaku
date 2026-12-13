@@ -1,0 +1,819 @@
+const ANIME_RELATION_PRIORITY = [
+  "PREQUEL",
+  "SEQUEL",
+  "PARENT",
+  "SIDE_STORY",
+  "SPIN_OFF",
+  "ALTERNATIVE",
+  "CHARACTER",
+  "SUMMARY",
+  "COMPILATION",
+  "CONTAINS",
+  "OTHER",
+];
+
+const SOURCE_RELATION_PRIORITY = ["SOURCE", "ADAPTATION"];
+
+const STATUS_DISTRIBUTION_ORDER = [
+  "COMPLETED",
+  "CURRENT",
+  "PLANNING",
+  "PAUSED",
+  "DROPPED",
+  "REPEATING",
+];
+
+const MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+const COUNTRY_NAMES = {
+  JP: "Japan",
+  KR: "South Korea",
+  CN: "China",
+  TW: "Taiwan",
+};
+
+const WATCH_STATUS_LABELS = {
+  CURRENT: "Watching",
+  COMPLETED: "Completed",
+  PLANNING: "Plan to Watch",
+  PAUSED: "Paused",
+  DROPPED: "Dropped",
+  REPEATING: "Rewatching",
+};
+
+const STREAMING_EPISODE_PATTERN =
+  /^\s*episode\s+(\d+(?:\.\d+)?)\s*(?:[-–—:]\s*(.*))?$/i;
+
+const SYNOPSIS_SOURCE_PATTERN = /^\(\s*source\s*:[^)]+\)\s*$/i;
+const SYNOPSIS_NOTE_PATTERN = /^notes?\s*:/i;
+
+export function safeShowHttpsUrl(raw) {
+  if (!raw || typeof raw !== "string") return undefined;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:" || !parsed.hostname) return undefined;
+    if (parsed.username || parsed.password) return undefined;
+    return parsed.href;
+  } catch {
+    return undefined;
+  }
+}
+
+export function formatShowEnumLabel(value) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return "";
+  const upper = trimmed.toUpperCase();
+  if (upper === "TV" || upper === "OVA" || upper === "ONA") return upper;
+  if (upper === "TV_SHORT") return "TV Short";
+  return upper
+    .toLowerCase()
+    .split("_")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+export function formatWatchStatusLabel(status) {
+  const upper = String(status || "")
+    .trim()
+    .toUpperCase();
+  if (!upper) return "";
+  return WATCH_STATUS_LABELS[upper] || formatShowEnumLabel(upper);
+}
+
+export function sortStatusDistribution(buckets) {
+  const list = Array.isArray(buckets) ? buckets : [];
+  const rankOf = (status) => {
+    const idx = STATUS_DISTRIBUTION_ORDER.indexOf(
+      String(status || "")
+        .trim()
+        .toUpperCase(),
+    );
+    return idx === -1 ? STATUS_DISTRIBUTION_ORDER.length : idx;
+  };
+  return [...list].sort((a, b) => rankOf(a?.status) - rankOf(b?.status));
+}
+
+export function formatCountryOfOrigin(code) {
+  const upper = String(code || "")
+    .trim()
+    .toUpperCase();
+  if (!upper) return "";
+  return COUNTRY_NAMES[upper] || upper;
+}
+
+export function formatDisplayDate(iso) {
+  const trimmed = String(iso || "").trim();
+  if (!trimmed) return "";
+  const match = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(trimmed);
+  if (!match) return trimmed;
+  const year = Number(match[1]);
+  const month = match[2] ? Number(match[2]) : 0;
+  const day = match[3] ? Number(match[3]) : 0;
+  if (month >= 1 && month <= 12) {
+    const monthName = MONTHS_SHORT[month - 1];
+    if (day >= 1 && day <= 31) {
+      return `${monthName} ${day}, ${year}`;
+    }
+    return `${monthName} ${year}`;
+  }
+  return String(year);
+}
+
+export function formatDateRange(startDate, endDate) {
+  const start = formatDisplayDate(startDate);
+  const end = formatDisplayDate(endDate);
+  if (start && end && start !== end) return `${start} – ${end}`;
+  return start || end || "";
+}
+
+export function formatUnixDate(unixSeconds) {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return "";
+  const date = new Date(unixSeconds * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  const monthName = MONTHS_SHORT[date.getUTCMonth()];
+  return `${monthName} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+}
+
+export function formatUnixUTCTimestamp(unixSeconds) {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return "";
+  const date = new Date(unixSeconds * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad2 = (n) => String(n).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())} UTC`;
+}
+
+export function splitSynopsisParagraphs(description) {
+  if (!description || typeof description !== "string") return [];
+  return description
+    .replace(/\r\n/g, "\n")
+    .split(/\n{2,}/)
+    .map((part) => part.replace(/\s*\n\s*/g, " ").trim())
+    .filter(Boolean);
+}
+
+export function splitSynopsisContent(description) {
+  const all = splitSynopsisParagraphs(description);
+  const body = [];
+  const notes = [];
+  for (const paragraph of all) {
+    if (
+      SYNOPSIS_SOURCE_PATTERN.test(paragraph) ||
+      SYNOPSIS_NOTE_PATTERN.test(paragraph)
+    ) {
+      notes.push(paragraph);
+    } else {
+      body.push(paragraph);
+    }
+  }
+  const totalBodyChars = body.reduce((sum, p) => sum + p.length, 0);
+  const previewParagraphs = body.slice(0, 3);
+  const previewChars = previewParagraphs.reduce((sum, p) => sum + p.length, 0);
+  const hiddenChars = totalBodyChars - previewChars;
+  const shouldCollapse =
+    body.length > 3 && totalBodyChars > 1150 && hiddenChars > 260;
+
+  return {
+    body,
+    notes,
+    previewParagraphs: shouldCollapse ? previewParagraphs : body,
+    shouldCollapse,
+  };
+}
+
+export function splitSpoilerTags(tags) {
+  const list = Array.isArray(tags) ? tags : [];
+  const safe = [];
+  const spoilers = [];
+  for (const tag of list) {
+    if (!tag || !tag.name) continue;
+    if (tag.isSpoiler) spoilers.push(tag);
+    else safe.push(tag);
+  }
+  return { safe, spoilers };
+}
+
+export function selectVisibleTags(tags, showSpoilers, safeLimit = 18) {
+  const { safe, spoilers } = splitSpoilerTags(tags);
+  const visibleSafe = safe.slice(0, safeLimit);
+  return {
+    visible: showSpoilers ? [...visibleSafe, ...spoilers] : visibleSafe,
+    safeCount: safe.length,
+    spoilerCount: spoilers.length,
+    hiddenSafeCount: Math.max(0, safe.length - visibleSafe.length),
+  };
+}
+
+export function formatShowSeasonYear(season, seasonYear, startDate) {
+  const formattedSeason = formatShowEnumLabel(season);
+  const year =
+    Number(seasonYear) > 0
+      ? String(seasonYear)
+      : typeof startDate === "string" && startDate.length >= 4
+        ? startDate.slice(0, 4)
+        : "";
+  if (formattedSeason && year) return `${formattedSeason} ${year}`;
+  return year || formattedSeason || "";
+}
+
+export function formatRankingParts(ranking) {
+  if (!ranking || !ranking.rank) return { headline: "", scope: "" };
+  const kind =
+    ranking.type === "RATED"
+      ? "Highest Rated"
+      : ranking.type === "POPULAR"
+        ? "Most Popular"
+        : formatShowEnumLabel(ranking.type);
+  const format = formatShowEnumLabel(ranking.format);
+  const period = ranking.allTime
+    ? "All-Time"
+    : formatShowSeasonYear(ranking.season, ranking.year, "");
+  return {
+    headline: `#${ranking.rank} ${kind}`,
+    scope: [format, period].filter(Boolean).join(" · "),
+  };
+}
+
+export function formatRankingSummary(ranking) {
+  const { headline, scope } = formatRankingParts(ranking);
+  if (!headline) return "";
+  return scope ? `${headline} · ${scope}` : headline;
+}
+
+export function formatNextAiringSummary(nextAiring, nowMs = Date.now()) {
+  if (
+    !nextAiring ||
+    !Number.isFinite(nextAiring.episode) ||
+    nextAiring.episode <= 0 ||
+    !Number.isFinite(nextAiring.airingAt) ||
+    nextAiring.airingAt <= 0
+  ) {
+    return null;
+  }
+  const targetMs = nextAiring.airingAt * 1000;
+  const diffSec = Math.floor((targetMs - nowMs) / 1000);
+  if (diffSec <= 0) return null;
+
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const minutes = Math.floor((diffSec % 3600) / 60);
+
+  let countdown = "";
+  if (days > 0) {
+    countdown = hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  } else if (hours > 0) {
+    countdown = minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  } else {
+    countdown = `${Math.max(1, minutes)}m`;
+  }
+
+  return {
+    episode: nextAiring.episode,
+    countdown,
+    airingAtIso: new Date(targetMs).toISOString(),
+  };
+}
+
+// Parses only explicit episode labels already present in AniList streaming titles;
+// never fabricates episode numbers when AniList omits them.
+export function parseStreamingEpisodeTitle(rawTitle) {
+  const cleaned = String(rawTitle || "").trim();
+  if (!cleaned) {
+    return {
+      episodeNumber: null,
+      episodeLabel: null,
+      title: "",
+      rawTitle: "",
+    };
+  }
+  const match = STREAMING_EPISODE_PATTERN.exec(cleaned);
+  if (!match) {
+    return {
+      episodeNumber: null,
+      episodeLabel: null,
+      title: cleaned,
+      rawTitle: cleaned,
+    };
+  }
+  const rawNum = match[1];
+  const parsedNum = Number(rawNum);
+  if (!Number.isFinite(parsedNum) || parsedNum <= 0) {
+    return {
+      episodeNumber: null,
+      episodeLabel: null,
+      title: cleaned,
+      rawTitle: cleaned,
+    };
+  }
+  const episodeNumber = Number.isInteger(parsedNum) ? parsedNum : null;
+  const subtitle = (match[2] || "").trim();
+  return {
+    episodeNumber,
+    episodeLabel: `EP ${rawNum}`,
+    title: subtitle || `Episode ${rawNum}`,
+    rawTitle: cleaned,
+  };
+}
+
+export function partitionAndSortRelations(relations) {
+  const list = Array.isArray(relations) ? relations : [];
+  const anime = [];
+  const source = [];
+
+  for (let index = 0; index < list.length; index++) {
+    const item = list[index];
+    if (!item || !item.id || !item.title) continue;
+    const mediaType = String(item.mediaType || "ANIME").toUpperCase();
+    const wrapped = { item, index };
+    if (mediaType === "ANIME") {
+      anime.push(wrapped);
+    } else {
+      source.push(wrapped);
+    }
+  }
+
+  const rankOf = (priorityList, relation) => {
+    const upper = String(relation || "").toUpperCase();
+    const pos = priorityList.indexOf(upper);
+    return pos === -1 ? priorityList.length : pos;
+  };
+
+  anime.sort((a, b) => {
+    const diff =
+      rankOf(ANIME_RELATION_PRIORITY, a.item.relation) -
+      rankOf(ANIME_RELATION_PRIORITY, b.item.relation);
+    return diff !== 0 ? diff : a.index - b.index;
+  });
+
+  source.sort((a, b) => {
+    const diff =
+      rankOf(SOURCE_RELATION_PRIORITY, a.item.relation) -
+      rankOf(SOURCE_RELATION_PRIORITY, b.item.relation);
+    return diff !== 0 ? diff : a.index - b.index;
+  });
+
+  return {
+    anime: anime.map((entry) => entry.item),
+    source: source.map((entry) => entry.item),
+  };
+}
+
+export function categorizeExternalLinks(links) {
+  const list = Array.isArray(links) ? links : [];
+  const official = [];
+  const streaming = [];
+  const other = [];
+  for (const link of list) {
+    if (!link) continue;
+    const safeUrl = safeShowHttpsUrl(link.url);
+    if (!safeUrl) continue;
+    const normalized = { ...link, url: safeUrl };
+    const type = String(link.type || "").toUpperCase();
+    if (type === "STREAMING") {
+      streaming.push(normalized);
+    } else if (type === "INFO") {
+      official.push(normalized);
+    } else {
+      other.push(normalized);
+    }
+  }
+  return { official, streaming, other };
+}
+
+export function formatExternalLinkQualifier(link, siblings) {
+  if (!link) return "";
+  const lang = String(link.language || "").trim();
+  if (lang) return lang;
+  const siteKey = String(link.site || "")
+    .trim()
+    .toLowerCase();
+  const duplicateCount = Array.isArray(siblings)
+    ? siblings.filter(
+        (item) =>
+          String(item?.site || "")
+            .trim()
+            .toLowerCase() === siteKey,
+      ).length
+    : 0;
+  if (duplicateCount <= 1) return "";
+  try {
+    const parsed = new URL(link.url);
+    const segment = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    if (!segment) return "";
+    if (/twitter\.com|x\.com/i.test(parsed.hostname)) {
+      return segment.startsWith("@") ? segment : `@${segment}`;
+    }
+    return segment;
+  } catch {
+    return "";
+  }
+}
+
+export function pushShowNav(stack, id, title = "") {
+  const cleanId = String(id || "").trim();
+  const cleanTitle = String(title || "").trim();
+  const current = Array.isArray(stack) ? stack : [];
+  if (!cleanId) return [...current];
+  const top = current[current.length - 1];
+  if (top && top.id === cleanId) {
+    if (cleanTitle && top.title !== cleanTitle) {
+      return [...current.slice(0, -1), { id: cleanId, title: cleanTitle }];
+    }
+    return [...current];
+  }
+  return [...current, { id: cleanId, title: cleanTitle }];
+}
+
+export function popShowNav(stack) {
+  if (!Array.isArray(stack) || stack.length <= 1) {
+    return {
+      stack: Array.isArray(stack) ? [...stack] : [],
+      previous: null,
+    };
+  }
+  const next = stack.slice(0, -1);
+  return {
+    stack: next,
+    previous: next[next.length - 1] ?? null,
+  };
+}
+
+export function updateShowNavTitle(stack, id, title) {
+  const cleanId = String(id || "").trim();
+  const cleanTitle = String(title || "").trim();
+  if (!Array.isArray(stack) || !cleanId || !cleanTitle) {
+    return Array.isArray(stack) ? [...stack] : [];
+  }
+  let changed = false;
+  const next = stack.map((entry) => {
+    if (entry.id === cleanId && entry.title !== cleanTitle) {
+      changed = true;
+      return { ...entry, title: cleanTitle };
+    }
+    return entry;
+  });
+  return changed ? next : stack;
+}
+
+export function createEmptyPeopleState() {
+  return {
+    status: "idle",
+    items: [],
+    loadedPage: 0,
+    pendingPage: 0,
+    hasNextPage: false,
+    total: 0,
+    error: "",
+    requestId: 0,
+  };
+}
+
+export function createEmptyShowEntry(id) {
+  return {
+    id: String(id || "").trim(),
+    detailsStatus: "idle",
+    details: null,
+    detailsError: "",
+    detailsRequestId: 0,
+    characters: createEmptyPeopleState(),
+    staff: createEmptyPeopleState(),
+  };
+}
+
+export function mergePeoplePage(existingItems, incomingItems, page, kind) {
+  const incoming = Array.isArray(incomingItems) ? incomingItems : [];
+  const base = page === 1 || !Array.isArray(existingItems) ? [] : existingItems;
+  const dedupeKey = (person) =>
+    kind === "staff"
+      ? `${person.id}::${String(person.role || "").trim()}`
+      : String(person.id);
+
+  const seen = new Set();
+  const merged = [];
+  for (const person of base) {
+    if (!person || !person.id) continue;
+    const key = dedupeKey(person);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(person);
+  }
+  for (const person of incoming) {
+    if (!person || !person.id) continue;
+    const key = dedupeKey(person);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(person);
+  }
+  return merged;
+}
+
+export function nextPeoplePageToLoad(peopleState) {
+  if (
+    !peopleState ||
+    peopleState.status !== "ready" ||
+    !peopleState.hasNextPage
+  ) {
+    return null;
+  }
+  return Math.max(1, peopleState.loadedPage + 1);
+}
+
+export function retryPeoplePageTarget(peopleState) {
+  if (!peopleState) return 1;
+  if (peopleState.pendingPage > 0) return peopleState.pendingPage;
+  return Math.max(1, peopleState.loadedPage + 1);
+}
+
+export function beginPeopleRequest(peopleState, page, requestId) {
+  const current = peopleState || createEmptyPeopleState();
+  return {
+    ...current,
+    status: "loading",
+    pendingPage: Math.max(1, page),
+    error: "",
+    requestId,
+  };
+}
+
+function canonicalPeopleShowId(rawId) {
+  const trimmed = String(rawId ?? "").trim();
+  if (!trimmed) return "";
+  if (/^\d+$/.test(trimmed)) {
+    return String(Number(trimmed));
+  }
+  return trimmed;
+}
+
+export function completePeopleRequest(
+  peopleState,
+  payload,
+  page,
+  requestId,
+  kind,
+  expectedId,
+) {
+  if (!peopleState || peopleState.requestId !== requestId) {
+    return peopleState;
+  }
+  if (expectedId !== undefined && expectedId !== null) {
+    const wantId = canonicalPeopleShowId(expectedId);
+    const gotId = canonicalPeopleShowId(payload?.id);
+    if (wantId && gotId && wantId !== gotId) {
+      return failPeopleRequest(
+        peopleState,
+        "Received mismatched anime metadata.",
+        requestId,
+      );
+    }
+  }
+  const gotKind = String(payload?.kind ?? "").trim();
+  if (gotKind && gotKind !== kind) {
+    return failPeopleRequest(
+      peopleState,
+      "Received mismatched cast or staff section.",
+      requestId,
+    );
+  }
+  const items = mergePeoplePage(peopleState.items, payload?.people, page, kind);
+  return {
+    ...peopleState,
+    status: "ready",
+    items,
+    loadedPage: page,
+    pendingPage: 0,
+    hasNextPage: Boolean(payload?.hasNextPage),
+    total: payload?.hasNextPage ? 0 : items.length,
+    error: "",
+  };
+}
+
+export function failPeopleRequest(peopleState, errorMessage, requestId) {
+  if (!peopleState || peopleState.requestId !== requestId) {
+    return peopleState;
+  }
+  return {
+    ...peopleState,
+    status: "error",
+    error: String(errorMessage || "Request failed"),
+  };
+}
+
+export function cancelPendingPeopleRequest(peopleState) {
+  if (!peopleState || peopleState.status !== "loading") {
+    return peopleState;
+  }
+  return {
+    ...peopleState,
+    status: peopleState.loadedPage > 0 ? "ready" : "idle",
+    pendingPage: 0,
+    requestId: peopleState.requestId + 1,
+  };
+}
+
+export function resetEntryForRefresh(entry, requestId) {
+  const id = entry?.id || "";
+  return {
+    id,
+    detailsStatus: "loading",
+    details: entry?.details ?? null,
+    detailsError: "",
+    detailsRequestId: requestId,
+    characters: entry?.characters
+      ? cancelPendingPeopleRequest(entry.characters)
+      : createEmptyPeopleState(),
+    staff: entry?.staff
+      ? cancelPendingPeopleRequest(entry.staff)
+      : createEmptyPeopleState(),
+  };
+}
+
+export function filterVerifiedStreamingEpisodes(details) {
+  const list = Array.isArray(details?.streamingEpisodes)
+    ? details.streamingEpisodes
+    : [];
+  if (list.length === 0) return [];
+  const format = String(details?.format || "")
+    .trim()
+    .toUpperCase();
+  const episodes = Number(details?.episodes || 0);
+
+  const distinctIntegers = new Set();
+  let maxInteger = 0;
+  let numberedCount = 0;
+  let unnumberedCount = 0;
+
+  const perSiteIntegers = new Map();
+  const seenExact = new Set();
+  const annotated = [];
+
+  for (let index = 0; index < list.length; index++) {
+    const ep = list[index];
+    if (!ep) continue;
+    const rawTitle = String(ep.title || "").trim();
+    const rawUrl = String(ep.url || "").trim();
+    const rawSite = String(ep.site || "").trim();
+    const exactKey = `${rawSite.toLowerCase()}|${rawTitle.toLowerCase()}|${rawUrl}`;
+    if (seenExact.has(exactKey)) {
+      continue;
+    }
+    seenExact.add(exactKey);
+
+    const match = STREAMING_EPISODE_PATTERN.exec(rawTitle);
+    const parsedNum = match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+
+    if (match && Number.isFinite(parsedNum) && parsedNum > 0) {
+      numberedCount++;
+      if (Number.isInteger(parsedNum)) {
+        distinctIntegers.add(parsedNum);
+        if (parsedNum > maxInteger) maxInteger = parsedNum;
+        if (rawSite) {
+          const siteKey = rawSite.toLowerCase();
+          if (!perSiteIntegers.has(siteKey)) {
+            perSiteIntegers.set(siteKey, new Set());
+          }
+          perSiteIntegers.get(siteKey).add(parsedNum);
+        }
+      } else if (episodes > 0 && Math.floor(parsedNum) > episodes) {
+        return [];
+      }
+    } else {
+      unnumberedCount++;
+    }
+
+    const validNum = match && Number.isFinite(parsedNum) && parsedNum > 0;
+    annotated.push({
+      ep,
+      sortNum: validNum ? parsedNum : Number.POSITIVE_INFINITY,
+      index,
+    });
+  }
+
+  // Single-episode movies allow up to 3 unnumbered bonus/promo items, while rejecting leaked TV series.
+  const isSingleMovie = format === "MOVIE" && episodes <= 1;
+  if (isSingleMovie) {
+    if (distinctIntegers.size > 1 || maxInteger > 1) {
+      return [];
+    }
+    if (numberedCount === 0 && annotated.length > 3) {
+      return [];
+    }
+  } else if (episodes > 0) {
+    // Reject cross-season TV leaks where numbered main episodes exceed the release's episode count
+    // (e.g., 24 S1 episodes on 23-ep Season 2), while preserving .5 recaps, unnumbered specials,
+    // and multi-provider / dual-stream entries whose integer episode numbers stay within bounds.
+    if (distinctIntegers.size > episodes || maxInteger > episodes) {
+      return [];
+    }
+    for (const siteSet of perSiteIntegers.values()) {
+      if (siteSet.size > episodes) {
+        return [];
+      }
+    }
+    if (numberedCount === 0 && unnumberedCount > episodes) {
+      return [];
+    }
+    if (
+      numberedCount > 0 &&
+      unnumberedCount > Math.max(4, Math.ceil(episodes / 2))
+    ) {
+      return [];
+    }
+  }
+
+  annotated.sort((a, b) =>
+    a.sortNum !== b.sortNum ? a.sortNum - b.sortNum : a.index - b.index,
+  );
+  return annotated.map((entry) => entry.ep);
+}
+
+export function formatEpisodeDuration(duration, format, episodes) {
+  const mins = Number(duration || 0);
+  if (!Number.isFinite(mins) || mins <= 0) return "";
+  const isSingleRelease =
+    String(format || "")
+      .trim()
+      .toUpperCase() === "MOVIE" || Number(episodes || 0) === 1;
+  return isSingleRelease ? `${mins} min` : `${mins} min / ep`;
+}
+
+const ANILIST_DEFAULT_IMAGE_PATTERN = /\/default\.(?:jpg|jpeg|png)$/i;
+
+export function safeShowPortraitUrl(raw) {
+  const safe = safeShowHttpsUrl(raw);
+  if (!safe) return undefined;
+  try {
+    const parsed = new URL(safe);
+    if (
+      parsed.hostname.toLowerCase().endsWith("anilist.co") &&
+      ANILIST_DEFAULT_IMAGE_PATTERN.test(parsed.pathname)
+    ) {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return safe;
+}
+
+export function resolveEpisodesTabCount(details) {
+  const total = Number(details?.episodes || 0);
+  if (Number.isFinite(total) && total > 0) {
+    return total;
+  }
+  return (
+    filterVerifiedStreamingEpisodes(details).length ||
+    (Array.isArray(details?.airingSchedule)
+      ? details.airingSchedule.length
+      : 0) ||
+    0
+  );
+}
+
+export function formatEpisodesCoverage(
+  totalEpisodes,
+  streamingCount,
+  scheduleCount,
+) {
+  const total = Number(totalEpisodes || 0);
+  const partialStreaming =
+    total > 0 && streamingCount > 0 && streamingCount < total;
+  const partialSchedule =
+    total > 0 && scheduleCount > 0 && scheduleCount < total;
+
+  let summaryNote =
+    "AniList does not provide streaming episode entries for this release.";
+  if (partialStreaming) {
+    summaryNote = `AniList lists ${streamingCount} of ${total} streaming entries; episode descriptions are unavailable and schedule dates are shown in UTC.`;
+  } else if (streamingCount > 0) {
+    summaryNote =
+      "Streaming entries from AniList — list may be incomplete, synopses are unavailable, and schedule dates are shown in UTC.";
+  } else if (partialSchedule) {
+    summaryNote = `AniList lists UTC broadcast timestamps for ${scheduleCount} of ${total} episodes, without episode titles or descriptions.`;
+  } else if (scheduleCount > 0) {
+    summaryNote =
+      "AniList lists UTC broadcast timestamps for these episodes, without episode titles or descriptions.";
+  }
+
+  return {
+    streamingTitle: partialStreaming
+      ? `Streaming Episodes on AniList (${streamingCount} of ${total})`
+      : `Streaming Episodes (${streamingCount})`,
+    scheduleTitle: partialSchedule
+      ? `Broadcast Schedule · UTC (${scheduleCount} of ${total})`
+      : `Broadcast Schedule · UTC (${scheduleCount})`,
+    summaryNote,
+  };
+}

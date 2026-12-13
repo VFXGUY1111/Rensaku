@@ -2,6 +2,7 @@ import type {
   OrganizationPlanCandidate,
   OrganizationPlanInspection,
 } from "./types/filename";
+import type { metadata } from "./wailsjs/wailsjs/go/models";
 const app = () => (window as any).go?.main?.App;
 export const api = {
   minimize: () => app()?.WindowMinimise(),
@@ -39,6 +40,20 @@ export const api = {
   episodes: (p: string, id: string, s: number) => app()?.LoadEpisodes(p, id, s),
   seasons: (p: string, id: string) => app()?.LoadSeasons(p, id),
   seasonDetails: (p: string, id: string) => app()?.LoadSeasonDetails(p, id),
+  showDetails: (
+    p: string,
+    id: string,
+    forceRefresh = false,
+  ): Promise<metadata.ShowDetails> =>
+    app()?.LoadShowDetails(p, id, forceRefresh),
+  showPeople: (
+    p: string,
+    id: string,
+    kind: "characters" | "staff",
+    page: number,
+    forceRefresh = false,
+  ): Promise<metadata.ShowPeople> =>
+    app()?.LoadShowPeople(p, id, kind, page, forceRefresh),
   preview: (r: any, t: string, s: number, f: number, p: string, q: boolean) =>
     app()?.BuildPreview(r, t, s, f, p, q),
   rename: (r: any, behavior: string) => app()?.Rename(r, behavior),

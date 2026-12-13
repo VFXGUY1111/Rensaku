@@ -58,6 +58,9 @@ jobs:
       - name: Test folder refresh
         run: npm run test:folder-refresh
 
+      - name: Test Show Details
+        run: npm run test:show-details
+
       - name: Build frontend
         run: npm run build
 

@@ -866,6 +866,383 @@ export namespace metadata {
 	        this.summary = source["summary"];
 	    }
 	}
+	export class ShowRecommendation {
+	    id: string;
+	    title: string;
+	    poster?: string;
+	    format?: string;
+	    seasonYear?: number;
+	    averageScore?: number;
+	    rating: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowRecommendation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.poster = source["poster"];
+	        this.format = source["format"];
+	        this.seasonYear = source["seasonYear"];
+	        this.averageScore = source["averageScore"];
+	        this.rating = source["rating"];
+	    }
+	}
+	export class ShowRelated {
+	    id: string;
+	    title: string;
+	    relation: string;
+	    mediaType?: string;
+	    poster?: string;
+	    format?: string;
+	    status?: string;
+	    episodes?: number;
+	    seasonYear?: number;
+	    url?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowRelated(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.relation = source["relation"];
+	        this.mediaType = source["mediaType"];
+	        this.poster = source["poster"];
+	        this.format = source["format"];
+	        this.status = source["status"];
+	        this.episodes = source["episodes"];
+	        this.seasonYear = source["seasonYear"];
+	        this.url = source["url"];
+	    }
+	}
+	export class ShowPerson {
+	    id: string;
+	    name: string;
+	    nativeName?: string;
+	    image?: string;
+	    role?: string;
+	    voiceActors: ShowPerson[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowPerson(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.nativeName = source["nativeName"];
+	        this.image = source["image"];
+	        this.role = source["role"];
+	        this.voiceActors = this.convertValues(source["voiceActors"], ShowPerson);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ShowStreamingEpisode {
+	    title: string;
+	    thumbnail?: string;
+	    url?: string;
+	    site?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowStreamingEpisode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.thumbnail = source["thumbnail"];
+	        this.url = source["url"];
+	        this.site = source["site"];
+	    }
+	}
+	export class ShowNextAiring {
+	    episode: number;
+	    airingAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowNextAiring(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.episode = source["episode"];
+	        this.airingAt = source["airingAt"];
+	    }
+	}
+	export class ShowStatusBucket {
+	    status: string;
+	    amount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowStatusBucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.amount = source["amount"];
+	    }
+	}
+	export class ShowScoreBucket {
+	    score: number;
+	    amount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowScoreBucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.score = source["score"];
+	        this.amount = source["amount"];
+	    }
+	}
+	export class ShowExternalLink {
+	    site: string;
+	    type?: string;
+	    language?: string;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowExternalLink(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.site = source["site"];
+	        this.type = source["type"];
+	        this.language = source["language"];
+	        this.url = source["url"];
+	    }
+	}
+	export class ShowRanking {
+	    rank: number;
+	    type: string;
+	    format?: string;
+	    year?: number;
+	    season?: string;
+	    allTime: boolean;
+	    context?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowRanking(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.rank = source["rank"];
+	        this.type = source["type"];
+	        this.format = source["format"];
+	        this.year = source["year"];
+	        this.season = source["season"];
+	        this.allTime = source["allTime"];
+	        this.context = source["context"];
+	    }
+	}
+	export class ShowTag {
+	    name: string;
+	    rank: number;
+	    category?: string;
+	    isSpoiler: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowTag(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.rank = source["rank"];
+	        this.category = source["category"];
+	        this.isSpoiler = source["isSpoiler"];
+	    }
+	}
+	export class ShowDetails {
+	    provider: string;
+	    id: string;
+	    idMal?: number;
+	    title: string;
+	    englishTitle?: string;
+	    romajiTitle?: string;
+	    nativeTitle?: string;
+	    synonyms: string[];
+	    description?: string;
+	    poster?: string;
+	    banner?: string;
+	    format?: string;
+	    status?: string;
+	    season?: string;
+	    seasonYear?: number;
+	    startDate?: string;
+	    endDate?: string;
+	    episodes?: number;
+	    duration?: number;
+	    source?: string;
+	    countryOfOrigin?: string;
+	    isAdult?: boolean;
+	    score?: number;
+	    meanScore?: number;
+	    popularity?: number;
+	    favourites?: number;
+	    genres: string[];
+	    studios: string[];
+	    producers: string[];
+	    tags: ShowTag[];
+	    rankings: ShowRanking[];
+	    links: ShowExternalLink[];
+	    trailerUrl?: string;
+	    trailerThumbnail?: string;
+	    scoreDistribution: ShowScoreBucket[];
+	    statusDistribution: ShowStatusBucket[];
+	    nextAiring?: ShowNextAiring;
+	    streamingEpisodes: ShowStreamingEpisode[];
+	    airingSchedule: ShowNextAiring[];
+	    featuredCharacters: ShowPerson[];
+	    related: ShowRelated[];
+	    recommendations: ShowRecommendation[];
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowDetails(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.id = source["id"];
+	        this.idMal = source["idMal"];
+	        this.title = source["title"];
+	        this.englishTitle = source["englishTitle"];
+	        this.romajiTitle = source["romajiTitle"];
+	        this.nativeTitle = source["nativeTitle"];
+	        this.synonyms = source["synonyms"];
+	        this.description = source["description"];
+	        this.poster = source["poster"];
+	        this.banner = source["banner"];
+	        this.format = source["format"];
+	        this.status = source["status"];
+	        this.season = source["season"];
+	        this.seasonYear = source["seasonYear"];
+	        this.startDate = source["startDate"];
+	        this.endDate = source["endDate"];
+	        this.episodes = source["episodes"];
+	        this.duration = source["duration"];
+	        this.source = source["source"];
+	        this.countryOfOrigin = source["countryOfOrigin"];
+	        this.isAdult = source["isAdult"];
+	        this.score = source["score"];
+	        this.meanScore = source["meanScore"];
+	        this.popularity = source["popularity"];
+	        this.favourites = source["favourites"];
+	        this.genres = source["genres"];
+	        this.studios = source["studios"];
+	        this.producers = source["producers"];
+	        this.tags = this.convertValues(source["tags"], ShowTag);
+	        this.rankings = this.convertValues(source["rankings"], ShowRanking);
+	        this.links = this.convertValues(source["links"], ShowExternalLink);
+	        this.trailerUrl = source["trailerUrl"];
+	        this.trailerThumbnail = source["trailerThumbnail"];
+	        this.scoreDistribution = this.convertValues(source["scoreDistribution"], ShowScoreBucket);
+	        this.statusDistribution = this.convertValues(source["statusDistribution"], ShowStatusBucket);
+	        this.nextAiring = this.convertValues(source["nextAiring"], ShowNextAiring);
+	        this.streamingEpisodes = this.convertValues(source["streamingEpisodes"], ShowStreamingEpisode);
+	        this.airingSchedule = this.convertValues(source["airingSchedule"], ShowNextAiring);
+	        this.featuredCharacters = this.convertValues(source["featuredCharacters"], ShowPerson);
+	        this.related = this.convertValues(source["related"], ShowRelated);
+	        this.recommendations = this.convertValues(source["recommendations"], ShowRecommendation);
+	        this.url = source["url"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class ShowPeople {
+	    provider: string;
+	    id: string;
+	    kind: string;
+	    people: ShowPerson[];
+	    hasNextPage: boolean;
+	    total?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowPeople(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.people = this.convertValues(source["people"], ShowPerson);
+	        this.hasNextPage = source["hasNextPage"];
+	        this.total = source["total"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+	
+	
+	
+	
 
 }
 
