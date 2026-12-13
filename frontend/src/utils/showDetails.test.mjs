@@ -694,3 +694,23 @@ test("sorts reversed AniList streaming episodes ascending while keeping unnumber
     ],
   );
 });
+test("external link qualifier uses exact Twitter and X hostnames", () => {
+  const cases = [
+    ["https://twitter.com/official", "@official"],
+    ["https://www.twitter.com/official", "@official"],
+    ["https://x.com/official", "@official"],
+    ["https://www.x.com/official", "@official"],
+    ["https://fake-twitter.com/official", "official"],
+    ["https://twitter.com.attacker.example/official", "official"],
+    ["https://notx.com/official", "official"],
+    ["https://x.com.attacker.example/official", "official"],
+  ];
+  for (const [url, expected] of cases) {
+    const link = { site: "Social", url };
+    const siblings = [
+      link,
+      { site: "Social", url: "https://example.org/other" },
+    ];
+    assert.equal(formatExternalLinkQualifier(link, siblings), expected, url);
+  }
+});

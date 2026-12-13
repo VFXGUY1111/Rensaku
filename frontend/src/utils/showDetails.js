@@ -413,7 +413,11 @@ export function formatExternalLinkQualifier(link, siblings) {
     const parsed = new URL(link.url);
     const segment = parsed.pathname.split("/").filter(Boolean)[0] || "";
     if (!segment) return "";
-    if (/twitter\.com|x\.com/i.test(parsed.hostname)) {
+    if (
+      ["twitter.com", "www.twitter.com", "x.com", "www.x.com"].includes(
+        parsed.hostname.toLowerCase(),
+      )
+    ) {
       return segment.startsWith("@") ? segment : `@${segment}`;
     }
     return segment;
