@@ -70,6 +70,14 @@ export function LoadSettings() {
   return window['go']['main']['App']['LoadSettings']();
 }
 
+export function LoadShowDetails(arg1, arg2, arg3) {
+  return window['go']['main']['App']['LoadShowDetails'](arg1, arg2, arg3);
+}
+
+export function LoadShowPeople(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['LoadShowPeople'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function OpenConfigFolder() {
   return window['go']['main']['App']['OpenConfigFolder']();
 }

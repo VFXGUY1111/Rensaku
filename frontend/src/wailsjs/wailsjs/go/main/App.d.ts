@@ -39,6 +39,10 @@ export function LoadSeasons(arg1:string,arg2:string):Promise<Array<number>>;
 
 export function LoadSettings():Promise<main.Settings>;
 
+export function LoadShowDetails(arg1:string,arg2:string,arg3:boolean):Promise<metadata.ShowDetails>;
+
+export function LoadShowPeople(arg1:string,arg2:string,arg3:string,arg4:number,arg5:boolean):Promise<metadata.ShowPeople>;
+
 export function OpenConfigFolder():Promise<void>;
 
 export function OpenNextEpisode(arg1:string):Promise<void>;

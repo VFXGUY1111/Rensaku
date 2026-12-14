@@ -1278,6 +1278,16 @@ func classifyAniDBUDPError(err error) (string, string) {
 	return "error", message
 }
 
+// LoadShowPeople retrieves one page of AniList characters or staff without mutating app state.
+func (a *App) LoadShowPeople(providerName, id, kind string, page int, forceRefresh bool) (metadata.ShowPeople, error) {
+	return a.metadata.LoadShowPeople(a.metadataContext(), providerName, id, kind, page, forceRefresh)
+}
+
+// LoadShowDetails reads one verified AniList media profile without changing selection state.
+func (a *App) LoadShowDetails(providerName, id string, forceRefresh bool) (metadata.ShowDetails, error) {
+	return a.metadata.LoadShowDetails(a.metadataContext(), providerName, id, forceRefresh)
+}
+
 func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {
 	return a.metadata.LoadSeasonDetails(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
 }

@@ -4,11 +4,17 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 // Service resolves providers and keeps orchestration out of the Wails bridge.
 type Service struct {
-	client *Client
+	client      *Client
+	showMu      sync.Mutex
+	showCache   *showSessionCache
+	showGate    *showRateGate
+	showFlights *showFlightGroup
+	aniListURL  string
 }
 
 func NewService(httpClient *http.Client) *Service {
@@ -61,4 +67,26 @@ func (s *Service) LoadEpisodesWithCredentials(ctx context.Context, providerName,
 		return nil, err
 	}
 	return provider.LoadEpisodes(ctx, id, season, credentials)
+}
+
+func (s *Service) ensureShowDetailsState() (*showSessionCache, *showRateGate, *showFlightGroup) {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+	if s.showCache == nil {
+		s.showCache = newShowSessionCache()
+	}
+	if s.showGate == nil {
+		s.showGate = newShowRateGate()
+	}
+	if s.showFlights == nil {
+		s.showFlights = newShowFlightGroup()
+	}
+	return s.showCache, s.showGate, s.showFlights
+}
+
+func (s *Service) newAniListAdapter() *AniList {
+	if strings.TrimSpace(s.aniListURL) != "" {
+		return newAniListWithURL(s.client, s.aniListURL)
+	}
+	return NewAniList(s.client)
 }
