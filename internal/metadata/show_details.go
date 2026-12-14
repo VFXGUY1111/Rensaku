@@ -1,0 +1,749 @@
+package metadata
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+var (
+	multiNewlinePattern = regexp.MustCompile(`\n{3,}`)
+	trailerIDPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
+)
+
+// ShowDetails is a unified, read-only AniList anime profile fetched in a single
+// GraphQL request (keeping full Characters and Staff pagination lazy-loaded).
+type ShowDetails struct {
+	Provider           string                 `json:"provider"`
+	ID                 string                 `json:"id"`
+	IDMal              int                    `json:"idMal,omitempty"`
+	Title              string                 `json:"title"`
+	EnglishTitle       string                 `json:"englishTitle,omitempty"`
+	RomajiTitle        string                 `json:"romajiTitle,omitempty"`
+	NativeTitle        string                 `json:"nativeTitle,omitempty"`
+	Synonyms           []string               `json:"synonyms"`
+	Description        string                 `json:"description,omitempty"`
+	Poster             string                 `json:"poster,omitempty"`
+	Banner             string                 `json:"banner,omitempty"`
+	Format             string                 `json:"format,omitempty"`
+	Status             string                 `json:"status,omitempty"`
+	Season             string                 `json:"season,omitempty"`
+	SeasonYear         int                    `json:"seasonYear,omitempty"`
+	StartDate          string                 `json:"startDate,omitempty"`
+	EndDate            string                 `json:"endDate,omitempty"`
+	Episodes           int                    `json:"episodes,omitempty"`
+	Duration           int                    `json:"duration,omitempty"`
+	Source             string                 `json:"source,omitempty"`
+	CountryOfOrigin    string                 `json:"countryOfOrigin,omitempty"`
+	IsAdult            bool                   `json:"isAdult,omitempty"`
+	Score              float64                `json:"score,omitempty"`
+	MeanScore          float64                `json:"meanScore,omitempty"`
+	Popularity         int                    `json:"popularity,omitempty"`
+	Favourites         int                    `json:"favourites,omitempty"`
+	Genres             []string               `json:"genres"`
+	Studios            []string               `json:"studios"`
+	Producers          []string               `json:"producers"`
+	Tags               []ShowTag              `json:"tags"`
+	Rankings           []ShowRanking          `json:"rankings"`
+	Links              []ShowExternalLink     `json:"links"`
+	TrailerURL         string                 `json:"trailerUrl,omitempty"`
+	TrailerThumbnail   string                 `json:"trailerThumbnail,omitempty"`
+	ScoreDistribution  []ShowScoreBucket      `json:"scoreDistribution"`
+	StatusDistribution []ShowStatusBucket     `json:"statusDistribution"`
+	NextAiring         *ShowNextAiring        `json:"nextAiring,omitempty"`
+	StreamingEpisodes  []ShowStreamingEpisode `json:"streamingEpisodes"`
+	AiringSchedule     []ShowNextAiring       `json:"airingSchedule"`
+	FeaturedCharacters []ShowPerson           `json:"featuredCharacters"`
+	Related            []ShowRelated          `json:"related"`
+	Recommendations    []ShowRecommendation   `json:"recommendations"`
+	URL                string                 `json:"url"`
+}
+
+type ShowRelated struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Relation   string `json:"relation"`
+	MediaType  string `json:"mediaType,omitempty"`
+	Poster     string `json:"poster,omitempty"`
+	Format     string `json:"format,omitempty"`
+	Status     string `json:"status,omitempty"`
+	Episodes   int    `json:"episodes,omitempty"`
+	SeasonYear int    `json:"seasonYear,omitempty"`
+	URL        string `json:"url,omitempty"`
+}
+
+type ShowScoreBucket struct {
+	Score  int `json:"score"`
+	Amount int `json:"amount"`
+}
+
+type ShowStatusBucket struct {
+	Status string `json:"status"`
+	Amount int    `json:"amount"`
+}
+
+type ShowNextAiring struct {
+	Episode  int   `json:"episode"`
+	AiringAt int64 `json:"airingAt"`
+}
+
+// ShowStreamingEpisode carries only verified AniList streaming episode metadata
+// (not a guaranteed complete episode directory and without fabricated fields).
+type ShowStreamingEpisode struct {
+	Title     string `json:"title"`
+	Thumbnail string `json:"thumbnail,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Site      string `json:"site,omitempty"`
+}
+
+type ShowTag struct {
+	Name      string `json:"name"`
+	Rank      int    `json:"rank"`
+	Category  string `json:"category,omitempty"`
+	IsSpoiler bool   `json:"isSpoiler"`
+}
+
+type ShowRanking struct {
+	Rank    int    `json:"rank"`
+	Type    string `json:"type"`
+	Format  string `json:"format,omitempty"`
+	Year    int    `json:"year,omitempty"`
+	Season  string `json:"season,omitempty"`
+	AllTime bool   `json:"allTime"`
+	Context string `json:"context,omitempty"`
+}
+
+type ShowExternalLink struct {
+	Site     string `json:"site"`
+	Type     string `json:"type,omitempty"`
+	Language string `json:"language,omitempty"`
+	URL      string `json:"url"`
+}
+
+type ShowRecommendation struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Poster       string `json:"poster,omitempty"`
+	Format       string `json:"format,omitempty"`
+	SeasonYear   int    `json:"seasonYear,omitempty"`
+	AverageScore int    `json:"averageScore,omitempty"`
+	Rating       int    `json:"rating"`
+}
+
+func safeShowExternalURL(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+		return ""
+	}
+	return parsed.String()
+}
+func safeShowImageURL(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+		return ""
+	}
+	return parsed.String()
+}
+
+func safeShowTrailerURL(site, id string) string {
+	site = strings.ToLower(strings.TrimSpace(site))
+	id = strings.TrimSpace(id)
+	if !trailerIDPattern.MatchString(id) {
+		return ""
+	}
+	switch site {
+	case "youtube":
+		return "https://www.youtube.com/watch?v=" + id
+	case "dailymotion":
+		return "https://www.dailymotion.com/video/" + id
+	default:
+		return ""
+	}
+}
+
+func (p *AniList) LoadShowDetails(ctx context.Context, id string) (ShowDetails, error) {
+	return p.loadShowDetailsWithGate(ctx, id, nil)
+}
+
+func (p *AniList) loadShowDetailsWithGate(ctx context.Context, id string, gate *showRateGate) (ShowDetails, error) {
+	if err := ctx.Err(); err != nil {
+		return ShowDetails{}, err
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || number <= 0 {
+		return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "show details", Err: fmt.Errorf("invalid AniList ID")}
+	}
+	const query = `query ($id: Int!) {
+ Media(id: $id, type: ANIME) {
+  id idMal
+  title { romaji english native }
+  synonyms
+  description(asHtml: false)
+  coverImage { extraLarge large medium }
+  bannerImage
+  format status season seasonYear episodes duration source countryOfOrigin isAdult
+  startDate { year month day }
+  endDate { year month day }
+  nextAiringEpisode { episode airingAt }
+  averageScore meanScore popularity favourites genres
+  studios {
+   edges {
+    isMain
+    node { name isAnimationStudio }
+   }
+  }
+  tags { name rank category isMediaSpoiler isGeneralSpoiler }
+  rankings { rank type format year season allTime context }
+  externalLinks { site type language url }
+  trailer { id site thumbnail }
+  stats {
+   scoreDistribution { score amount }
+   statusDistribution { status amount }
+  }
+  streamingEpisodes { title thumbnail url site }
+  airingSchedule(page: 1, perPage: 50) { nodes { episode airingAt } }
+  characters(page: 1, perPage: 6, sort: [ROLE, RELEVANCE, ID]) {
+   edges {
+    role
+    node { id name { full native } image { large medium } }
+    voiceActors(language: JAPANESE, sort: [RELEVANCE, ID]) { id name { full native } image { large medium } }
+   }
+  }
+  relations {
+   edges {
+    relationType
+    node {
+     id type status episodes seasonYear
+     title { romaji english native }
+     coverImage { large medium }
+     format
+    }
+   }
+  }
+  recommendations(page: 1, perPage: 12, sort: [RATING_DESC, ID]) {
+   nodes {
+    rating
+    mediaRecommendation {
+     id type format seasonYear averageScore
+     title { romaji english native }
+     coverImage { large medium }
+    }
+   }
+  }
+ }
+}`
+	type personPayload struct {
+		ID   int `json:"id"`
+		Name struct {
+			Full   string `json:"full"`
+			Native string `json:"native"`
+		} `json:"name"`
+		Image struct {
+			Large  string `json:"large"`
+			Medium string `json:"medium"`
+		} `json:"image"`
+	}
+	var response struct {
+		Data struct {
+			Media *struct {
+				ID    int `json:"id"`
+				IDMal int `json:"idMal"`
+				Title struct {
+					Romaji  string `json:"romaji"`
+					English string `json:"english"`
+					Native  string `json:"native"`
+				} `json:"title"`
+				Synonyms        []string          `json:"synonyms"`
+				Description     string            `json:"description"`
+				Cover           anilistCoverImage `json:"coverImage"`
+				Banner          string            `json:"bannerImage"`
+				Format          string            `json:"format"`
+				Status          string            `json:"status"`
+				Season          string            `json:"season"`
+				SeasonYear      int               `json:"seasonYear"`
+				StartDate       anilistDate       `json:"startDate"`
+				EndDate         anilistDate       `json:"endDate"`
+				Episodes        int               `json:"episodes"`
+				Duration        int               `json:"duration"`
+				Source          string            `json:"source"`
+				CountryOfOrigin string            `json:"countryOfOrigin"`
+				IsAdult         bool              `json:"isAdult"`
+				NextAiring      *struct {
+					Episode  int   `json:"episode"`
+					AiringAt int64 `json:"airingAt"`
+				} `json:"nextAiringEpisode"`
+				Score      float64  `json:"averageScore"`
+				MeanScore  float64  `json:"meanScore"`
+				Popularity int      `json:"popularity"`
+				Favourites int      `json:"favourites"`
+				Genres     []string `json:"genres"`
+				Studios    struct {
+					Edges []struct {
+						IsMain bool `json:"isMain"`
+						Node   struct {
+							Name              string `json:"name"`
+							IsAnimationStudio bool   `json:"isAnimationStudio"`
+						} `json:"node"`
+					} `json:"edges"`
+					Nodes []struct {
+						Name string `json:"name"`
+					} `json:"nodes"`
+				} `json:"studios"`
+				Tags []struct {
+					Name             string `json:"name"`
+					Rank             int    `json:"rank"`
+					Category         string `json:"category"`
+					IsMediaSpoiler   bool   `json:"isMediaSpoiler"`
+					IsGeneralSpoiler bool   `json:"isGeneralSpoiler"`
+				} `json:"tags"`
+				Rankings      []ShowRanking      `json:"rankings"`
+				ExternalLinks []ShowExternalLink `json:"externalLinks"`
+				Trailer       *struct {
+					ID        string `json:"id"`
+					Site      string `json:"site"`
+					Thumbnail string `json:"thumbnail"`
+				} `json:"trailer"`
+				Stats struct {
+					ScoreDistribution  []ShowScoreBucket  `json:"scoreDistribution"`
+					StatusDistribution []ShowStatusBucket `json:"statusDistribution"`
+				} `json:"stats"`
+				StreamingEpisodes []struct {
+					Title     string `json:"title"`
+					Thumbnail string `json:"thumbnail"`
+					URL       string `json:"url"`
+					Site      string `json:"site"`
+				} `json:"streamingEpisodes"`
+				AiringSchedule struct {
+					Nodes []ShowNextAiring `json:"nodes"`
+				} `json:"airingSchedule"`
+				Characters struct {
+					PageInfo struct {
+						Total int `json:"total"`
+					} `json:"pageInfo"`
+					Edges []struct {
+						Role        string          `json:"role"`
+						Node        personPayload   `json:"node"`
+						VoiceActors []personPayload `json:"voiceActors"`
+					} `json:"edges"`
+				} `json:"characters"`
+				Relations struct {
+					Edges []struct {
+						Relation string `json:"relationType"`
+						Node     struct {
+							ID         int    `json:"id"`
+							Type       string `json:"type"`
+							Status     string `json:"status"`
+							Episodes   int    `json:"episodes"`
+							SeasonYear int    `json:"seasonYear"`
+							Title      struct {
+								Romaji  string `json:"romaji"`
+								English string `json:"english"`
+								Native  string `json:"native"`
+							} `json:"title"`
+							Cover  anilistCoverImage `json:"coverImage"`
+							Format string            `json:"format"`
+						} `json:"node"`
+					} `json:"edges"`
+				} `json:"relations"`
+				Recommendations struct {
+					Nodes []struct {
+						Rating int `json:"rating"`
+						Media  *struct {
+							ID           int    `json:"id"`
+							Type         string `json:"type"`
+							Format       string `json:"format"`
+							SeasonYear   int    `json:"seasonYear"`
+							AverageScore int    `json:"averageScore"`
+							Title        struct {
+								Romaji  string `json:"romaji"`
+								English string `json:"english"`
+								Native  string `json:"native"`
+							} `json:"title"`
+							Cover anilistCoverImage `json:"coverImage"`
+						} `json:"mediaRecommendation"`
+					} `json:"nodes"`
+				} `json:"recommendations"`
+			} `json:"Media"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := doShowGraphQL(ctx, p.client, p.url, p.Name(), "show details", query, map[string]any{"id": number}, gate, &response); err != nil {
+		return ShowDetails{}, err
+	}
+	if len(response.Errors) > 0 {
+		return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "show details", Err: fmt.Errorf("GraphQL: %s", response.Errors[0].Message)}
+	}
+	m := response.Data.Media
+	if m == nil || m.ID != number {
+		return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "show details", Err: fmt.Errorf("AniList returned no matching anime ID")}
+	}
+
+	seasonYear := m.SeasonYear
+	if seasonYear <= 0 && m.StartDate.Year > 0 {
+		seasonYear = m.StartDate.Year
+	}
+
+	synonyms := make([]string, 0, len(m.Synonyms))
+	for _, s := range m.Synonyms {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			synonyms = append(synonyms, trimmed)
+		}
+	}
+
+	studios := []string{}
+	producers := []string{}
+	seenStudios := make(map[string]bool)
+	seenProducers := make(map[string]bool)
+	for _, edge := range m.Studios.Edges {
+		name := strings.TrimSpace(edge.Node.Name)
+		if name == "" {
+			continue
+		}
+		lower := strings.ToLower(name)
+		if edge.IsMain {
+			if !seenStudios[lower] {
+				seenStudios[lower] = true
+				studios = append(studios, name)
+			}
+		} else {
+			if !seenProducers[lower] && !seenStudios[lower] {
+				seenProducers[lower] = true
+				producers = append(producers, name)
+			}
+		}
+	}
+	if len(studios) == 0 {
+		for _, edge := range m.Studios.Edges {
+			name := strings.TrimSpace(edge.Node.Name)
+			if name == "" || !edge.Node.IsAnimationStudio {
+				continue
+			}
+			lower := strings.ToLower(name)
+			if !seenStudios[lower] {
+				seenStudios[lower] = true
+				studios = append(studios, name)
+			}
+		}
+		if len(studios) > 0 {
+			filteredProducers := make([]string, 0, len(producers))
+			for _, prod := range producers {
+				if !seenStudios[strings.ToLower(prod)] {
+					filteredProducers = append(filteredProducers, prod)
+				}
+			}
+			producers = filteredProducers
+		}
+	}
+	for _, node := range m.Studios.Nodes {
+		name := strings.TrimSpace(node.Name)
+		if name == "" {
+			continue
+		}
+		lower := strings.ToLower(name)
+		if !seenStudios[lower] {
+			seenStudios[lower] = true
+			studios = append(studios, name)
+		}
+	}
+
+	tags := make([]ShowTag, 0, len(m.Tags))
+	for _, t := range m.Tags {
+		name := strings.TrimSpace(t.Name)
+		if name == "" {
+			continue
+		}
+		tags = append(tags, ShowTag{
+			Name:      name,
+			Rank:      t.Rank,
+			Category:  strings.TrimSpace(t.Category),
+			IsSpoiler: t.IsMediaSpoiler || t.IsGeneralSpoiler,
+		})
+	}
+
+	rankings := make([]ShowRanking, 0, len(m.Rankings))
+	for _, rk := range m.Rankings {
+		if rk.Rank <= 0 {
+			continue
+		}
+		rankings = append(rankings, ShowRanking{
+			Rank:    rk.Rank,
+			Type:    strings.TrimSpace(rk.Type),
+			Format:  strings.TrimSpace(rk.Format),
+			Year:    rk.Year,
+			Season:  strings.TrimSpace(rk.Season),
+			AllTime: rk.AllTime,
+			Context: strings.TrimSpace(rk.Context),
+		})
+	}
+
+	links := make([]ShowExternalLink, 0, len(m.ExternalLinks))
+	seenLinks := make(map[string]bool)
+	for _, l := range m.ExternalLinks {
+		safe := safeShowExternalURL(l.URL)
+		if safe == "" {
+			continue
+		}
+		site := strings.TrimSpace(l.Site)
+		if site == "" {
+			site = "External Link"
+		}
+		dedupeKey := strings.ToLower(site) + "|" + safe
+		if seenLinks[dedupeKey] {
+			continue
+		}
+		seenLinks[dedupeKey] = true
+		links = append(links, ShowExternalLink{
+			Site:     site,
+			Type:     strings.TrimSpace(l.Type),
+			Language: strings.TrimSpace(l.Language),
+			URL:      safe,
+		})
+	}
+
+	var trailerURL, trailerThumb string
+	if m.Trailer != nil {
+		trailerURL = safeShowTrailerURL(m.Trailer.Site, m.Trailer.ID)
+		if trailerURL != "" {
+			trailerThumb = safeShowImageURL(m.Trailer.Thumbnail)
+		}
+	}
+
+	scoreDist := make([]ShowScoreBucket, 0, len(m.Stats.ScoreDistribution))
+	for _, b := range m.Stats.ScoreDistribution {
+		if b.Score > 0 && b.Amount >= 0 {
+			scoreDist = append(scoreDist, b)
+		}
+	}
+	sort.Slice(scoreDist, func(i, j int) bool { return scoreDist[i].Score < scoreDist[j].Score })
+
+	statusDist := make([]ShowStatusBucket, 0, len(m.Stats.StatusDistribution))
+	for _, b := range m.Stats.StatusDistribution {
+		status := strings.TrimSpace(b.Status)
+		if status != "" && b.Amount >= 0 {
+			statusDist = append(statusDist, ShowStatusBucket{Status: status, Amount: b.Amount})
+		}
+	}
+
+	var nextAiring *ShowNextAiring
+	if m.NextAiring != nil && m.NextAiring.Episode > 0 && m.NextAiring.AiringAt > 0 {
+		nextAiring = &ShowNextAiring{
+			Episode:  m.NextAiring.Episode,
+			AiringAt: m.NextAiring.AiringAt,
+		}
+	}
+
+	airingSchedule := make([]ShowNextAiring, 0, len(m.AiringSchedule.Nodes))
+	seenAiringEp := make(map[int]bool)
+	for _, node := range m.AiringSchedule.Nodes {
+		if node.Episode > 0 && node.AiringAt > 0 && !seenAiringEp[node.Episode] {
+			seenAiringEp[node.Episode] = true
+			airingSchedule = append(airingSchedule, node)
+		}
+	}
+	sort.Slice(airingSchedule, func(i, j int) bool { return airingSchedule[i].Episode < airingSchedule[j].Episode })
+
+	streamingEps := make([]ShowStreamingEpisode, 0, len(m.StreamingEpisodes))
+	for _, ep := range m.StreamingEpisodes {
+		title := strings.TrimSpace(ep.Title)
+		if title == "" {
+			continue
+		}
+		streamingEps = append(streamingEps, ShowStreamingEpisode{
+			Title:     title,
+			Thumbnail: safeShowImageURL(ep.Thumbnail),
+			URL:       safeShowExternalURL(ep.URL),
+			Site:      strings.TrimSpace(ep.Site),
+		})
+	}
+
+	pickImg := func(large, medium string) string {
+		if s := safeShowImageURL(large); s != "" {
+			return s
+		}
+		return safeShowImageURL(medium)
+	}
+	featuredChars := make([]ShowPerson, 0, len(m.Characters.Edges))
+	for _, edge := range m.Characters.Edges {
+		if edge.Node.ID <= 0 {
+			continue
+		}
+		item := ShowPerson{
+			ID:          strconv.Itoa(edge.Node.ID),
+			Name:        strings.TrimSpace(edge.Node.Name.Full),
+			NativeName:  strings.TrimSpace(edge.Node.Name.Native),
+			Image:       pickImg(edge.Node.Image.Large, edge.Node.Image.Medium),
+			Role:        strings.TrimSpace(edge.Role),
+			VoiceActors: make([]ShowPerson, 0, len(edge.VoiceActors)),
+		}
+		for _, va := range edge.VoiceActors {
+			if va.ID > 0 {
+				item.VoiceActors = append(item.VoiceActors, ShowPerson{
+					ID:         strconv.Itoa(va.ID),
+					Name:       strings.TrimSpace(va.Name.Full),
+					NativeName: strings.TrimSpace(va.Name.Native),
+					Image:      pickImg(va.Image.Large, va.Image.Medium),
+				})
+			}
+		}
+		featuredChars = append(featuredChars, item)
+	}
+
+	related := make([]ShowRelated, 0, len(m.Relations.Edges))
+	for _, edge := range m.Relations.Edges {
+		if edge.Node.ID <= 0 {
+			continue
+		}
+		mediaType := strings.ToUpper(strings.TrimSpace(edge.Node.Type))
+		var relURL string
+		switch mediaType {
+		case "ANIME":
+			relURL = fmt.Sprintf("https://anilist.co/anime/%d", edge.Node.ID)
+		case "MANGA":
+			relURL = fmt.Sprintf("https://anilist.co/manga/%d", edge.Node.ID)
+		default:
+			continue
+		}
+		related = append(related, ShowRelated{
+			ID:         strconv.Itoa(edge.Node.ID),
+			Title:      preferredAniListTitle(edge.Node.Title),
+			Relation:   strings.TrimSpace(edge.Relation),
+			MediaType:  mediaType,
+			Poster:     safeShowImageURL(edge.Node.Cover.best()),
+			Format:     strings.TrimSpace(edge.Node.Format),
+			Status:     strings.TrimSpace(edge.Node.Status),
+			Episodes:   edge.Node.Episodes,
+			SeasonYear: edge.Node.SeasonYear,
+			URL:        relURL,
+		})
+	}
+
+	recs := make([]ShowRecommendation, 0, len(m.Recommendations.Nodes))
+	for _, n := range m.Recommendations.Nodes {
+		if n.Media == nil || n.Media.ID <= 0 || n.Media.Type != "ANIME" {
+			continue
+		}
+		recs = append(recs, ShowRecommendation{
+			ID:           strconv.Itoa(n.Media.ID),
+			Title:        preferredAniListTitle(n.Media.Title),
+			Poster:       safeShowImageURL(n.Media.Cover.best()),
+			Format:       strings.TrimSpace(n.Media.Format),
+			SeasonYear:   n.Media.SeasonYear,
+			AverageScore: n.Media.AverageScore,
+			Rating:       n.Rating,
+		})
+	}
+
+	result := ShowDetails{
+		Provider:           p.Name(),
+		ID:                 strconv.Itoa(number),
+		IDMal:              m.IDMal,
+		Title:              preferredAniListTitle(m.Title),
+		EnglishTitle:       strings.TrimSpace(m.Title.English),
+		RomajiTitle:        strings.TrimSpace(m.Title.Romaji),
+		NativeTitle:        strings.TrimSpace(m.Title.Native),
+		Synonyms:           synonyms,
+		Description:        cleanShowDetailsDescription(m.Description),
+		Poster:             safeShowImageURL(m.Cover.best()),
+		Banner:             safeShowImageURL(m.Banner),
+		Format:             strings.TrimSpace(m.Format),
+		Status:             strings.TrimSpace(m.Status),
+		Season:             strings.TrimSpace(m.Season),
+		SeasonYear:         seasonYear,
+		StartDate:          m.StartDate.String(),
+		EndDate:            m.EndDate.String(),
+		Episodes:           m.Episodes,
+		Duration:           m.Duration,
+		Source:             strings.TrimSpace(m.Source),
+		CountryOfOrigin:    strings.TrimSpace(m.CountryOfOrigin),
+		IsAdult:            m.IsAdult,
+		Score:              m.Score,
+		MeanScore:          m.MeanScore,
+		Popularity:         m.Popularity,
+		Favourites:         m.Favourites,
+		Genres:             append(make([]string, 0, len(m.Genres)), m.Genres...),
+		Studios:            studios,
+		Producers:          producers,
+		Tags:               tags,
+		Rankings:           rankings,
+		Links:              links,
+		TrailerURL:         trailerURL,
+		TrailerThumbnail:   trailerThumb,
+		ScoreDistribution:  scoreDist,
+		StatusDistribution: statusDist,
+		NextAiring:         nextAiring,
+		StreamingEpisodes:  streamingEps,
+		AiringSchedule:     airingSchedule,
+		FeaturedCharacters: featuredChars,
+		Related:            related,
+		Recommendations:    recs,
+		URL:                fmt.Sprintf("https://anilist.co/anime/%d", number),
+	}
+	return result, nil
+}
+
+// LoadShowDetails intentionally accepts only a verified AniList ID.
+// When forceRefresh is true, only this anime's cached details and people pages
+// are invalidated before fetching fresh data.
+func (s *Service) LoadShowDetails(ctx context.Context, providerName, id string, forceRefresh bool) (ShowDetails, error) {
+	if !strings.EqualFold(strings.TrimSpace(providerName), "AniList") {
+		return ShowDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show details"}
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || number <= 0 {
+		return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "AniList", Operation: "show details", Err: fmt.Errorf("invalid AniList ID")}
+	}
+	canonicalID := strconv.Itoa(number)
+	cache, gate, flights := s.ensureShowDetailsState()
+	scopeKey := "anilist:" + canonicalID
+	cacheKey := "details:" + scopeKey
+
+	var scopeGen, keyGen uint64
+	if forceRefresh {
+		scopeGen, keyGen = cache.InvalidateShow("anilist", canonicalID)
+	} else {
+		var cached any
+		var ok bool
+		cached, ok, scopeGen, keyGen = cache.LookupOrSnapshot(scopeKey, cacheKey)
+		if ok {
+			return cached.(ShowDetails), nil
+		}
+	}
+	flightKey := fmt.Sprintf("%s@a%d.k%d", cacheKey, scopeGen, keyGen)
+
+	raw, err := flights.Do(ctx, flightKey, func(callCtx context.Context) (any, error) {
+		res, err := s.newAniListAdapter().loadShowDetailsWithGate(callCtx, canonicalID, gate)
+		if err != nil {
+			return ShowDetails{}, err
+		}
+		cache.SetIfGenerations(scopeKey, scopeGen, cacheKey, keyGen, res)
+		return res, nil
+	})
+	if err != nil {
+		return ShowDetails{}, err
+	}
+	return raw.(ShowDetails), nil
+}
+
+// cleanShowDetailsDescription preserves readable paragraphs without multi-blank-line gaps.
+func cleanShowDetailsDescription(value string) string {
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	value = anilistBreakPattern.ReplaceAllString(value, "\n")
+	value = strings.ReplaceAll(value, "<p>", "\n")
+	value = strings.ReplaceAll(value, "<P>", "\n")
+	value = strings.ReplaceAll(value, "</p>", "\n\n")
+	value = strings.ReplaceAll(value, "</P>", "\n\n")
+	parts := strings.Split(value, "\n")
+	cleaned := make([]string, 0, len(parts))
+	for _, part := range parts {
+		text := strings.TrimSpace(cleanAniListDescription(part))
+		cleaned = append(cleaned, text)
+	}
+	joined := strings.TrimSpace(strings.Join(cleaned, "\n"))
+	return multiNewlinePattern.ReplaceAllString(joined, "\n\n")
+}

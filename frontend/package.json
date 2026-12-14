@@ -13,6 +13,7 @@
     "test:filename-template": "node --test src/utils/filenameTemplate.test.mjs",
     "test:kitsu-release-verification": "node --test src/utils/kitsuReleaseVerification.test.mjs",
     "test:folder-refresh": "node --test src/utils/folderRefresh.test.mjs",
+    "test:show-details": "node --test src/utils/showDetails.test.mjs",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,css,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,css,json}\""
   },
