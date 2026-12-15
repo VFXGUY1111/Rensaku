@@ -14,7 +14,7 @@ type FolderClassification struct {
 }
 
 var (
-	seasonFolderPattern  = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:season|s)[ ._-]*0*(\d{1,3})(?:$|[ ._-])`)
+	seasonFolderPattern  = regexp.MustCompile(`(?i)(?:^|[ ._-])(?:season|s)[ ._-]*0*(\d{1,4})(?:$|[ ._-])`)
 	specialFolderPattern = regexp.MustCompile(`(?i)^(?:specials?|ovas?|onas?|extras?)$`)
 	movieFolderPattern   = regexp.MustCompile(`(?i)^(?:movies?|films?)$`)
 )

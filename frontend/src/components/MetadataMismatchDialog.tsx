@@ -4,6 +4,7 @@ import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import type { Hit } from "../types/metadata";
 import type { SeasonVerificationResult } from "../utils/seasonVerification.js";
+import { mismatchDialogEpisodeRangeConflict } from "../utils/multiSeasonEpisodes.js";
 
 type ImportedEvidence = {
   title: string;
@@ -20,6 +21,7 @@ type Props = {
   imported: ImportedEvidence | null;
   importedSeasons?: ImportedSeasonEvidence[];
   focusOnly?: boolean;
+  evidenceLabel?: string;
   importedMetadata: Hit | null;
   selected: Hit | null;
   selectedSeason: number;
@@ -38,6 +40,7 @@ export function MetadataMismatchDialog({
   imported,
   importedSeasons = [],
   focusOnly = false,
+  evidenceLabel = "filename season markers",
   importedMetadata,
   selected,
   selectedSeason,
@@ -77,10 +80,14 @@ export function MetadataMismatchDialog({
 
   if (!imported || !selected) return null;
   const displaySeasons = importedSeasons.length ? importedSeasons : [imported];
-  const episodeRangeConflict =
-    !stableFocusOnly &&
-    Boolean(selected.episodeCount) &&
-    imported.lastEpisode > (selected.episodeCount || 0);
+  const episodeRangeConflictDetails = mismatchDialogEpisodeRangeConflict({
+    focusOnly: stableFocusOnly,
+    displaySeasons,
+    imported,
+    selectedSeason,
+    selectedEpisodeCount: selected.episodeCount,
+  });
+  const episodeRangeConflict = Boolean(episodeRangeConflictDetails);
 
   return (
     <Dialog.Root open={open} onOpenChange={() => {}}>
@@ -151,7 +158,7 @@ export function MetadataMismatchDialog({
                     Evidence:{" "}
                     {verification
                       ? "episode-title verification"
-                      : "filename season markers"}
+                      : evidenceLabel}
                   </span>
                 </div>
               </div>
@@ -208,8 +215,8 @@ export function MetadataMismatchDialog({
             {episodeRangeConflict ? (
               <div>
                 <strong>Episode-range conflict:</strong> imported files include
-                Episode {imported.lastEpisode}, but the selected release
-                contains {selected.episodeCount} episodes.
+                Episode {episodeRangeConflictDetails?.lastEpisode}, but the
+                selected release contains {selected.episodeCount} episodes.
               </div>
             ) : null}
           </div>

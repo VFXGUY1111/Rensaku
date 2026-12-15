@@ -4,6 +4,7 @@ import {
   buildPostOrganizationLibrarySelection,
   buildRefreshedLibrarySelection,
   buildSelectedLibraryPreview,
+  deriveSelectedLibraryTitle,
   enrichLibraryRows,
   formatLibraryFolderLabel,
   hasLibraryRowEvidence,
@@ -429,5 +430,167 @@ test("falls back to all rescanned videos instead of accepting an empty Undo relo
   assert.deepEqual(
     resolveOrganizationUndoVideoPaths(selectionPreview(), undefined, []),
     ["C:/Anime/S1/E01.mkv", "C:/Anime/S1/E02.mkv", "C:/Anime/S2/E01.mkv"],
+  );
+});
+test("derives series title for nested episode-only multi-season selection and recomputes needsMetadata", () => {
+  const preview = {
+    root: "C:/Anime/Jujutsu Kaisen",
+    summary: { videosFound: 3, subtitlesFound: 0 },
+    evidence: [
+      {
+        fullPath: "C:/Anime/Jujutsu Kaisen/Season 1/S01E01 - Ryomen Sukuna.mkv",
+        relativeDirectory: "Season 1",
+        detectedFolderSeason: 1,
+      },
+      {
+        fullPath:
+          "C:/Anime/Jujutsu Kaisen/Season 2/S02E01 - Hidden Inventory.mkv",
+        relativeDirectory: "Season 2",
+        detectedFolderSeason: 2,
+      },
+      {
+        fullPath: "C:/Anime/Jujutsu Kaisen/Season 3/Mystery.mkv",
+        relativeDirectory: "Season 3",
+        detectedFolderSeason: 3,
+      },
+    ],
+    scanResult: {
+      title: "S01E01 - Ryomen Sukuna",
+      needsMetadata: true,
+      rows: [
+        {
+          fullPath:
+            "C:/Anime/Jujutsu Kaisen/Season 1/S01E01 - Ryomen Sukuna.mkv",
+          original: "S01E01 - Ryomen Sukuna.mkv",
+          detectedSeason: 1,
+          numberingConfidence: "high",
+        },
+        {
+          fullPath:
+            "C:/Anime/Jujutsu Kaisen/Season 2/S02E01 - Hidden Inventory.mkv",
+          original: "S02E01 - Hidden Inventory.mkv",
+          detectedSeason: 2,
+          numberingConfidence: "high",
+        },
+        {
+          fullPath: "C:/Anime/Jujutsu Kaisen/Season 3/Mystery.mkv",
+          original: "Mystery.mkv",
+          detectedSeason: 0,
+          numberingConfidence: "unresolved",
+        },
+      ],
+    },
+  };
+  const selected = buildSelectedLibraryPreview(
+    preview,
+    [
+      "C:/Anime/Jujutsu Kaisen/Season 1/S01E01 - Ryomen Sukuna.mkv",
+      "C:/Anime/Jujutsu Kaisen/Season 2/S02E01 - Hidden Inventory.mkv",
+    ],
+    false,
+  );
+  assert.equal(selected.scanResult.title, "Jujutsu Kaisen");
+  assert.equal(selected.scanResult.needsMetadata, false);
+});
+
+test("handles multi-series library roots and single-series subset selection safely", () => {
+  const preview = {
+    root: "C:/Library",
+    summary: { videosFound: 2, subtitlesFound: 0 },
+    evidence: [
+      {
+        fullPath:
+          "C:/Library/Jujutsu Kaisen/Season 1/S01E01 - Ryomen Sukuna.mkv",
+        relativeDirectory: "Jujutsu Kaisen/Season 1",
+        detectedFolderSeason: 1,
+      },
+      {
+        fullPath: "C:/Library/Attack on Titan/Season 1/S01E01 - To You.mkv",
+        relativeDirectory: "Attack on Titan/Season 1",
+        detectedFolderSeason: 1,
+      },
+    ],
+    scanResult: {
+      title: "",
+      needsMetadata: false,
+      rows: [
+        {
+          fullPath:
+            "C:/Library/Jujutsu Kaisen/Season 1/S01E01 - Ryomen Sukuna.mkv",
+          original: "S01E01 - Ryomen Sukuna.mkv",
+          detectedSeason: 1,
+          numberingConfidence: "high",
+        },
+        {
+          fullPath: "C:/Library/Attack on Titan/Season 1/S01E01 - To You.mkv",
+          original: "S01E01 - To You.mkv",
+          detectedSeason: 1,
+          numberingConfidence: "high",
+        },
+      ],
+    },
+  };
+  const both = buildSelectedLibraryPreview(
+    preview,
+    preview.scanResult.rows.map((r) => r.fullPath),
+    false,
+  );
+  assert.equal(both.scanResult.title, "");
+  const single = buildSelectedLibraryPreview(
+    preview,
+    ["C:/Library/Jujutsu Kaisen/Season 1/S01E01 - Ryomen Sukuna.mkv"],
+    false,
+  );
+  assert.equal(single.scanResult.title, "Jujutsu Kaisen");
+  assert.equal(
+    deriveSelectedLibraryTitle(
+      [
+        {
+          fullPath:
+            "C:/Anime/Jujutsu Kaisen/Season 1/S01E01 - Ryomen Sukuna.mkv",
+          original: "S01E01 - Ryomen Sukuna.mkv",
+        },
+      ],
+      "C:/Anime/Jujutsu Kaisen/Season 1",
+      "Season 1",
+    ),
+    "Jujutsu Kaisen",
+  );
+});
+test("derives series title for 4-digit year-based season folders like Naruto and One Piece", () => {
+  assert.equal(
+    deriveSelectedLibraryTitle(
+      [
+        {
+          fullPath:
+            "C:/Anime/Naruto/Season 2002/S2002E01 - Enter Naruto Uzumaki!.mkv",
+          original: "S2002E01 - Enter Naruto Uzumaki!.mkv",
+        },
+        {
+          fullPath: "C:/Anime/Naruto/Season 2003/S2003E01 - Next.mkv",
+          original: "S2003E01 - Next.mkv",
+        },
+      ],
+      "C:/Anime/Naruto",
+      "Naruto",
+    ),
+    "Naruto",
+  );
+  assert.equal(
+    deriveSelectedLibraryTitle(
+      [
+        {
+          fullPath: "C:/Anime/One Piece/Season 1999/S1999E01 - I'm Luffy!.mkv",
+          original: "S1999E01 - I'm Luffy!.mkv",
+        },
+        {
+          fullPath: "C:/Anime/One Piece/Season 2000/S2000E01 - Usopp.mkv",
+          original: "S2000E01 - Usopp.mkv",
+        },
+      ],
+      "C:/Anime/One Piece",
+      "One Piece",
+    ),
+    "One Piece",
   );
 });

@@ -147,3 +147,27 @@ test("validates each detected season against its own provider limit", () => {
     null,
   );
 });
+test("validates folder-only season rows against their own provider episode limit", () => {
+  assert.equal(
+    multiSeasonEpisodeRangeIssue(
+      [{ episode: 23, detectedSeason: 0, detectedFolderSeason: 2 }],
+      [
+        { season: 1, episodes: 12 },
+        { season: 2, episodes: 23 },
+      ],
+      1,
+    ),
+    null,
+  );
+  assert.match(
+    multiSeasonEpisodeRangeIssue(
+      [{ episode: 13, detectedSeason: 0, detectedFolderSeason: 3 }],
+      [
+        { season: 1, episodes: 24 },
+        { season: 3, episodes: 12 },
+      ],
+      1,
+    ) || "",
+    /Season 3/,
+  );
+});

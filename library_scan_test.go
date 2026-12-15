@@ -272,3 +272,75 @@ func TestBuildLibraryScanPreviewRetainsRootFallbackWithoutSeasonEvidence(t *test
 		t.Fatalf("fallback preview = seasons %#v selected %d", preview.ScanResult.Seasons, preview.ScanResult.SelectedSeason)
 	}
 }
+func TestBuildLibraryScanPreviewDerivesSeriesTitleForMultiSeasonEpisodeOnlyFiles(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Jujutsu Kaisen")
+	writeLibraryPreviewFile(t, filepath.Join(root, "Season 1", "S01E01 - Ryomen Sukuna.mkv"))
+	writeLibraryPreviewFile(t, filepath.Join(root, "Season 1", "S01E23 - The Origin of Blind Obedience - 2.mkv"))
+	writeLibraryPreviewFile(t, filepath.Join(root, "Season 2", "S02E01 - Hidden Inventory.mkv"))
+	writeLibraryPreviewFile(t, filepath.Join(root, "Season 3", "S03E01 - Execution.mkv"))
+	preview, err := buildLibraryScanPreview(root, libraryscan.Options{Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.ScanResult.Title != "Jujutsu Kaisen" || !reflect.DeepEqual(preview.ScanResult.Seasons, []int{1, 2, 3}) || preview.ScanResult.SelectedSeason != 0 || preview.ScanResult.NeedsMetadata {
+		t.Fatalf("preview = title %q seasons=%#v selected=%d needsMetadata=%v", preview.ScanResult.Title, preview.ScanResult.Seasons, preview.ScanResult.SelectedSeason, preview.ScanResult.NeedsMetadata)
+	}
+	for _, row := range preview.ScanResult.Rows {
+		if row.Original == "S01E23 - The Origin of Blind Obedience - 2.mkv" && (row.DetectedSeason != 1 || row.Episode != 23 || row.AbsoluteCandidate != 0) {
+			t.Fatalf("S01E23 row = %+v", row)
+		}
+	}
+}
+
+func TestBuildLibraryScanPreviewReturnsEmptyTitleForMultiSeriesFolder(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "AnimeLibrary")
+	writeLibraryPreviewFile(t, filepath.Join(root, "Jujutsu Kaisen", "Season 1", "S01E01 - Ryomen Sukuna.mkv"))
+	writeLibraryPreviewFile(t, filepath.Join(root, "Attack on Titan", "Season 1", "S01E01 - To You.mkv"))
+	preview, err := buildLibraryScanPreview(root, libraryscan.Options{Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.ScanResult.Title != "" {
+		t.Fatalf("multi-series title = %q, want empty", preview.ScanResult.Title)
+	}
+}
+
+func TestBuildLibraryScanPreviewClimbsPastSeasonOnlyRoot(t *testing.T) {
+	seasonRoot := filepath.Join(t.TempDir(), "Jujutsu Kaisen", "Season 1")
+	writeLibraryPreviewFile(t, filepath.Join(seasonRoot, "S01E01 - Ryomen Sukuna.mkv"))
+	preview, err := buildLibraryScanPreview(seasonRoot, libraryscan.Options{Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.ScanResult.Title != "Jujutsu Kaisen" {
+		t.Fatalf("season-only root title = %q, want Jujutsu Kaisen", preview.ScanResult.Title)
+	}
+}
+func TestBuildLibraryScanPreviewSupportsYearBasedMultiSeasonAnime(t *testing.T) {
+	naruto := filepath.Join(t.TempDir(), "Naruto")
+	writeLibraryPreviewFile(t, filepath.Join(naruto, "Season 2002", "S2002E01 - Enter Naruto Uzumaki!.mkv"))
+	writeLibraryPreviewFile(t, filepath.Join(naruto, "Season 2003", "S2003E01 - The Number One Hyperactive Ninja.mkv"))
+	preview, err := buildLibraryScanPreview(naruto, libraryscan.Options{Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.ScanResult.Title != "Naruto" || !reflect.DeepEqual(preview.ScanResult.Seasons, []int{2002, 2003}) || preview.ScanResult.SelectedSeason != 0 || preview.ScanResult.NeedsMetadata {
+		t.Fatalf("naruto preview = title %q seasons=%#v selected=%d needsMetadata=%v", preview.ScanResult.Title, preview.ScanResult.Seasons, preview.ScanResult.SelectedSeason, preview.ScanResult.NeedsMetadata)
+	}
+	for _, ev := range preview.Evidence {
+		if ev.FolderKind != "season" || (ev.DetectedFolderSeason != 2002 && ev.DetectedFolderSeason != 2003) {
+			t.Fatalf("unexpected folder evidence: %+v", ev)
+		}
+	}
+
+	onePiece := filepath.Join(t.TempDir(), "One Piece")
+	writeLibraryPreviewFile(t, filepath.Join(onePiece, "Season 1999", "S1999E01 - I'm Luffy! The Man Who Will Become the Pirate King!.mkv"))
+	writeLibraryPreviewFile(t, filepath.Join(onePiece, "Season 2000", "S2000E01 - The Honorable Liar Captain Usopp!.mkv"))
+	opPreview, err := buildLibraryScanPreview(onePiece, libraryscan.Options{Recursive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opPreview.ScanResult.Title != "One Piece" || !reflect.DeepEqual(opPreview.ScanResult.Seasons, []int{1999, 2000}) || opPreview.ScanResult.NeedsMetadata {
+		t.Fatalf("one piece preview = title %q seasons=%#v needsMetadata=%v", opPreview.ScanResult.Title, opPreview.ScanResult.Seasons, opPreview.ScanResult.NeedsMetadata)
+	}
+}

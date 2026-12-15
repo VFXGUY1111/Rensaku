@@ -84,3 +84,27 @@ test("detects compact S04E01 and separated season filenames", () => {
 test("does not mistake unrelated numbers for a season", () => {
   assert.equal(detectSeasonFromFilename("Attack on Titan - 60.mkv"), null);
 });
+test("detects 4-digit year-based season markers", () => {
+  assert.equal(detectSeasonFromFilename("S1999E01 - I'm Luffy!.mkv"), 1999);
+  assert.equal(
+    detectSeasonFromFilename("S2002E01 - Enter Naruto Uzumaki!.mkv"),
+    2002,
+  );
+  assert.equal(detectSeasonFromFilename("S2007E01 - Homecoming.mkv"), 2007);
+});
+test("does not fabricate absolute episodes from unverified year-based seasonDetails alone", () => {
+  assert.equal(
+    deriveAbsoluteEpisode(2004, 1, [
+      { season: 2004, episodes: 51 },
+      { season: 2005, episodes: 52 },
+    ]),
+    null,
+  );
+  assert.equal(
+    deriveAbsoluteEpisode(2002, 1, [
+      { season: 2002, episodes: 13 },
+      { season: 2003, episodes: 51 },
+    ]),
+    null,
+  );
+});

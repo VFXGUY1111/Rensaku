@@ -798,7 +798,7 @@ func subtitleOnlyRows(paths []string, language string) ScanResult {
 				fmt.Sscanf(parts[2], "e%d", &episode)
 				seasons[selectedSeason] = true
 				if title == "" {
-					title = strings.TrimSpace(regexp.MustCompile(`(?i)[ ._-]+S(?:eason)?[ ._-]*0*\d{1,3}[ ._-]*(?:E|EP|Episode)[ ._-]*0*\d{1,4}.*$`).ReplaceAllString(stem, ""))
+					title = strings.TrimSpace(regexp.MustCompile(`(?i)[ ._-]+S(?:eason)?[ ._-]*0*\d{1,4}[ ._-]*(?:E|EP|Episode)[ ._-]*0*\d{1,4}.*$`).ReplaceAllString(stem, ""))
 				}
 			}
 		}
@@ -1013,10 +1013,10 @@ func parseReleaseFilename(name string) ParsedReleaseFilename {
 		kind, confidence string
 		rx               *regexp.Regexp
 	}{
-		{"season-episode", "high", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:S(?:eason)?[ ._-]*0*(\d{1,3})[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})|0*(\d{1,3})x0*(\d{1,4}))(?:(?:[ ._-]+(?:-|to)[ ._-]*(?:E|EP|Episode)?[ ._-]*0*(\d{1,4}))|(?:[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})))?([ab])?(?:v(\d+))?`)},
-		{"season-shorthand", "high", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:S(?:eason)?[ ._-]*0*(\d{1,3}))[ ._-]+(?:E(?:pisode)?[ ._-]*)?0*(\d{1,4})(?:[ ._-]*\([ ]*0*(\d{1,4})[ ]*\))?(?:v(\d+))?`)},
-		{"special", "high", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:SP|Special|OVA)[ ._-]*0*(\d{1,4})(?:v(\d+))?`)},
-		{"episode-only", "medium", regexp.MustCompile(`(?i)^(.*?)(?:[ ._-]+)(?:E|EP|Episode)[ ._-]*0*(\d{1,4})(?:([ab]))?(?:v(\d+))?`)},
+		{"season-episode", "high", regexp.MustCompile(`(?i)(?:^|^(.*?)[ ._-]+)(?:S(?:eason)?[ ._-]*0*(\d{1,4})[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})|0*(\d{1,3})x0*(\d{1,4}))(?:(?:[ ._-]+(?:-[ ._-]*(?:E|EP|Episode)|to[ ._-]*(?:E|EP|Episode)?)[ ._-]*0*(\d{1,4}))|(?:[ ._-]*(?:E|EP|Episode)[ ._-]*0*(\d{1,4})))?([ab])?(?:v(\d+))?`)},
+		{"season-shorthand", "high", regexp.MustCompile(`(?i)(?:^|^(.*?)[ ._-]+)(?:S(?:eason)?[ ._-]*0*(\d{1,4}))[ ._-]+(?:E(?:pisode)?[ ._-]*)?0*(\d{1,4})(?:[ ._-]*\([ ]*0*(\d{1,4})[ ]*\))?(?:v(\d+))?`)},
+		{"special", "high", regexp.MustCompile(`(?i)(?:^|^(.*?)[ ._-]+)(?:SP|Special|OVA)[ ._-]*0*(\d{1,4})(?:v(\d+))?`)},
+		{"episode-only", "medium", regexp.MustCompile(`(?i)(?:^|^(.*?)[ ._-]+)(?:E|EP|Episode)[ ._-]*0*(\d{1,4})(?:([ab]))?(?:v(\d+))?`)},
 		{"absolute-candidate", "metadata-required", regexp.MustCompile(`(?i)^(.*?)[ ._]*-[ ._]*0*(\d{1,4})(?:[ ._-]*-[ ._-]*0*(\d{1,4}))?(?:v(\d+))?(?:[ ._-]|$)`)},
 	}
 	for _, pattern := range patterns {
@@ -1068,13 +1068,151 @@ func parseReleaseFilename(name string) ParsedReleaseFilename {
 	return parsed
 }
 
+var (
+	pureSeasonLabelPattern     = regexp.MustCompile(`(?i)^(?:(?:season|s)[ ._-]*0*\d{1,4}|0*\d{1,2}(?:st|nd|rd|th)[ ._-]+season|(?:part|cour)[ ._-]*0*\d{1,2})(?:[ ._-]+(?:part|cour)[ ._-]*0*\d{1,2})?$`)
+	trailingSeasonLabelPattern = regexp.MustCompile(`(?i)(?:[ ._-]+(?:season|s)[ ._-]*0*\d{1,4}|[ ._-]+0*\d{1,2}(?:st|nd|rd|th)[ ._-]+season)(?:[ ._-]+(?:part|cour)[ ._-]*0*\d{1,2})?$`)
+	structuralFolderPattern    = regexp.MustCompile(`(?i)^(?:specials?|ovas?|onas?|extras?|bonus|subbed|dubbed|subs?|dubs?|dual[ ._-]*audio|english|japanese|raws?|bd|blu-?ray|web(?:-?dl|rip)?|dvd|tv|ncop|nced|creditless|trailers?|pvs?|(?:disc|disk|vol(?:ume)?)[ ._-]*0*\d{1,2})$`)
+	leadingEpisodeStemPattern  = regexp.MustCompile(`(?i)^(?:0*\d{1,4}(?:[ ._-]*-[ ._-]+.+)?|0*\d{1,4}[ ._]+(?:episode|ep)[ ._-]*0*\d{1,4}.*|s(?:eason)?[ ._-]*0*\d{1,4}[ ._-]*(?:e|ep|episode)[ ._-]*0*\d{1,4}.*|(?:e|ep|episode)[ ._-]*0*\d{1,4}(?:$|[ ._-]+.*))$`)
+	seriesKeyStripPattern      = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+	trailingYearPattern        = regexp.MustCompile(`(?i)\s*[\[(]((?:19|20)\d{2})[\])]\s*$`)
+)
+
+var genericContainerFolders = map[string]bool{
+	"anime": true, "animes": true, "tv": true, "tv shows": true, "tv show": true,
+	"series": true, "shows": true, "videos": true, "movies": true, "films": true,
+	"media": true, "library": true, "downloads": true, "desktop": true,
+	"documents": true, "new folder": true, "temp": true, "tmp": true,
+	"incoming": true, "completed": true, "complete": true, "torrents": true,
+	"unsorted": true, "misc": true, "other": true, "files": true, "watch": true,
+	"test": true, "tests": true, "testing": true,
+}
+
+func normalizeSeriesKey(value string) string {
+	return strings.TrimSpace(seriesKeyStripPattern.ReplaceAllString(strings.ToLower(strings.TrimSpace(value)), " "))
+}
+
+func cleanSeriesFolderCandidate(name string) (string, bool) {
+	cleaned := strings.TrimSpace(name)
+	if cleaned == "" || cleaned == "." || cleaned == string(filepath.Separator) || strings.HasSuffix(cleaned, ":") {
+		return "", false
+	}
+	cleaned = cleanReleaseTitle(trailingYearPattern.ReplaceAllString(cleaned, ""))
+	if cleaned == "" || pureSeasonLabelPattern.MatchString(cleaned) || structuralFolderPattern.MatchString(cleaned) {
+		return "", true
+	}
+	stripped := strings.TrimSpace(strings.TrimRight(trailingSeasonLabelPattern.ReplaceAllString(cleaned, ""), " -_."))
+	if stripped != cleaned {
+		if stripped == "" {
+			return "", true
+		}
+		cleaned = stripped
+	}
+	if genericContainerFolders[normalizeSeriesKey(cleaned)] {
+		return "", false
+	}
+	return cleaned, false
+}
+
+func isSeasonOrStructuralDirectory(dir string) bool {
+	cleaned := strings.TrimSpace(filepath.Base(filepath.Clean(dir)))
+	if cleaned == "" || cleaned == "." || cleaned == string(filepath.Separator) || strings.HasSuffix(cleaned, ":") {
+		return false
+	}
+	cleaned = cleanReleaseTitle(trailingYearPattern.ReplaceAllString(cleaned, ""))
+	return pureSeasonLabelPattern.MatchString(cleaned)
+}
+
+func seriesTitleFromPath(fullPath string) string {
+	trimmed := strings.TrimSpace(fullPath)
+	if trimmed == "" {
+		return ""
+	}
+	dir := filepath.Dir(filepath.Clean(trimmed))
+	for depth := 0; depth < 4; depth++ {
+		if dir == "" || dir == "." {
+			return ""
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		candidate, structural := cleanSeriesFolderCandidate(filepath.Base(dir))
+		if candidate != "" {
+			return candidate
+		}
+		if !structural {
+			return ""
+		}
+		dir = parent
+	}
+	return ""
+}
+
+func resolveSeriesTitle(rows []FileRow, fallbackTitle string) string {
+	if len(rows) == 0 {
+		candidate, _ := cleanSeriesFolderCandidate(fallbackTitle)
+		return candidate
+	}
+	byKey := map[string]string{}
+	orderedKeys := []string{}
+	record := func(candidate string) {
+		key := normalizeSeriesKey(candidate)
+		if key == "" {
+			return
+		}
+		if _, exists := byKey[key]; !exists {
+			byKey[key] = candidate
+			orderedKeys = append(orderedKeys, key)
+		}
+	}
+	for _, row := range rows {
+		parsed := parseReleaseFilename(row.Original)
+		candidate := ""
+		if parsed.Confidence != "unresolved" && parsed.Title != "" &&
+			!pureSeasonLabelPattern.MatchString(parsed.Title) && !structuralFolderPattern.MatchString(parsed.Title) {
+			candidate = parsed.Title
+		}
+		if candidate == "" && len(rows) == 1 && parsed.Confidence == "unresolved" {
+			stem := strings.TrimSpace(strings.TrimSuffix(filepath.Base(row.Original), filepath.Ext(row.Original)))
+			inSeasonDir := strings.TrimSpace(row.FullPath) != "" && isSeasonOrStructuralDirectory(filepath.Dir(row.FullPath))
+			if !inSeasonDir && !leadingEpisodeStemPattern.MatchString(stem) {
+				movieTitle := titleFromVideoFilename(row.Original)
+				if !pureSeasonLabelPattern.MatchString(movieTitle) && !structuralFolderPattern.MatchString(movieTitle) {
+					candidate = movieTitle
+				}
+			}
+		}
+		if candidate == "" {
+			candidate = seriesTitleFromPath(row.FullPath)
+		}
+		if candidate == "" && len(rows) == 1 && parsed.Confidence == "unresolved" {
+			stem := strings.TrimSpace(strings.TrimSuffix(filepath.Base(row.Original), filepath.Ext(row.Original)))
+			if !leadingEpisodeStemPattern.MatchString(stem) {
+				movieTitle := titleFromVideoFilename(row.Original)
+				if !pureSeasonLabelPattern.MatchString(movieTitle) && !structuralFolderPattern.MatchString(movieTitle) {
+					candidate = movieTitle
+				}
+			}
+		}
+		record(candidate)
+	}
+	if len(orderedKeys) > 1 {
+		return ""
+	}
+	if len(orderedKeys) == 1 {
+		return byKey[orderedKeys[0]]
+	}
+	fallbackCandidate, _ := cleanSeriesFolderCandidate(fallbackTitle)
+	return fallbackCandidate
+}
+
 func scanSelectedFiles(paths []string) ScanResult {
 	names := make([]string, len(paths))
 	for index, path := range paths {
 		names[index] = filepath.Base(path)
 	}
-	result := buildScanResult(paths, names, titleFromVideoFilename(names[0]))
-	if len(names) == 1 && !regexp.MustCompile(`(?i)[ ._-]+S\d{1,2}[ ._-]*(?:E|EP)\d{1,3}`).MatchString(names[0]) {
+	result := buildScanResult(paths, names, "")
+	if len(names) == 1 && !regexp.MustCompile(`(?i)(?:^|[ ._-]+)S\d{1,4}[ ._-]*(?:E|EP)\d{1,3}`).MatchString(names[0]) {
 		result.NeedsMetadata = true
 	}
 	return result
@@ -1111,7 +1249,6 @@ func scanFolderContents(dir string) (ScanResult, error) {
 func buildScanResult(paths, names []string, fallbackTitle string) ScanResult {
 	rows := make([]FileRow, 0, len(names))
 	seasonsSet := map[int]bool{}
-	detectedTitle := ""
 	selectedSeason := 1
 	for index, name := range names {
 		parsed := parseReleaseFilename(name)
@@ -1123,18 +1260,13 @@ func buildScanResult(paths, names []string, fallbackTitle string) ScanResult {
 				episode = index + 1
 			}
 		}
-		if parsed.Title != "" && detectedTitle == "" {
-			detectedTitle = parsed.Title
-		}
 		if parsed.Season > 0 {
 			seasonsSet[parsed.Season] = true
 			selectedSeason = parsed.Season
 		}
 		rows = append(rows, FileRow{Original: name, NewName: name, FullPath: paths[index], Included: true, Episode: episode, DetectedEpisode: episode, DetectedSeason: parsed.Season, EpisodeEnd: parsed.EpisodeEnd, AbsoluteEpisode: parsed.Absolute, AbsoluteEpisodeEnd: parsed.AbsoluteEnd, AbsoluteCandidate: parsed.AbsoluteCandidate, EpisodePart: parsed.Part, ReleaseVersion: parsed.Version, NumberingKind: parsed.Kind, NumberingConfidence: parsed.Confidence, NumberingSource: parsed.Source})
 	}
-	if detectedTitle == "" {
-		detectedTitle = fallbackTitle
-	}
+	detectedTitle := resolveSeriesTitle(rows, fallbackTitle)
 	var seasons []int
 	for v := range seasonsSet {
 		seasons = append(seasons, v)
@@ -1461,6 +1593,14 @@ func (a *App) BuildPreview(
 		return rows
 	}
 
+	distinctSeasons := map[int]bool{}
+	for index := range rows {
+		if rows[index].DetectedSeason > 0 {
+			distinctSeasons[rows[index].DetectedSeason] = true
+		}
+	}
+	multiSeason := len(distinctSeasons) > 1
+
 	baseDetectedEpisode := 0
 
 	for index := range rows {
@@ -1517,9 +1657,12 @@ func (a *App) BuildPreview(
 			Detected 15, 16, 18 with first=15 becomes 15, 16, 18.
 			Detected 15, 16, 18 with first=1 becomes 1, 2, 4.
 		*/
-		episodeNumber :=
-			first +
-				(detectedEpisode - baseDetectedEpisode)
+		episodeNumber := detectedEpisode
+		if !multiSeason {
+			episodeNumber =
+				first +
+					(detectedEpisode - baseDetectedEpisode)
+		}
 
 		if episodeNumber < 1 {
 			episodeNumber = 1

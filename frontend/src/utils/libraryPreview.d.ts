@@ -24,6 +24,11 @@ export function groupLibraryRows(
   evidence: Array<Record<string, unknown>>,
   root?: string,
 ): Array<LibraryReviewGroup & { fullPath: string }>;
+export function deriveSelectedLibraryTitle(
+  rows: FilenameRow[],
+  root?: string,
+  fallbackTitle?: string,
+): string;
 export function buildSelectedLibraryPreview(
   preview: LibraryScanPreview,
   selectedPaths: string[],

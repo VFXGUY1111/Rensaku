@@ -43,8 +43,6 @@ import { type Hit, type SeasonDetail } from "./types/metadata";
 import { providers, type Provider } from "./data/providers";
 import { supportsEpisodeTitles } from "./types/providers";
 import {
-  deriveAbsoluteEpisode,
-  detectSeasonFromFilename,
   verifySeasonTitles,
   type SeasonVerificationResult,
 } from "./utils/seasonVerification.js";
@@ -79,11 +77,17 @@ import { applySubtitleLanguage } from "./utils/subtitleLanguage.js";
 import { formatElapsedDuration } from "./utils/duration";
 import {
   applyEpisodeTitlesBySeason,
-  episodeMapsBySeason,
-  defaultImportedSeason,
+  buildImportedSeasonInventory,
+  deriveSeriesAbsoluteEpisode,
   detectedSeasonCounts,
+  effectiveRowSeason,
+  episodeMapsBySeason,
+  evaluateMetadataSeasonMismatch,
+  extractImportedEpisodeTitle,
+  formatImportedSeasonsPhrase,
   importedSeasonNumbers,
   seasonFocusKind,
+  selectPreferredMetadataSeason,
 } from "./utils/multiSeasonEpisodes.js";
 import { buildSeasonOverrideDetails } from "./utils/seasonOverrideDetails.js";
 import type {
@@ -577,19 +581,7 @@ function replacePathFilename(fullPath: string, filename: string) {
 }
 
 function importedEpisodeTitle(row: FilenameRow) {
-  const filename = row.original.replace(/\.[^.]+$/, "");
-  const match = filename.match(
-    /(?:^|[ ._\-])E(?:pisode)?[ ._\-]*0*\d{1,4}[ ._\-]+(.+)$/i,
-  );
-  if (!match) return `Episode ${row.episode}`;
-
-  const title = match[1]
-    .replace(/^[ ._\-]+|[ ._\-]+$/g, "")
-    .replace(/[._]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  return title || `Episode ${row.episode}`;
+  return extractImportedEpisodeTitle(row.original, row.episode);
 }
 
 function metadataSeasonFromTitle(hit: Hit) {
@@ -624,44 +616,6 @@ type ImportedEvidence = {
   lastEpisode: number;
   fileCount: number;
 };
-
-function detectImportedEvidence(rows: FilenameRow[]): ImportedEvidence | null {
-  const included = rows.filter((row) => row.included);
-  if (!included.length) return null;
-
-  const seasons = included
-    .map((row) => detectSeasonFromFilename(row.original))
-    .filter((value): value is number => value !== null);
-  const uniqueSeasons = Array.from(new Set(seasons));
-  if (
-    uniqueSeasons.length !== 1 ||
-    seasons.length < Math.ceil(included.length * 0.6)
-  )
-    return null;
-
-  const episodeNumbers = included
-    .map((row) => row.detectedEpisode || row.episode)
-    .filter((value) => value > 0);
-  if (!episodeNumbers.length) return null;
-
-  const firstName = included[0].original;
-  const title = firstName
-    .replace(/\.[^.]+$/, "")
-    .replace(
-      /(?:^|[ ._\-])S(?:eason)?[ ._\-]*0*\d{1,3}(?:[ ._\-]*E(?:pisode)?[ ._\-]*0*\d{1,4})?.*$/i,
-      "",
-    )
-    .replace(/[._]+/g, " ")
-    .trim();
-
-  return {
-    title,
-    season: uniqueSeasons[0],
-    firstEpisode: Math.min(...episodeNumbers),
-    lastEpisode: Math.max(...episodeNumbers),
-    fileCount: included.length,
-  };
-}
 
 const MINIMUM_MANUAL_UPDATE_FEEDBACK_MS = 700;
 
@@ -837,6 +791,7 @@ export default function App() {
   const episodeLoadRequestRef = useRef(0);
   const importedEpisodeTitlesRef = useRef<Map<string, string>>(new Map());
   const detectedSubtitlesIgnoredRef = useRef(false);
+  const manualTitleRef = useRef(false);
   const folderRefreshPendingRef = useRef(false);
   const folderRefreshRunningRef = useRef(false);
   const windowBlurredRef = useRef(false);
@@ -1205,16 +1160,19 @@ export default function App() {
       cancelled = true;
     };
   }, []);
-  const importedEvidence = useMemo(() => detectImportedEvidence(rows), [rows]);
+  const importedInventory = useMemo(
+    () => buildImportedSeasonInventory(rows, title),
+    [rows, title],
+  );
+  const importedEvidence = importedInventory.primaryEvidence;
   const mismatchKey = selectedHit
     ? `${selectedHit.provider}:${selectedHit.id}:${season}`
     : "";
   const seasonMismatch = Boolean(
-    importedEvidence &&
     selectedHit &&
     filenameTemplateKind(selectedHit.mediaType, selectedHit.contentType) !==
       "movie" &&
-    importedEvidence.season !== season &&
+    evaluateMetadataSeasonMismatch(importedInventory, season) &&
     mismatchOverrideKey !== mismatchKey,
   );
 
@@ -1626,7 +1584,14 @@ export default function App() {
     source: FilenameRow[],
     selectedSeason: number,
     details: SeasonDetail[],
+    seriesHit: Hit | null = selectedHit,
   ) {
+    const stableSeriesHit = seriesHit
+      ? (hits.find(
+          (hit) =>
+            hit.provider === seriesHit.provider && hit.id === seriesHit.id,
+        ) ?? seriesHit)
+      : null;
     return source.map((row) => {
       if (
         (row.absoluteEpisode ?? 0) > 0 &&
@@ -1634,10 +1599,11 @@ export default function App() {
           row.absoluteEpisodeSource === "filename")
       )
         return row;
-      const derived = deriveAbsoluteEpisode(
-        selectedSeason,
+      const derived = deriveSeriesAbsoluteEpisode(
+        effectiveRowSeason(row) || selectedSeason,
         row.episode,
         details,
+        stableSeriesHit,
       );
       return {
         ...row,
@@ -1662,18 +1628,17 @@ export default function App() {
       return "Absolute episode number unavailable";
     }
     const focusedSeason = Math.max(1, season || 1);
-    const hasExplicitSeasons = rows.some(
-      (row) => (row.detectedSeason ?? 0) > 0,
-    );
+    const hasExplicitSeasons = rows.some((row) => effectiveRowSeason(row) > 0);
     const focusedSeasonRows =
       activeTemplateKind !== "movie" && hasExplicitSeasons
         ? (() => {
             const includedForSeason = rows.filter(
-              (row) => row.included && row.detectedSeason === focusedSeason,
+              (row) =>
+                row.included && effectiveRowSeason(row) === focusedSeason,
             );
             return includedForSeason.length
               ? includedForSeason
-              : rows.filter((row) => row.detectedSeason === focusedSeason);
+              : rows.filter((row) => effectiveRowSeason(row) === focusedSeason);
           })()
         : [];
     if (
@@ -1813,6 +1778,53 @@ export default function App() {
     });
     return template.includes("{extension}") ? rendered : `${rendered}.mkv`;
   }, [movieFormat, movieCustomNaming, title, filenameTemplateContext]);
+  async function buildPreviewWithEffectiveSeasons<T extends FilenameRow>(
+    sourceRows: T[],
+    previewTitle: string,
+    previewSeason: number,
+    previewFirst: number,
+    previewFormat: string,
+    previewQuotes: boolean,
+  ): Promise<any> {
+    const previewInput = sourceRows.map((row) => {
+      const effectiveSeason = effectiveRowSeason(row);
+      return effectiveSeason > 0 &&
+        effectiveSeason !== (row.detectedSeason ?? 0)
+        ? { ...row, detectedSeason: effectiveSeason }
+        : row;
+    });
+    const preview = await api.preview(
+      previewInput,
+      previewTitle,
+      previewSeason,
+      previewFirst,
+      previewFormat,
+      previewQuotes,
+    );
+    if (!Array.isArray(preview)) return sourceRows;
+    const sourceByPath = new Map(
+      sourceRows.map((row) => [
+        row.fullPath.replace(/\\/g, "/").toLowerCase(),
+        row,
+      ]),
+    );
+    return preview.map((row: T) => {
+      const original = sourceByPath.get(
+        row.fullPath.replace(/\\/g, "/").toLowerCase(),
+      );
+      return original
+        ? {
+            ...row,
+            detectedSeason: original.detectedSeason,
+            relativeDirectory: original.relativeDirectory,
+            folderKind: original.folderKind,
+            detectedFolderSeason: original.detectedFolderSeason,
+            scanWarning: original.scanWarning,
+          }
+        : row;
+    });
+  }
+
   async function applyFolderResult(
     result: any,
     preserveDetectedSubtitlePreference = false,
@@ -1825,6 +1837,8 @@ export default function App() {
     const providerDetectedSeasonsBeforeImport = detectedSeasons;
     const providerSelectedSeasonBeforeImport = season;
     const providerTitleBeforeImport = title;
+    const preserveManualTitle =
+      manualTitleRef.current && Boolean(providerTitleBeforeImport.trim());
     if (!preserveDetectedSubtitlePreference) {
       detectedSubtitlesIgnoredRef.current = false;
     }
@@ -1839,27 +1853,43 @@ export default function App() {
     );
     const detectedFirstEpisode =
       enrichedRows[0]?.detectedEpisode || enrichedRows[0]?.episode || 1;
-    const detectedSeason = Math.max(1, result.selectedSeason || 1);
-    const importedMediaEvidence = detectImportedEvidence(enrichedRows);
+    const importedMediaInventory = buildImportedSeasonInventory(
+      enrichedRows,
+      result.title,
+    );
+    const detectedSeason =
+      result.selectedSeason > 0
+        ? result.selectedSeason
+        : (importedMediaInventory.seasonNumbers[0] ?? 1);
     const providerSeasonForImportedMedia =
       preserveProviderMetadataOnMediaImport &&
-      importedMediaEvidence &&
-      providerSeasonDetailsBeforeImport.some(
-        (item) => item.season === importedMediaEvidence.season,
-      )
-        ? importedMediaEvidence.season
+      importedMediaInventory.hasExplicitEvidence
+        ? importedMediaInventory.seasonNumbers.includes(
+            providerSelectedSeasonBeforeImport,
+          )
+          ? providerSelectedSeasonBeforeImport
+          : (selectPreferredMetadataSeason(
+              providerSeasonDetailsBeforeImport,
+              importedMediaInventory,
+            ) ?? providerSelectedSeasonBeforeImport)
         : providerSelectedSeasonBeforeImport;
     const previewSeason = preserveProviderMetadataOnMediaImport
       ? providerSeasonForImportedMedia
       : detectedSeason;
+    const nextTitle = preserveProviderMetadataOnMediaImport
+      ? providerTitleBeforeImport
+      : preserveManualTitle
+        ? providerTitleBeforeImport
+        : result.title;
 
     setCanUndo(false);
     setRowsBeforeRename(null);
     setMismatchOverrideKey("");
     setMismatchOpen(false);
     setVerifiedImportedSeason(
-      preserveProviderMetadataOnMediaImport
-        ? (importedMediaEvidence?.season ?? null)
+      preserveProviderMetadataOnMediaImport &&
+        !importedMediaInventory.isMultiSeason
+        ? (importedMediaInventory.primaryEvidence?.season ?? null)
         : null,
     );
     setVerifiedImportedVerification(null);
@@ -1879,25 +1909,40 @@ export default function App() {
     );
 
     setStatus(
-      `Preparing ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} video files...`,
+      nextTitle
+        ? `Preparing ${nextTitle}, Season ${detectedSeason}, ${enrichedRows.length} video files...`
+        : `Preparing ${enrichedRows.length} video files...`,
     );
 
+    const hasResolvedEpisodicRows = enrichedRows.some(
+      (row) =>
+        row.numberingConfidence !== "unresolved" &&
+        row.numberingConfidence !== "metadata-required",
+    );
+    const canPreviewOnImport =
+      Boolean(nextTitle.trim()) &&
+      (!result.needsMetadata || hasResolvedEpisodicRows);
     let finalRows = enrichedRows;
     try {
-      const preview = result.needsMetadata
+      const preview = !canPreviewOnImport
         ? enrichedRows
-        : await api.preview(
+        : await buildPreviewWithEffectiveSeasons(
             rowsWithFilenameTemplateContext(enrichedRows),
-            preserveProviderMetadataOnMediaImport
-              ? providerTitleBeforeImport
-              : result.title,
+            nextTitle,
             previewSeason,
             detectedFirstEpisode,
             activeFormat === "custom" ? activeCustomNaming : activeFormat,
             quotes,
           );
       if (Array.isArray(preview)) {
-        finalRows = preview;
+        finalRows = result.needsMetadata
+          ? preview.map((row: FilenameRow) =>
+              row.numberingConfidence === "unresolved" ||
+              row.numberingConfidence === "metadata-required"
+                ? { ...row, newName: row.original }
+                : row,
+            )
+          : preview;
       }
     } catch {
       finalRows = enrichedRows;
@@ -1916,11 +1961,7 @@ export default function App() {
       setSubtitleCustomLanguage("");
       setSubtitleLanguageOpen(true);
     }
-    setTitle(
-      preserveProviderMetadataOnMediaImport
-        ? providerTitleBeforeImport
-        : result.title,
-    );
+    setTitle(nextTitle);
     setSeason(previewSeason);
     setFirst(detectedFirstEpisode);
     setDetectedSeasons(
@@ -1945,7 +1986,9 @@ export default function App() {
         ? `Imported ${enrichedRows.length} video file${enrichedRows.length === 1 ? "" : "s"} using provider Season ${previewSeason} metadata.`
         : result.needsMetadata
           ? `Selected ${enrichedRows.length} video file. Search metadata to identify the release.`
-          : `Detected ${result.title}, Season ${detectedSeason}, ${enrichedRows.length} video files.`,
+          : nextTitle
+            ? `Detected ${nextTitle}, Season ${detectedSeason}, ${enrichedRows.length} video files.`
+            : `Loaded ${enrichedRows.length} video files. Enter a title to search metadata.`,
     );
   }
 
@@ -1961,6 +2004,7 @@ export default function App() {
       if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
         return;
       }
+      if (rows.length > 0) manualTitleRef.current = false;
       await applyFolderResult(result);
     } catch (error) {
       setStatus(cleanStatusError(error));
@@ -2073,7 +2117,7 @@ export default function App() {
         ]);
         setFolderWatchActive(false);
       } else {
-        const preview = await api.preview(
+        const preview = await buildPreviewWithEffectiveSeasons(
           localizedRows,
           title,
           season,
@@ -2194,6 +2238,7 @@ export default function App() {
     setLibraryReviewPreview(null);
     await api.stopFolderWatch();
     setFolderWatchActive(false);
+    if (rows.length > 0) manualTitleRef.current = false;
     await applyLibraryPreview(selectedPreview);
   }
   function cancelLibraryReview() {
@@ -2576,6 +2621,7 @@ export default function App() {
       if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
         return;
       }
+      if (rows.length > 0) manualTitleRef.current = false;
       await applyFolderResult(result);
     } catch (error) {
       setStatus(cleanStatusError(error));
@@ -2592,6 +2638,7 @@ export default function App() {
     }
     try {
       const result = await api.scanFolder(paths[0]);
+      if (rows.length > 0) manualTitleRef.current = false;
       await applyFolderResult(result);
     } catch (error) {
       recordDiagnostic({
@@ -2689,7 +2736,7 @@ export default function App() {
       let finalRows = mergedRows;
 
       try {
-        const preview = await api.preview(
+        const preview = await buildPreviewWithEffectiveSeasons(
           rowsWithFilenameTemplateContext(mergedRows),
           title || result.title,
           season,
@@ -2823,7 +2870,7 @@ export default function App() {
         seasonOverride,
         seasonDetails,
       );
-      const preview = await api.preview(
+      const preview = await buildPreviewWithEffectiveSeasons(
         rowsWithFilenameTemplateContext(absoluteSource),
         titleOverride,
         seasonOverride,
@@ -2902,6 +2949,7 @@ export default function App() {
     setVerifiedImportedSeason(null);
     setVerifiedImportedVerification(null);
     detectedSubtitlesIgnoredRef.current = false;
+    manualTitleRef.current = false;
     importedEpisodeTitlesRef.current = new Map();
     setRows([]);
     setTitle("");
@@ -3040,7 +3088,8 @@ export default function App() {
     nextHit: Hit,
     details: SeasonDetail[],
   ) {
-    if (detectImportedEvidence(rows)) return null;
+    if (buildImportedSeasonInventory(rows, title).hasExplicitEvidence)
+      return null;
     const imported = rows
       .filter((row) => row.included)
       .map((row) => ({
@@ -3270,6 +3319,7 @@ export default function App() {
         setSearchResult(nextHit.id);
         setSelectedHit(nextHit);
         setPendingHit(nextHit);
+        manualTitleRef.current = false;
         setTitle(filenameTitle);
         setSeason(1);
         setFirst(1);
@@ -3288,11 +3338,11 @@ export default function App() {
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
 
       const nextDetails = Array.isArray(details) ? details : [];
-      const evidence = detectImportedEvidence(rows);
-      const explicitImportedSeason =
-        Object.keys(detectedSeasonCounts(rows, true)).length > 0
-          ? defaultImportedSeason(rows)
-          : null;
+      const inventory = buildImportedSeasonInventory(rows, title);
+      const explicitImportedSeason = selectPreferredMetadataSeason(
+        nextDetails,
+        inventory,
+      );
       const importedSeasonDetail = explicitImportedSeason
         ? nextDetails.find(
             (item: SeasonDetail) => item.season === explicitImportedSeason,
@@ -3326,7 +3376,7 @@ export default function App() {
 
       const nextMismatchKey = `${nextHit.provider}:${nextHit.id}:${nextSeason}`;
       let verification: SeasonVerificationResult | null = null;
-      if (!explicitImportedSeason) {
+      if (!inventory.hasExplicitEvidence) {
         try {
           verification = await verifyAmbiguousImportedSeason(
             nextHit,
@@ -3339,7 +3389,9 @@ export default function App() {
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
       const automaticallyVerifiedSeason = chooseVerifiedSeason(
         nextDetails,
-        explicitImportedSeason ? { season: explicitImportedSeason } : evidence,
+        inventory.hasExplicitEvidence
+          ? { season: inventory.seasonNumbers[0] }
+          : null,
         verification,
       );
       const effectiveSeason = automaticallyVerifiedSeason ?? nextSeason;
@@ -3362,19 +3414,19 @@ export default function App() {
       };
       if (
         !bypassMismatch &&
-        evidence &&
-        evidence.season !== nextSeason &&
+        evaluateMetadataSeasonMismatch(inventory, nextSeason) &&
+        inventory.primaryEvidence &&
         mismatchOverrideKey !== nextMismatchKey
       ) {
         setMismatchVerification(null);
-        setMismatchEvidence(evidence);
+        setMismatchEvidence(inventory.primaryEvidence);
         setMismatchHit(resolvedHit);
         setMismatchSeason(nextSeason);
         setMismatchFromSeasonSelector(false);
         setMetadataDialogOpen(false);
         setMismatchOpen(true);
         setStatus(
-          `Season mismatch: imported files indicate Season ${evidence.season}, but the selected metadata represents Season ${nextSeason}.`,
+          `Season mismatch: imported files contain ${formatImportedSeasonsPhrase(inventory.seasonNumbers)}, but the selected metadata represents Season ${nextSeason}.`,
         );
         return;
       }
@@ -3391,19 +3443,22 @@ export default function App() {
       );
       const resolvedSeasons = Array.from(
         new Set(
-          metadataResolvedRows.map((row) => row.detectedSeason).filter(Boolean),
+          metadataResolvedRows
+            .map((row) => effectiveRowSeason(row))
+            .filter((v) => v >= 1),
         ),
-      ) as number[];
+      );
       const resolvedSeason =
         resolvedSeasons.length === 1 ? resolvedSeasons[0] : effectiveSeason;
       const absoluteRows = rowsWithAbsoluteEpisodes(
         metadataResolvedRows,
         resolvedSeason,
         validNextDetails,
+        nextHit,
       );
       let finalRows = absoluteRows;
       try {
-        const preview = await api.preview(
+        const preview = await buildPreviewWithEffectiveSeasons(
           rowsWithFilenameTemplateContext(absoluteRows),
           filenameTitle,
           resolvedSeason,
@@ -3424,6 +3479,7 @@ export default function App() {
         setSearchResult(nextHit.id);
         setSelectedHit(nextHit);
         setPendingHit(nextHit);
+        manualTitleRef.current = false;
         setTitle(filenameTitle);
         setSeason(resolvedSeason);
         setVerifiedImportedSeason(automaticallyVerifiedSeason);
@@ -3571,7 +3627,7 @@ export default function App() {
         season,
         seasonDetails,
       );
-      const preview = await api.preview(
+      const preview = await buildPreviewWithEffectiveSeasons(
         rowsWithFilenameTemplateContext(absoluteRows),
         title,
         season,
@@ -3607,7 +3663,7 @@ export default function App() {
         }),
       );
       const matched = updated.filter((row) =>
-        maps.titles.get(row.detectedSeason || season)?.has(row.episode),
+        maps.titles.get(effectiveRowSeason(row) || season)?.has(row.episode),
       ).length;
       const loaded = successful.reduce(
         (total, result) => total + result.episodes.length,
@@ -4354,8 +4410,14 @@ export default function App() {
     selectedSeason: number,
     matchedCount?: number,
   ) {
-    const evidence = detectImportedEvidence(rows);
-    if (!evidence || evidence.season === selectedSeason) return null;
+    const inventory = buildImportedSeasonInventory(rows, title);
+    if (
+      !inventory.hasExplicitEvidence ||
+      !inventory.primaryEvidence ||
+      !evaluateMetadataSeasonMismatch(inventory, selectedSeason)
+    )
+      return null;
+    const evidence = inventory.primaryEvidence;
     const selectedCount = rows.filter((row) => row.included).length;
     const selectedDetail = seasonDetails.find(
       (item) => item.season === selectedSeason,
@@ -4369,7 +4431,7 @@ export default function App() {
     );
     const source = mismatchVerification
       ? `episode-title verification indicates Season ${evidence.season}`
-      : `imported files indicate Season ${evidence.season}`;
+      : `imported files indicate ${formatImportedSeasonsPhrase(inventory.seasonNumbers)}`;
     const prefix = `Season override active: ${source}, but Season ${selectedSeason} was selected.`;
     if (episodeCount > 0 && highestEpisode > episodeCount) {
       const unavailable = ` Episode ${highestEpisode} is unavailable because Season ${selectedSeason} has ${episodeCount} episodes.`;
@@ -4402,11 +4464,11 @@ export default function App() {
   function applyApprovedSeason(nextSeason: number, _seasonalHit: Hit | null) {
     setSeason(nextSeason);
     const importedRows = rows.filter(
-      (row) => row.detectedSeason === nextSeason,
+      (row) => effectiveRowSeason(row) === nextSeason,
     );
     if (
       importedRows.length > 0 ||
-      rows.some((row) => (row.detectedSeason ?? 0) > 0)
+      rows.some((row) => effectiveRowSeason(row) > 0)
     ) {
       return;
     }
@@ -4430,18 +4492,16 @@ export default function App() {
       seasonDetails,
     );
 
-    void api
-      .preview(
-        resetTitles,
-        title,
-        nextSeason,
-        first,
-        activeFormat === "custom" ? activeCustomNaming : activeFormat,
-        quotes,
-      )
-      .then((preview: FilenameRow[]) => {
-        setRows(Array.isArray(preview) ? preview : resetTitles);
-      });
+    void buildPreviewWithEffectiveSeasons(
+      resetTitles,
+      title,
+      nextSeason,
+      first,
+      activeFormat === "custom" ? activeCustomNaming : activeFormat,
+      quotes,
+    ).then((preview: FilenameRow[]) => {
+      setRows(Array.isArray(preview) ? preview : resetTitles);
+    });
   }
 
   function updateFirstEpisode(requestedValue: number) {
@@ -4452,20 +4512,18 @@ export default function App() {
 
     setFirst(nextFirst);
 
-    void api
-      .preview(
-        rows,
-        title,
-        season,
-        nextFirst,
-        activeFormat === "custom" ? activeCustomNaming : activeFormat,
-        quotes,
-      )
-      .then((preview: FilenameRow[]) => {
-        if (Array.isArray(preview)) {
-          setRows(preview);
-        }
-      });
+    void buildPreviewWithEffectiveSeasons(
+      rows,
+      title,
+      season,
+      nextFirst,
+      activeFormat === "custom" ? activeCustomNaming : activeFormat,
+      quotes,
+    ).then((preview: FilenameRow[]) => {
+      if (Array.isArray(preview)) {
+        setRows(preview);
+      }
+    });
   }
 
   async function updateEpisodeTitle(index: number, episodeTitle: string) {
@@ -4479,7 +4537,7 @@ export default function App() {
     );
     setRows(nextRows);
     try {
-      const preview = await api.preview(
+      const preview = await buildPreviewWithEffectiveSeasons(
         rowsWithFilenameTemplateContext(nextRows),
         title,
         season,
@@ -4709,7 +4767,10 @@ export default function App() {
                 loadingTitles={episodeTitlesLoading}
                 loadingElapsedSeconds={episodeLoadElapsedSeconds}
                 hasRows={rows.length > 0}
-                onTitleChange={setTitle}
+                onTitleChange={(nextTitle) => {
+                  manualTitleRef.current = Boolean(nextTitle.trim());
+                  setTitle(nextTitle);
+                }}
                 onTitleBlur={() => void rebuild()}
                 onProviderChange={(name) => {
                   const next = providers.find((item) => item.name === name);
@@ -4810,11 +4871,14 @@ export default function App() {
                   }
                   focusedFirstEpisode={(() => {
                     const focused = rows.filter(
-                      (row) => row.included && row.detectedSeason === season,
+                      (row) =>
+                        row.included && effectiveRowSeason(row) === season,
                     );
                     const source = focused.length
                       ? focused
-                      : rows.filter((row) => row.detectedSeason === season);
+                      : rows.filter(
+                          (row) => effectiveRowSeason(row) === season,
+                        );
                     const values = source
                       .map((row) => row.episode || row.detectedEpisode || 0)
                       .filter((value) => value > 0);
@@ -4878,20 +4942,26 @@ export default function App() {
                           const includedForSeason = rows.filter(
                             (row) =>
                               row.included &&
-                              row.detectedSeason === fallbackEvidenceSeason,
+                              effectiveRowSeason(row) ===
+                                fallbackEvidenceSeason,
                           );
                           return includedForSeason.length
                             ? includedForSeason
                             : rows.filter(
                                 (row) =>
-                                  row.detectedSeason === fallbackEvidenceSeason,
+                                  effectiveRowSeason(row) ===
+                                  fallbackEvidenceSeason,
                               );
                         })()
                       : [];
                     const evidenceEpisodes = evidenceSourceRows
                       .map((row) => row.detectedEpisode || row.episode || 0)
                       .filter((value) => value > 0);
-                    const explicitEvidence = detectImportedEvidence(rows);
+                    const explicitInventory = buildImportedSeasonInventory(
+                      rows,
+                      title,
+                    );
+                    const explicitEvidence = explicitInventory.primaryEvidence;
                     const forcedMultiSeasonEvidence =
                       !explicitEvidence &&
                       !requestedSeasonImported &&
@@ -4942,7 +5012,12 @@ export default function App() {
 
                     if (
                       evidence &&
-                      evidence.season !== nextSeason &&
+                      (explicitInventory.hasExplicitEvidence
+                        ? evaluateMetadataSeasonMismatch(
+                            explicitInventory,
+                            nextSeason,
+                          )
+                        : evidence.season !== nextSeason) &&
                       seasonalHit
                     ) {
                       setMismatchVerification(
@@ -5116,7 +5191,7 @@ export default function App() {
                   detectedSeasons={Array.from(
                     new Set(
                       rows
-                        .map((row) => Number(row.detectedSeason) || 0)
+                        .map((row) => effectiveRowSeason(row))
                         .filter((value) => value >= 1),
                     ),
                   ).sort((a, b) => a - b)}
@@ -5214,7 +5289,8 @@ export default function App() {
             ([seasonNumber, fileCount]) => {
               const targetSeason = Number(seasonNumber);
               const seasonRows = rows.filter(
-                (row) => row.included && row.detectedSeason === targetSeason,
+                (row) =>
+                  row.included && effectiveRowSeason(row) === targetSeason,
               );
               const episodes = seasonRows
                 .map((row) => row.detectedEpisode || row.episode || 0)
@@ -5229,8 +5305,9 @@ export default function App() {
           )}
           focusOnly={
             mismatchFromSeasonSelector &&
-            rows.some((row) => (row.detectedSeason ?? 0) > 0)
+            rows.some((row) => effectiveRowSeason(row) > 0)
           }
+          evidenceLabel={importedInventory.evidenceLabel}
           importedMetadata={mismatchImportedMetadata}
           selected={mismatchHit}
           selectedSeason={mismatchSeason}
@@ -5345,7 +5422,7 @@ export default function App() {
               setMismatchFromSeasonSelector(false);
               applyApprovedSeason(mismatchSeason, approvedHit);
               setStatus(
-                rows.some((row) => (row.detectedSeason ?? 0) > 0)
+                rows.some((row) => effectiveRowSeason(row) > 0)
                   ? `Focused Season ${mismatchSeason}. Imported files and title-loading scope remain unchanged.`
                   : (seasonOverrideFooterStatus(mismatchSeason) ??
                       `Continuing with Season ${mismatchSeason}.`),
@@ -5368,7 +5445,7 @@ export default function App() {
                 let finalRows = placeholderRows;
 
                 try {
-                  const preview = await api.preview(
+                  const preview = await buildPreviewWithEffectiveSeasons(
                     rowsWithFilenameTemplateContext(placeholderRows),
                     selectedTitle,
                     mismatchSeason,
