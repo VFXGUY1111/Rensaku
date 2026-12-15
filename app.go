@@ -1229,7 +1229,7 @@ func scanFolderContents(dir string) (ScanResult, error) {
 		}
 	}
 	if len(names) == 0 {
-		return ScanResult{}, errors.New("No supported video files were found directly in the selected folder. Enable “Include media in subfolders” to scan nested folders.")
+		return ScanResult{}, errors.New("No supported video files were found directly in the selected folder. Use “Select folder & subfolders” to scan nested folders.")
 	}
 	sort.Strings(names)
 	paths := make([]string, len(names))
