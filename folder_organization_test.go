@@ -245,3 +245,117 @@ func TestRenameOrganizedReusesMatchingSeriesFolderAndRestoresFolderOnUndo(t *tes
 		t.Fatalf("empty Season 02 folder was not removed: %v", err)
 	}
 }
+func TestOrganizedDestinationDirectorySegmentOverlapAndSafeguards(t *testing.T) {
+	sep := string(filepath.Separator)
+	base := t.TempDir()
+
+	// 1. Existing Jujutsu Kaisen/Season 01 with template Jujutsu Kaisen/Season 01 -> reuse exact directory
+	alreadyOrganized := filepath.Join(base, "Jujutsu Kaisen", "Season 01")
+	if got := organizedDestinationDirectory(alreadyOrganized, filepath.Join("Jujutsu Kaisen", "Season 01")); got != alreadyOrganized {
+		t.Fatalf("already organized = %q, want %q", got, alreadyOrganized)
+	}
+	// Case-insensitive segment match
+	if got := organizedDestinationDirectory(filepath.Join(base, "jujutsu kaisen", "season 01"), filepath.Join("Jujutsu Kaisen", "Season 01")); got != filepath.Join(base, "jujutsu kaisen", "season 01") {
+		t.Fatalf("case-insensitive overlap = %q", got)
+	}
+
+	// 2. Existing Downloads/Season 01 with Jujutsu Kaisen/Season 01 must NOT discard Jujutsu Kaisen
+	downloadsSeason := filepath.Join(base, "Downloads", "Season 01")
+	wantDownloads := filepath.Join(downloadsSeason, "Jujutsu Kaisen", "Season 01")
+	if got := organizedDestinationDirectory(downloadsSeason, filepath.Join("Jujutsu Kaisen", "Season 01")); got != wantDownloads {
+		t.Fatalf("Downloads/Season 01 = %q, want %q", got, wantDownloads)
+	}
+
+	// 3. Partial series name My Jujutsu Kaisen/Season 01 must NOT match Jujutsu Kaisen
+	partial := filepath.Join(base, "My Jujutsu Kaisen", "Season 01")
+	wantPartial := filepath.Join(partial, "Jujutsu Kaisen", "Season 01")
+	if got := organizedDestinationDirectory(partial, filepath.Join("Jujutsu Kaisen", "Season 01")); got != wantPartial {
+		t.Fatalf("partial series = %q, want %q", got, wantPartial)
+	}
+
+	// 4. Three-segment template overlap: TVmaze/Jujutsu Kaisen -> appends only Season 02; TVmaze/Jujutsu Kaisen/Season 02 -> reuses
+	threePartial := filepath.Join(base, "TVmaze", "Jujutsu Kaisen")
+	if got := organizedDestinationDirectory(threePartial, filepath.Join("TVmaze", "Jujutsu Kaisen", "Season 02")); got != filepath.Join(threePartial, "Season 02") {
+		t.Fatalf("3-segment partial = %q", got)
+	}
+	threeFull := filepath.Join(base, "TVmaze", "Jujutsu Kaisen", "Season 02")
+	if got := organizedDestinationDirectory(threeFull, filepath.Join("TVmaze", "Jujutsu Kaisen", "Season 02")); got != threeFull {
+		t.Fatalf("3-segment full = %q", got)
+	}
+
+	// 5. Windows drive root & UNC share prefix isolation (never treated as folder segments)
+	if overlap := folderSegmentOverlap(directoryTailSegments(`C:\`), []string{"C", "Season 01"}); overlap != 0 {
+		t.Fatalf("drive root overlap = %d, want 0", overlap)
+	}
+	if overlap := folderSegmentOverlap(directoryTailSegments(`\\NAS\Anime`), []string{"Anime", "Season 01"}); overlap != 0 {
+		t.Fatalf("UNC share overlap = %d, want 0", overlap)
+	}
+	if segs := directoryTailSegments(`\\NAS\Anime\Jujutsu Kaisen\Season 01`); len(segs) != 2 || segs[0] != "Jujutsu Kaisen" || segs[1] != "Season 01" {
+		t.Fatalf("UNC tail segments = %#v", segs)
+	}
+	_ = sep
+}
+
+func TestRenameOrganizedInAlreadyOrganizedSeasonFolderAndUndo(t *testing.T) {
+	parent := t.TempDir()
+	seasonDir := filepath.Join(parent, "Jujutsu Kaisen", "Season 01")
+	if err := os.MkdirAll(seasonDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	video := filepath.Join(seasonDir, "S01E01 - Ryomen Sukuna.mkv")
+	sub := filepath.Join(seasonDir, "S01E01.en.srt")
+	if err := os.WriteFile(video, []byte("video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sub, []byte("sub"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp("test")
+	app.folder = seasonDir
+	rows := []FileRow{{
+		Original: filepath.Base(video),
+		NewName:  "Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+		FullPath: video,
+		Included: true,
+		SubtitleSidecars: []SubtitleSidecar{{
+			Original: filepath.Base(sub),
+			NewName:  "Jujutsu Kaisen S01 E01 - Ryomen Sukuna.en.srt",
+			FullPath: sub,
+			Language: "en",
+			Matched:  true,
+		}},
+	}}
+	res, err := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Jujutsu Kaisen")
+	if err != nil || len(res.Renamed) != 2 {
+		t.Fatalf("RenameOrganized() = %+v, %v", res, err)
+	}
+	wantVideo := filepath.Join(seasonDir, "Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv")
+	wantSub := filepath.Join(seasonDir, "Jujutsu Kaisen S01 E01 - Ryomen Sukuna.en.srt")
+	if res.Renamed[0].New != wantVideo || res.Renamed[1].New != wantSub {
+		t.Fatalf("unexpected duplicated path: %+v", res.Renamed)
+	}
+	if !sameCleanPath(app.folder, seasonDir) {
+		t.Fatalf("app.folder = %q, want %q", app.folder, seasonDir)
+	}
+	if len(app.undoCreatedDirectories) != 0 {
+		t.Fatalf("expected zero created directories, got %#v", app.undoCreatedDirectories)
+	}
+	if _, err := os.Stat(wantVideo); err != nil {
+		t.Fatalf("renamed video missing: %v", err)
+	}
+	if _, err := os.Stat(wantSub); err != nil {
+		t.Fatalf("renamed subtitle missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(seasonDir, "Jujutsu Kaisen")); !os.IsNotExist(err) {
+		t.Fatalf("duplicated folder was created: %v", err)
+	}
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(video); err != nil {
+		t.Fatalf("original video not restored: %v", err)
+	}
+	if _, err := os.Stat(sub); err != nil {
+		t.Fatalf("original subtitle not restored: %v", err)
+	}
+}

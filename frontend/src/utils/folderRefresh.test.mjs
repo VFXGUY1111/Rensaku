@@ -7,6 +7,8 @@ import {
   mergeFolderRows,
   normalizeFolderPath,
   renderOrganizedDestination,
+  isEmptySubtitleFolderError,
+  resolveOrganizedRelativeSegments,
 } from "./folderRefresh.js";
 
 test("normalizes Windows paths case-insensitively", () => {
@@ -318,6 +320,182 @@ test("blocks invalid folder organization templates", () => {
         },
       ],
     }),
+    false,
+  );
+});
+test("reuses full multi-segment organized path without duplication and guards partial or generic matches", () => {
+  // Already organized Jujutsu Kaisen/Season 01 with template Jujutsu Kaisen/Season 01
+  assert.equal(
+    renderOrganizedDestination("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\Media\\Jujutsu Kaisen\\Season 01\\S01E01.mkv",
+        },
+      ],
+    }),
+    "Jujutsu Kaisen/Season 01",
+  );
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\Media\\Jujutsu Kaisen\\Season 01\\S01E01.mkv",
+        },
+      ],
+    }),
+    false,
+  );
+
+  // Downloads/Season 01 with Jujutsu Kaisen/Season 01 must NOT discard Jujutsu Kaisen
+  assert.equal(
+    renderOrganizedDestination("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\Downloads\\Season 01\\S01E01.mkv",
+        },
+      ],
+    }),
+    "Season 01/Jujutsu Kaisen/Season 01",
+  );
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\Downloads\\Season 01\\S01E01.mkv",
+        },
+      ],
+    }),
+    true,
+  );
+
+  // Partial series name My Jujutsu Kaisen/Season 01 must NOT match Jujutsu Kaisen
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\My Jujutsu Kaisen\\Season 01\\S01E01.mkv",
+        },
+      ],
+    }),
+    true,
+  );
+
+  // Three-segment template overlap
+  assert.equal(
+    renderOrganizedDestination("{provider}/{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\Media\\TVmaze\\Jujutsu Kaisen\\S02E01.mkv",
+        },
+      ],
+    }),
+    "TVmaze/Jujutsu Kaisen/Season 02",
+  );
+  assert.equal(
+    hasPendingFolderOrganization(
+      "{provider}/{series_title}/Season {season:02}",
+      {
+        title: "Jujutsu Kaisen",
+        season: 2,
+        provider: "TVmaze",
+        rows: [
+          {
+            included: true,
+            fullPath:
+              "C:\\Media\\TVmaze\\Jujutsu Kaisen\\Season 02\\S02E01.mkv",
+          },
+        ],
+      },
+    ),
+    false,
+  );
+
+  // Windows drive roots and UNC shares must never match as folder segments
+  assert.deepEqual(
+    resolveOrganizedRelativeSegments("C:\\", "C/Season 01").remainingSegments,
+    ["C", "Season 01"],
+  );
+  assert.deepEqual(
+    resolveOrganizedRelativeSegments("\\\\NAS\\Anime", "Anime/Season 01")
+      .remainingSegments,
+    ["Anime", "Season 01"],
+  );
+  assert.deepEqual(
+    resolveOrganizedRelativeSegments(
+      "\\\\NAS\\Anime\\Jujutsu Kaisen\\Season 01",
+      "Jujutsu Kaisen/Season 01",
+    ).remainingSegments,
+    [],
+  );
+
+  // Matched external subtitle sidecar in another folder still marks organization pending
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\Media\\Jujutsu Kaisen\\Season 01\\S01E01.mkv",
+          subtitleSidecars: [
+            {
+              matched: true,
+              newName: "Jujutsu Kaisen S01 E01.en.ass",
+              fullPath: "C:\\Downloads\\Subs\\S01E01.en.ass",
+            },
+          ],
+        },
+      ],
+    }),
+    true,
+  );
+});
+
+test("isEmptySubtitleFolderError classifies only exact empty subtitle-folder message", () => {
+  assert.equal(
+    isEmptySubtitleFolderError(
+      new Error(
+        "the selected folder does not contain supported subtitle files",
+      ),
+    ),
+    true,
+  );
+  assert.equal(isEmptySubtitleFolderError("Access is denied."), false);
+  assert.equal(
+    isEmptySubtitleFolderError(
+      "the selected folder does not contain supported subtitle files: Access is denied",
+    ),
+    false,
+  );
+  assert.equal(
+    isEmptySubtitleFolderError(
+      "no subtitle files matched the loaded videos; 3 left unchanged",
+    ),
     false,
   );
 });

@@ -44,3 +44,18 @@ export function hasPendingFolderOrganization(
     }>;
   },
 ): boolean;
+export const EMPTY_SUBTITLE_FOLDER_ERROR: string;
+export function isEmptySubtitleFolderError(error: unknown): boolean;
+export function folderSegmentOverlap(
+  baseSegments: string[],
+  targetSegments: string[],
+): number;
+export function resolveOrganizedRelativeSegments(
+  baseDirectory: string,
+  renderedRelative: string,
+): {
+  baseSegments: string[];
+  targetSegments: string[];
+  overlap: number;
+  remainingSegments: string[];
+};

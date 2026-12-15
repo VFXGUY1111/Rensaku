@@ -362,3 +362,82 @@ test("counts subtitle-only rename as actionable", () => {
   assert.equal(plan.counts.subtitleRename, 1);
   assert.equal(plan.counts.actionable, 1);
 });
+test("reuses matching root series or season segments in recursive library organization without duplication", () => {
+  // Series folder selected recursively -> only Season XX appended (never Jujutsu Kaisen/Jujutsu Kaisen)
+  const seriesRootPlan = buildLibraryOrganizationPlan({
+    ...defaults,
+    root: "C:/Anime/Jujutsu Kaisen",
+    rows: [
+      row({
+        original: "Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+        fullPath:
+          "C:/Anime/Jujutsu Kaisen/Season 01/Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+        relativeDirectory: "Season 01",
+        detectedSeason: 1,
+        detectedFolderSeason: 1,
+      }),
+      row({
+        original: "S02E01.mkv",
+        fullPath: "C:/Anime/Jujutsu Kaisen/Downloads/S02E01.mkv",
+        relativeDirectory: "Downloads",
+        detectedSeason: 2,
+      }),
+    ],
+  });
+  assert.equal(seriesRootPlan.rows[0].action, "unchanged");
+  assert.equal(seriesRootPlan.rows[0].relativeDestination, "Season 01");
+  assert.equal(
+    seriesRootPlan.rows[0].proposedPath,
+    "C:/Anime/Jujutsu Kaisen/Season 01/Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+  );
+  assert.equal(seriesRootPlan.rows[1].action, "rename-and-move");
+  assert.equal(seriesRootPlan.rows[1].relativeDestination, "Season 02");
+  assert.equal(
+    seriesRootPlan.rows[1].proposedPath,
+    "C:/Anime/Jujutsu Kaisen/Season 02/Jujutsu Kaisen S02 E01 - Ryomen Sukuna.mkv",
+  );
+
+  // Season folder selected recursively -> reuses root itself
+  const seasonRootPlan = buildLibraryOrganizationPlan({
+    ...defaults,
+    root: "C:/Anime/Jujutsu Kaisen/Season 01",
+    rows: [
+      row({
+        original: "S01E01.mkv",
+        fullPath: "C:/Anime/Jujutsu Kaisen/Season 01/S01E01.mkv",
+        relativeDirectory: ".",
+        detectedSeason: 1,
+        detectedFolderSeason: 1,
+      }),
+    ],
+  });
+  assert.equal(seasonRootPlan.rows[0].action, "rename");
+  assert.equal(seasonRootPlan.rows[0].relativeDestination, ".");
+  assert.equal(
+    seasonRootPlan.rows[0].proposedPath,
+    "C:/Anime/Jujutsu Kaisen/Season 01/Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+  );
+
+  // Partial series folder name must NOT match
+  const partialRootPlan = buildLibraryOrganizationPlan({
+    ...defaults,
+    root: "C:/Anime/My Jujutsu Kaisen/Season 01",
+    rows: [
+      row({
+        original: "S01E01.mkv",
+        fullPath: "C:/Anime/My Jujutsu Kaisen/Season 01/S01E01.mkv",
+        relativeDirectory: ".",
+        detectedSeason: 1,
+        detectedFolderSeason: 1,
+      }),
+    ],
+  });
+  assert.equal(
+    partialRootPlan.rows[0].relativeDestination,
+    "Jujutsu Kaisen/Season 01",
+  );
+  assert.equal(
+    partialRootPlan.rows[0].proposedPath,
+    "C:/Anime/My Jujutsu Kaisen/Season 01/Jujutsu Kaisen/Season 01/Jujutsu Kaisen S01 E01 - Ryomen Sukuna.mkv",
+  );
+});

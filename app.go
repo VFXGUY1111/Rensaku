@@ -820,11 +820,10 @@ func subtitleOnlyRows(paths []string, language string) ScanResult {
 	sort.Ints(seasonList)
 	return ScanResult{Rows: rows, Title: title, Seasons: seasonList, SelectedSeason: selectedSeason, NeedsMetadata: true, SubtitleMatched: len(rows)}
 }
-func (a *App) PickSubtitleFolder(rows []FileRow, language string) (ScanResult, error) {
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Select extracted subtitle folder"})
-	if err != nil || dir == "" {
-		return ScanResult{}, err
-	}
+
+const emptySubtitleFolderErrorMessage = "the selected folder does not contain supported subtitle files"
+
+func loadSubtitleFolder(dir string, rows []FileRow, language string) (ScanResult, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ScanResult{}, err
@@ -836,12 +835,10 @@ func (a *App) PickSubtitleFolder(rows []FileRow, language string) (ScanResult, e
 		}
 	}
 	if len(paths) == 0 {
-		return ScanResult{}, errors.New("the selected folder does not contain supported subtitle files")
+		return ScanResult{}, errors.New(emptySubtitleFolderErrorMessage)
 	}
 	if len(rows) == 0 {
 		result := subtitleOnlyRows(paths, language)
-		a.stopFolderWatcher()
-		a.folder = filepath.Clean(dir)
 		result.WatchFolder = false
 		return result, nil
 	}
@@ -850,6 +847,22 @@ func (a *App) PickSubtitleFolder(rows []FileRow, language string) (ScanResult, e
 		return ScanResult{}, fmt.Errorf("no subtitle files matched the loaded videos; %d left unchanged", unmatched)
 	}
 	return ScanResult{Rows: updated, SubtitleMatched: matched, SubtitleUnmatched: unmatched}, nil
+}
+
+func (a *App) PickSubtitleFolder(rows []FileRow, language string) (ScanResult, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Select extracted subtitle folder"})
+	if err != nil || dir == "" {
+		return ScanResult{}, err
+	}
+	result, err := loadSubtitleFolder(dir, rows, language)
+	if err != nil {
+		return ScanResult{}, err
+	}
+	if len(rows) == 0 {
+		a.stopFolderWatcher()
+		a.folder = filepath.Clean(dir)
+	}
+	return result, nil
 }
 func (a *App) ScanFolder(path string) (ScanResult, error) {
 	path = strings.TrimSpace(path)
@@ -1811,17 +1824,86 @@ func renderFolderTemplate(format string, values map[string]string, season int) (
 	return filepath.Join(cleaned...), nil
 }
 
+var uncSharePrefixPattern = regexp.MustCompile(`^(?:\\\\|//)[^\\/]+[\\/][^\\/]+(?:[\\/]|$)`)
+
+func directoryTailSegments(dir string) []string {
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" || trimmed == "." {
+		return nil
+	}
+	normalized := strings.ReplaceAll(trimmed, `\`, `/`)
+	if vol := filepath.VolumeName(filepath.Clean(trimmed)); vol != "" {
+		volSlash := strings.ReplaceAll(vol, `\`, `/`)
+		normalized = strings.TrimPrefix(normalized, volSlash)
+	} else if match := uncSharePrefixPattern.FindString(normalized); match != "" {
+		normalized = normalized[len(match):]
+	} else if len(normalized) >= 2 && ((normalized[0] >= 'A' && normalized[0] <= 'Z') || (normalized[0] >= 'a' && normalized[0] <= 'z')) && normalized[1] == ':' && (len(normalized) == 2 || normalized[2] == '/') {
+		normalized = normalized[2:]
+	}
+	normalized = strings.Trim(normalized, "/")
+	if normalized == "" {
+		return nil
+	}
+	parts := strings.Split(normalized, "/")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" && part != "." {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func splitRelativeSegments(relative string) []string {
+	normalized := strings.ReplaceAll(strings.TrimSpace(relative), `\`, `/`)
+	if normalized == "" || normalized == "." {
+		return nil
+	}
+	parts := strings.Split(normalized, "/")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" && part != "." {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func folderSegmentOverlap(rootSegments, relSegments []string) int {
+	maxOverlap := len(rootSegments)
+	if len(relSegments) < maxOverlap {
+		maxOverlap = len(relSegments)
+	}
+	for overlap := maxOverlap; overlap > 0; overlap-- {
+		matched := true
+		rootOffset := len(rootSegments) - overlap
+		for i := 0; i < overlap; i++ {
+			if !strings.EqualFold(rootSegments[rootOffset+i], relSegments[i]) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return overlap
+		}
+	}
+	return 0
+}
+
 func organizedDestinationDirectory(root, relative string) string {
 	root = filepath.Clean(root)
-	relative = filepath.Clean(relative)
-	parts := strings.Split(relative, string(os.PathSeparator))
-	if len(parts) > 0 && strings.EqualFold(filepath.Base(root), parts[0]) {
-		if len(parts) == 1 {
-			return root
-		}
-		return filepath.Join(append([]string{root}, parts[1:]...)...)
+	rootSegments := directoryTailSegments(root)
+	relSegments := splitRelativeSegments(relative)
+	if len(relSegments) == 0 {
+		return root
 	}
-	return filepath.Join(root, relative)
+	overlap := folderSegmentOverlap(rootSegments, relSegments)
+	if overlap >= len(relSegments) {
+		return root
+	}
+	return filepath.Join(append([]string{root}, relSegments[overlap:]...)...)
 }
 
 func sameCleanPath(left, right string) bool {

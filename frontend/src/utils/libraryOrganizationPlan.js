@@ -1,5 +1,8 @@
 import { renderTemplatePreview } from "./filenameTemplate.js";
-import { folderOrganizationTemplateError } from "./folderRefresh.js";
+import {
+  folderOrganizationTemplateError,
+  resolveOrganizedRelativeSegments,
+} from "./folderRefresh.js";
 
 export function normalizeOrganizationPath(value) {
   return String(value ?? "")
@@ -53,13 +56,19 @@ function joinPath(...parts) {
     .map((part) => String(part ?? "").replace(/\\/g, "/"))
     .filter(Boolean);
   if (!values.length) return "";
+  if (values.length === 1) {
+    if (/^\/+$/.test(values[0])) return "/";
+    if (/^[A-Za-z]:\/+$/.test(values[0])) return `${values[0].slice(0, 2)}/`;
+  }
   return values
-    .map((value, index) =>
-      index === 0
-        ? value.replace(/\/+$/g, "")
-        : value.replace(/^\/+|\/+$/g, ""),
-    )
-    .filter(Boolean)
+    .map((value, index) => {
+      if (index === 0) {
+        if (/^\/+$/.test(value)) return "";
+        return value.replace(/\/+$/g, "");
+      }
+      return value.replace(/^\/+|\/+$/g, "");
+    })
+    .filter((value, index) => index === 0 || Boolean(value))
     .join("/");
 }
 
@@ -225,13 +234,24 @@ export function buildLibraryOrganizationPlan(options) {
       const proposedName = season
         ? ensureFilenameExtension(renderedName || row.original, extension)
         : row.original;
+      const renderedFolder = season
+        ? renderFolderTemplate(folderTemplate, values)
+        : "";
+      const resolvedFolder =
+        folderOrganizationEnabled && season
+          ? resolveOrganizedRelativeSegments(root, renderedFolder)
+          : null;
       const relativeDestination = folderOrganizationEnabled
         ? season
-          ? renderFolderTemplate(folderTemplate, values)
+          ? resolvedFolder.targetSegments.length
+            ? resolvedFolder.remainingSegments.join("/") || "."
+            : renderedFolder || "."
           : String(row.relativeDirectory || "")
         : String(row.relativeDirectory || ".");
       const destination = folderOrganizationEnabled
-        ? joinPath(root, relativeDestination)
+        ? resolvedFolder && resolvedFolder.targetSegments.length
+          ? joinPath(root, ...resolvedFolder.remainingSegments)
+          : joinPath(root, relativeDestination)
         : sourceDirectory(row.fullPath);
       const proposedPath = joinPath(destination, proposedName);
       const action = conflicts.length
