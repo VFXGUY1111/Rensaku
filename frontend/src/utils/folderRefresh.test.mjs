@@ -499,3 +499,23 @@ test("isEmptySubtitleFolderError classifies only exact empty subtitle-folder mes
     false,
   );
 });
+test("hasPendingFolderOrganization inspects every included video row rather than only the first row", () => {
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "Jujutsu Kaisen",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          fullPath: "C:\\Media\\Jujutsu Kaisen\\Season 01\\S01E01.mkv",
+        },
+        {
+          included: true,
+          fullPath: "C:\\Media\\Unsorted\\S01E02.mkv",
+        },
+      ],
+    }),
+    true,
+  );
+});

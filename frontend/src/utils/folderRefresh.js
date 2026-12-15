@@ -216,17 +216,16 @@ export function hasPendingFolderOrganization(template, values) {
   const includedRows = (Array.isArray(values?.rows) ? values.rows : []).filter(
     (row) => row?.included !== false && row?.fullPath,
   );
-  const firstVideo = includedRows[0];
-  if (!firstVideo) return false;
-  const videoDir = directoryFromFullPath(firstVideo.fullPath);
-  if (!videoDir) return false;
-  const rendered = renderFolderTemplateText(template, values, firstVideo);
-  const { baseSegments, targetSegments, remainingSegments } =
-    resolveOrganizedRelativeSegments(videoDir, rendered);
-  if (!targetSegments.length) return false;
-  if (remainingSegments.length > 0) return true;
-  const videoInfo = splitVolumeAndSegments(videoDir);
+  if (!includedRows.length) return false;
   for (const row of includedRows) {
+    const videoDir = directoryFromFullPath(row.fullPath);
+    if (!videoDir) continue;
+    const rendered = renderFolderTemplateText(template, values, row);
+    const { baseSegments, targetSegments, remainingSegments } =
+      resolveOrganizedRelativeSegments(videoDir, rendered);
+    if (!targetSegments.length) continue;
+    if (remainingSegments.length > 0) return true;
+    const videoInfo = splitVolumeAndSegments(videoDir);
     for (const sidecar of Array.isArray(row?.subtitleSidecars)
       ? row.subtitleSidecars
       : []) {
