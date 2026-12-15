@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"rensaku/internal/libraryscan"
@@ -342,5 +343,19 @@ func TestBuildLibraryScanPreviewSupportsYearBasedMultiSeasonAnime(t *testing.T) 
 	}
 	if opPreview.ScanResult.Title != "One Piece" || !reflect.DeepEqual(opPreview.ScanResult.Seasons, []int{1999, 2000}) || opPreview.ScanResult.NeedsMetadata {
 		t.Fatalf("one piece preview = title %q seasons=%#v needsMetadata=%v", opPreview.ScanResult.Title, opPreview.ScanResult.Seasons, opPreview.ScanResult.NeedsMetadata)
+	}
+}
+func TestScanFolderContentsDirectHintGuidesToSelectFolderAndSubfolders(t *testing.T) {
+	root := t.TempDir()
+	writeLibraryPreviewFile(t, filepath.Join(root, "Season 01", "Show S01E01.mkv"))
+	_, err := scanFolderContents(root)
+	if err == nil {
+		t.Fatal("expected direct folder scan error when videos exist only in subfolders")
+	}
+	if !strings.Contains(err.Error(), "Select folder & subfolders") {
+		t.Fatalf("error = %q, want guidance referencing Select folder & subfolders", err.Error())
+	}
+	if strings.Contains(err.Error(), "Include media in subfolders") {
+		t.Fatalf("error = %q still references removed checkbox label", err.Error())
 	}
 }

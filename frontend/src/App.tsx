@@ -796,7 +796,6 @@ export default function App() {
   const folderRefreshRunningRef = useRef(false);
   const windowBlurredRef = useRef(false);
   const [folderWatchActive, setFolderWatchActive] = useState(false);
-  const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [libraryPreviewRoot, setLibraryPreviewRoot] = useState("");
   const [librarySummary, setLibrarySummary] =
     useState<LibraryScanSummaryType | null>(null);
@@ -5179,8 +5178,6 @@ export default function App() {
               onAddFiles={chooseFiles}
               onAddFolder={chooseFolder}
               onAddSubtitleFolder={chooseSubtitleFolder}
-              includeSubfolders={includeSubfolders}
-              onIncludeSubfoldersChange={setIncludeSubfolders}
               onAddLibraryFolder={chooseLibraryFolder}
             />
 
