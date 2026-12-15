@@ -134,7 +134,6 @@ func buildLibraryScanPreview(root string, options libraryscan.Options) (LibraryS
 func buildLibraryCombinedResult(rows []FileRow, evidence []LibraryScanEvidence, fallbackTitle string) ScanResult {
 	seasons := map[int]bool{}
 	selectedSeason := 1
-	title := ""
 	needsMetadata := false
 	evidenceByPath := make(map[string]LibraryScanEvidence, len(evidence))
 	for _, item := range evidence {
@@ -151,17 +150,11 @@ func buildLibraryCombinedResult(rows []FileRow, evidence []LibraryScanEvidence, 
 		if effectiveSeason > 0 {
 			seasons[effectiveSeason] = true
 		}
-		parsed := parseReleaseFilename(row.Original)
-		if title == "" && parsed.Title != "" {
-			title = parsed.Title
-		}
 		if row.NumberingConfidence == "metadata-required" || row.NumberingConfidence == "unresolved" {
 			needsMetadata = true
 		}
 	}
-	if title == "" {
-		title = fallbackTitle
-	}
+	title := resolveSeriesTitle(rows, fallbackTitle)
 	seasonList := make([]int, 0, len(seasons))
 	for season := range seasons {
 		seasonList = append(seasonList, season)
@@ -175,13 +168,7 @@ func buildLibraryCombinedResult(rows []FileRow, evidence []LibraryScanEvidence, 
 		selectedSeason = 0
 	}
 	sort.Ints(seasonList)
-	return ScanResult{
-		Rows:           rows,
-		Title:          title,
-		Seasons:        seasonList,
-		SelectedSeason: selectedSeason,
-		NeedsMetadata:  needsMetadata,
-	}
+	return ScanResult{Rows: rows, Title: title, Seasons: seasonList, SelectedSeason: selectedSeason, NeedsMetadata: needsMetadata}
 }
 
 func normalizedLibraryDirectory(value string) string {

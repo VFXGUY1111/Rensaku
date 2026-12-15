@@ -60,3 +60,20 @@ func TestClassifyRelativeDirectoryUsesNearestMeaningfulAncestor(t *testing.T) {
 		})
 	}
 }
+func TestClassifyFolderSupportsYearBasedSeasons(t *testing.T) {
+	cases := []struct {
+		name   string
+		season int
+	}{
+		{"Season 1999", 1999},
+		{"Season 2002", 2002},
+		{"S2007", 2007},
+		{"One Piece Season 1999", 1999},
+	}
+	for _, c := range cases {
+		got := ClassifyFolder(c.name)
+		if got.Kind != "season" || got.Season != c.season {
+			t.Fatalf("ClassifyFolder(%q) = %#v, want season %d", c.name, got, c.season)
+		}
+	}
+}

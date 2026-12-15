@@ -64,6 +64,167 @@ export function groupLibraryRows(rows, evidence, root = "") {
       rows: groupedRows,
     }));
 }
+const RELEASE_NOISE_RX =
+  /\s*(?:\[(?:2160p|1080p|720p|480p|4k|uhd|hdr(?:10)?|dv|web(?:-?dl|rip)?|blu-?ray|bdrip|bdremux|hdtv|hevc|h\.?26[45]|x26[45]|av1|vp9|aac(?:\d(?:\.\d)?)?|ddp?(?:\d(?:\.\d)?)?|flac|opus|dual(?:-?audio)?|multi(?:-?subs?)?|[0-9A-F]{8})\]|(?:2160p|1080p|720p|480p|4k|uhd|hdr(?:10)?|web-?dl|webrip|bdrip|bdremux|hdtv|hevc|h\.?26[45]|x26[45]|av1|aac|flac|opus))(?:\s*[-_. ]*)/gi;
+const PURE_SEASON_RX =
+  /^(?:(?:season|s)[ ._-]*0*\d{1,4}|0*\d{1,2}(?:st|nd|rd|th)[ ._-]+season|(?:part|cour)[ ._-]*0*\d{1,2})(?:[ ._-]+(?:part|cour)[ ._-]*0*\d{1,2})?$/i;
+const TRAILING_SEASON_RX =
+  /(?:[ ._-]+(?:season|s)[ ._-]*0*\d{1,4}|[ ._-]+0*\d{1,2}(?:st|nd|rd|th)[ ._-]+season)(?:[ ._-]+(?:part|cour)[ ._-]*0*\d{1,2})?$/i;
+const STRUCTURAL_DIR_RX =
+  /^(?:specials?|ovas?|onas?|extras?|bonus|subbed|dubbed|subs?|dubs?|dual[ ._-]*audio|english|japanese|raws?|bd|blu-?ray|web(?:-?dl|rip)?|dvd|tv|ncop|nced|creditless|trailers?|pvs?|(?:disc|disk|vol(?:ume)?)[ ._-]*0*\d{1,2})$/i;
+const LEADING_EP_STEM_RX =
+  /^(?:0*\d{1,4}(?:[ ._-]*-[ ._-]+.+)?|0*\d{1,4}[ ._]+(?:episode|ep)[ ._-]*0*\d{1,4}.*|s(?:eason)?[ ._-]*0*\d{1,4}[ ._-]*(?:e|ep|episode)[ ._-]*0*\d{1,4}.*|(?:e|ep|episode)[ ._-]*0*\d{1,4}(?:$|[ ._-]+.*))$/i;
+const TRAILING_YEAR_RX = /\s*[\[(]((?:19|20)\d{2})[\])]\s*$/i;
+const GENERIC_DIRS = new Set([
+  "anime",
+  "animes",
+  "tv",
+  "tv shows",
+  "tv show",
+  "series",
+  "shows",
+  "videos",
+  "movies",
+  "films",
+  "media",
+  "library",
+  "downloads",
+  "desktop",
+  "documents",
+  "new folder",
+  "temp",
+  "tmp",
+  "incoming",
+  "completed",
+  "complete",
+  "torrents",
+  "unsorted",
+  "misc",
+  "other",
+  "files",
+  "watch",
+  "test",
+  "tests",
+  "testing",
+]);
+const STRUCTURED_RX = [
+  /(?:^|^(.*?)[ ._-]+)(?:S(?:eason)?[ ._-]*0*\d{1,4}[ ._-]*(?:E|EP|Episode)[ ._-]*0*\d{1,4}|0*\d{1,3}x0*\d{1,4})/i,
+  /(?:^|^(.*?)[ ._-]+)(?:S(?:eason)?[ ._-]*0*\d{1,4})[ ._-]+(?:E(?:pisode)?[ ._-]*)?0*\d{1,4}/i,
+  /(?:^|^(.*?)[ ._-]+)(?:SP|Special|OVA)[ ._-]*0*\d{1,4}/i,
+  /(?:^|^(.*?)[ ._-]+)(?:E|EP|Episode)[ ._-]*0*\d{1,4}/i,
+  /^(.*?)[ ._]*-[ ._]*0*\d{1,4}(?:[ ._-]*-[ ._-]*0*\d{1,4})?(?:v\d+)?(?:[ ._-]|$)/i,
+];
+const normKey = (v) =>
+  String(v ?? "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+const cleanLbl = (v) =>
+  String(v ?? "")
+    .replace(RELEASE_NOISE_RX, " ")
+    .replace(/^\s*\[[^\]]+\]\s*/, "")
+    .replace(/[._]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[ _.-]+|[ _.-]+$/g, "");
+function cleanDirCandidate(name) {
+  const raw = String(name ?? "").trim();
+  if (!raw || raw === "." || /^[A-Za-z]:$/.test(raw))
+    return { title: "", structural: false };
+  let cleaned = cleanLbl(raw.replace(TRAILING_YEAR_RX, ""));
+  if (
+    !cleaned ||
+    PURE_SEASON_RX.test(cleaned) ||
+    STRUCTURAL_DIR_RX.test(cleaned)
+  )
+    return { title: "", structural: true };
+  const stripped = cleaned
+    .replace(TRAILING_SEASON_RX, "")
+    .replace(/[ _.-]+$/g, "")
+    .trim();
+  if (stripped !== cleaned) {
+    if (!stripped) return { title: "", structural: true };
+    cleaned = stripped;
+  }
+  return GENERIC_DIRS.has(normKey(cleaned))
+    ? { title: "", structural: false }
+    : { title: cleaned, structural: false };
+}
+function filenameTitle(name) {
+  const stem = (
+    String(name ?? "")
+      .split(/[\\/]/)
+      .pop() || ""
+  ).replace(/\.[^.]+$/, "");
+  for (const rx of STRUCTURED_RX) {
+    const m = stem.match(rx);
+    if (!m) continue;
+    const c = cleanLbl(m[1] || "");
+    return {
+      matched: true,
+      title:
+        c && !PURE_SEASON_RX.test(c) && !STRUCTURAL_DIR_RX.test(c) ? c : "",
+    };
+  }
+  return { matched: false, title: "" };
+}
+function rowDirSeriesTitle(row, root) {
+  const full = String(row?.fullPath ?? "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .filter(Boolean);
+  const dirs =
+    full.length > 1
+      ? full.slice(0, -1)
+      : [
+          ...String(root ?? "")
+            .replace(/\\/g, "/")
+            .split("/")
+            .filter(Boolean),
+          ...String(row?.relativeDirectory ?? "")
+            .replace(/\\/g, "/")
+            .split("/")
+            .filter((p) => p && p !== "."),
+        ];
+  for (let d = 0, i = dirs.length - 1; d < 4 && i >= 0; d += 1, i -= 1) {
+    if (!dirs[i] || /^[A-Za-z]:$/.test(dirs[i])) return "";
+    const { title, structural } = cleanDirCandidate(dirs[i]);
+    if (title) return title;
+    if (!structural) return "";
+  }
+  return "";
+}
+export function deriveSelectedLibraryTitle(
+  rows,
+  root = "",
+  fallbackTitle = "",
+) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return cleanDirCandidate(fallbackTitle).title;
+  const byKey = new Map();
+  for (const row of list) {
+    const p = filenameTitle(row?.original);
+    let cand = p.title || rowDirSeriesTitle(row, root);
+    if (!cand && list.length === 1 && !p.matched) {
+      const stem = (
+        String(row?.original ?? "")
+          .split(/[\\/]/)
+          .pop() || ""
+      )
+        .replace(/\.[^.]+$/, "")
+        .trim();
+      if (stem && !LEADING_EP_STEM_RX.test(stem)) {
+        const mv = cleanLbl(stem.replace(TRAILING_YEAR_RX, ""));
+        if (mv && !PURE_SEASON_RX.test(mv) && !STRUCTURAL_DIR_RX.test(mv))
+          cand = mv;
+      }
+    }
+    const k = normKey(cand);
+    if (k && !byKey.has(k)) byKey.set(k, cand);
+  }
+  if (byKey.size > 1) return "";
+  if (byKey.size === 1) return [...byKey.values()][0];
+  return cleanDirCandidate(fallbackTitle).title;
+}
 export function buildSelectedLibraryPreview(
   preview,
   selectedPaths,
@@ -94,12 +255,24 @@ export function buildSelectedLibraryPreview(
         (total, row) => total + (row.subtitleSidecars || []).length,
         0,
       );
+  const title = deriveSelectedLibraryTitle(
+    rows,
+    preview.root,
+    preview.scanResult?.title || "",
+  );
+  const needsMetadata = rows.some(
+    (row) =>
+      row.numberingConfidence === "metadata-required" ||
+      row.numberingConfidence === "unresolved",
+  );
   return {
     ...preview,
     evidence,
     summary: { ...preview.summary, videosFound: rows.length },
     scanResult: {
       ...preview.scanResult,
+      title,
+      needsMetadata,
       rows,
       seasons: seasons.length ? seasons : [1],
       selectedSeason:

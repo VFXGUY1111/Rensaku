@@ -6,7 +6,7 @@ export const SEASON_VERIFICATION_THRESHOLDS = Object.freeze({
 
 export function detectSeasonFromFilename(value) {
   const match = String(value ?? "").match(
-    /(?:^|[ ._-])S(?:eason)?[ ._-]*0*(\d{1,3})(?=(?:[ ._-]*E(?:pisode)?[ ._-]*0*\d{1,4})|[ ._-]|$)/i,
+    /(?:^|[ ._-])S(?:eason)?[ ._-]*0*(\d{1,4})(?=(?:[ ._-]*E(?:pisode)?[ ._-]*0*\d{1,4})|[ ._-]|$)/i,
   );
   const season = Number(match?.[1] ?? 0);
   return Number.isInteger(season) && season > 0 ? season : null;
@@ -106,7 +106,7 @@ export function deriveAbsoluteEpisode(season, episode, seasonDetails) {
     return null;
   if (selectedSeason === 1) return localEpisode;
   const regular = new Map(
-    seasonDetails
+    (Array.isArray(seasonDetails) ? seasonDetails : [])
       .filter((item) => Number(item.season) > 0)
       .map((item) => [Number(item.season), Number(item.episodes)]),
   );

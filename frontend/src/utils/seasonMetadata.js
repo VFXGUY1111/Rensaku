@@ -60,7 +60,11 @@ export function multiSeasonEpisodeRangeIssue(
   );
   const groups = new Map();
   for (const row of Array.isArray(rows) ? rows : []) {
-    const rowSeason = Number(row.detectedSeason) || Number(fallbackSeason) || 1;
+    const rowSeason =
+      Number(row.detectedSeason) ||
+      Number(row.detectedFolderSeason) ||
+      Number(fallbackSeason) ||
+      1;
     const group = groups.get(rowSeason) ?? [];
     group.push(row);
     groups.set(rowSeason, group);
