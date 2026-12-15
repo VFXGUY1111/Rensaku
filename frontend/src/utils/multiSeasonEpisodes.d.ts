@@ -92,3 +92,23 @@ export function mismatchDialogEpisodeRangeConflict(options: {
   selectedSeason?: number;
   selectedEpisodeCount?: number;
 }): { lastEpisode: number; season: number } | null;
+export type FilenameTableSeasonSectionItem = {
+  row: FilenameRow;
+  index: number;
+};
+export type FilenameTableSeasonSection = {
+  key: string;
+  season: number;
+  label: string;
+  totalCount: number;
+  selectedCount: number;
+  countLabel: string;
+  items: FilenameTableSeasonSectionItem[];
+};
+export type FilenameTableSeasonSections = {
+  showDividers: boolean;
+  sections: FilenameTableSeasonSection[];
+};
+export function buildFilenameTableSeasonSections(
+  rows: FilenameRow[],
+): FilenameTableSeasonSections;
