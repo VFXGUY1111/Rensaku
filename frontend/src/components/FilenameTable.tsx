@@ -1,4 +1,8 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import {
+  useMemo,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { FolderOpen } from "lucide-react";
 import { AppCheckbox } from "./AppCheckbox";
 import { FilenameTableRow } from "./FilenameTableRow";
@@ -7,6 +11,7 @@ import type {
   FilenameColumnWidths,
   FilenameRow,
 } from "../types/filename";
+import { buildFilenameTableSeasonSections } from "../utils/multiSeasonEpisodes.js";
 
 type FilenameTableProps = {
   rows: FilenameRow[];
@@ -62,6 +67,10 @@ export function FilenameTable({
   onAddMedia,
 }: FilenameTableProps) {
   const hasRows = rows.length > 0;
+  const seasonSections = useMemo(
+    () => buildFilenameTableSeasonSections(rows),
+    [rows],
+  );
   const subtitleOnly = hasRows && rows.every((row) => row.subtitleOnly);
   const tableColumns = `${columnWidths.select}px ${columnWidths.number}px ${columnWidths.original}px ${columnWidths.episode}px minmax(${columnWidths.renamed}px, 1fr)`;
 
@@ -165,6 +174,52 @@ export function FilenameTable({
               </span>
             </span>
           </button>
+        ) : seasonSections.showDividers ? (
+          seasonSections.sections.map((section) => (
+            <div
+              key={section.key}
+              role="group"
+              aria-label={`${section.label}, ${section.countLabel}`}
+              className="w-full! min-w-[var(--table-min-width)]!"
+            >
+              <div
+                role="presentation"
+                draggable={false}
+                className="flex! h-[30px]! w-full! min-w-[var(--table-min-width)]! items-center! border-b! border-[var(--border)]! bg-[color-mix(in_srgb,var(--surface-2)_68%,var(--bg))]! select-none!"
+              >
+                <div className="sticky! left-0! z-[2]! inline-flex! items-center! gap-2! px-[12px]! whitespace-nowrap!">
+                  <span
+                    aria-hidden="true"
+                    className="h-[13px]! w-[2.5px]! shrink-0! rounded-full! bg-[var(--accent)]!"
+                  />
+                  <strong className="text-[11.5px]! font-[650]! tracking-[0.01em]! text-[var(--text)]!">
+                    {section.label}
+                  </strong>
+                  <span
+                    aria-hidden="true"
+                    className="text-[11px]! text-[var(--muted)]!"
+                  >
+                    ·
+                  </span>
+                  <span className="text-[11px]! font-[500]! text-[var(--muted)]!">
+                    {section.countLabel}
+                  </span>
+                </div>
+              </div>
+              <div className="w-full! min-w-[var(--table-min-width)]!">
+                {section.items.map(({ row, index }) => (
+                  <FilenameTableRow
+                    key={row.fullPath}
+                    row={row}
+                    index={index}
+                    showSourceContext={showSourceContext}
+                    onIncludedChange={onToggleRow}
+                    onEpisodeTitleChange={onEpisodeTitleChange}
+                  />
+                ))}
+              </div>
+            </div>
+          ))
         ) : (
           rows.map((row, index) => (
             <FilenameTableRow

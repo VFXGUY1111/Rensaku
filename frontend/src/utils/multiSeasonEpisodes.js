@@ -392,3 +392,48 @@ export function mismatchDialogEpisodeRangeConflict({
   const last = Number(matching.lastEpisode) || 0;
   return last > limit ? { lastEpisode: last, season: target } : null;
 }
+export function buildFilenameTableSeasonSections(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) {
+    return { showDividers: false, sections: [] };
+  }
+  const distinctPositiveSeasons = new Set();
+  for (const row of list) {
+    const season = effectiveRowSeason(row);
+    if (season >= 1) distinctPositiveSeasons.add(season);
+  }
+  if (distinctPositiveSeasons.size < 2) {
+    return { showDividers: false, sections: [] };
+  }
+  const sections = [];
+  let current = null;
+  for (let index = 0; index < list.length; index += 1) {
+    const row = list[index];
+    const season = effectiveRowSeason(row);
+    if (!current || current.season !== season) {
+      current = {
+        key: season >= 1 ? `season-${season}-${index}` : `unresolved-${index}`,
+        season,
+        label:
+          season >= 1
+            ? `Season ${String(season).padStart(2, "0")}`
+            : "Season unresolved",
+        totalCount: 0,
+        selectedCount: 0,
+        countLabel: "",
+        items: [],
+      };
+      sections.push(current);
+    }
+    current.items.push({ row, index });
+    current.totalCount += 1;
+    if (row?.included !== false) current.selectedCount += 1;
+  }
+  for (const section of sections) {
+    section.countLabel =
+      section.selectedCount === section.totalCount
+        ? `${section.totalCount} file${section.totalCount === 1 ? "" : "s"}`
+        : `${section.selectedCount} of ${section.totalCount} selected`;
+  }
+  return { showDividers: true, sections };
+}

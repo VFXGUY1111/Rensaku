@@ -15,6 +15,7 @@ import {
   mismatchDialogEpisodeRangeConflict,
   seasonFocusKind,
   selectPreferredMetadataSeason,
+  buildFilenameTableSeasonSections,
 } from "./multiSeasonEpisodes.js";
 
 test("defaults to the lowest explicitly imported selected season", () => {
@@ -509,4 +510,111 @@ test("mismatchDialogEpisodeRangeConflict avoids cross-season false warnings whil
     }),
     null,
   );
+});
+test("buildFilenameTableSeasonSections omits dividers for empty, single-season, year-single, movie, and ambiguous lists", () => {
+  assert.deepEqual(buildFilenameTableSeasonSections([]), {
+    showDividers: false,
+    sections: [],
+  });
+  assert.equal(
+    buildFilenameTableSeasonSections([
+      { fullPath: "a.mkv", detectedSeason: 1, included: true },
+      { fullPath: "b.mkv", detectedSeason: 1, included: true },
+    ]).showDividers,
+    false,
+  );
+  assert.equal(
+    buildFilenameTableSeasonSections([
+      { fullPath: "a.mkv", detectedSeason: 2004, included: true },
+      { fullPath: "b.mkv", detectedSeason: 2004, included: true },
+    ]).showDividers,
+    false,
+  );
+  assert.equal(
+    buildFilenameTableSeasonSections([
+      {
+        fullPath: "movie.mkv",
+        detectedSeason: 0,
+        detectedFolderSeason: 0,
+        included: true,
+      },
+    ]).showDividers,
+    false,
+  );
+  assert.equal(
+    buildFilenameTableSeasonSections([
+      { fullPath: "e01.mkv", detectedSeason: 0, included: true },
+      { fullPath: "e02.mkv", detectedSeason: 0, included: true },
+    ]).showDividers,
+    false,
+  );
+});
+
+test("buildFilenameTableSeasonSections groups sequential and year-based multi-season rows while preserving order, indices, selection counts, folder evidence, conflicts, and non-contiguous runs", () => {
+  const sequential = [
+    { fullPath: "s1e1.mkv", detectedSeason: 1, included: true },
+    { fullPath: "s1e2.mkv", detectedSeason: 1, included: false },
+    {
+      fullPath: "s2e1.mkv",
+      detectedSeason: 0,
+      detectedFolderSeason: 2,
+      included: true,
+    },
+    {
+      fullPath: "conflict.mkv",
+      detectedSeason: 3,
+      detectedFolderSeason: 1,
+      included: true,
+    },
+  ];
+  const before = structuredClone(sequential);
+  const res = buildFilenameTableSeasonSections(sequential);
+  assert.deepEqual(sequential, before);
+  assert.equal(res.showDividers, true);
+  assert.equal(res.sections.length, 3);
+  assert.equal(res.sections[0].label, "Season 01");
+  assert.equal(res.sections[0].countLabel, "1 of 2 selected");
+  assert.deepEqual(
+    res.sections[0].items.map((i) => i.index),
+    [0, 1],
+  );
+  assert.equal(res.sections[1].label, "Season 02");
+  assert.equal(res.sections[1].countLabel, "1 file");
+  assert.deepEqual(
+    res.sections[1].items.map((i) => i.index),
+    [2],
+  );
+  assert.equal(res.sections[2].label, "Season 03");
+  assert.equal(res.sections[2].items[0].row.detectedFolderSeason, 1);
+  assert.equal(res.sections[2].items[0].index, 3);
+
+  const yearBased = [
+    { fullPath: "2002-1.mkv", detectedSeason: 2002, included: true },
+    { fullPath: "2003-1.mkv", detectedSeason: 2003, included: true },
+  ];
+  const yearRes = buildFilenameTableSeasonSections(yearBased);
+  assert.equal(yearRes.showDividers, true);
+  assert.deepEqual(
+    yearRes.sections.map((s) => s.label),
+    ["Season 2002", "Season 2003"],
+  );
+
+  const nonContiguous = [
+    { fullPath: "a.mkv", detectedSeason: 1, included: true },
+    { fullPath: "b.mkv", detectedSeason: 2, included: true },
+    { fullPath: "c.mkv", detectedSeason: 1, included: true },
+    { fullPath: "d.mkv", detectedSeason: 0, included: true },
+  ];
+  const ncRes = buildFilenameTableSeasonSections(nonContiguous);
+  assert.equal(ncRes.showDividers, true);
+  assert.deepEqual(
+    ncRes.sections.map((s) => [s.label, s.items.map((i) => i.index)]),
+    [
+      ["Season 01", [0]],
+      ["Season 02", [1]],
+      ["Season 01", [2]],
+      ["Season unresolved", [3]],
+    ],
+  );
+  assert.equal(new Set(ncRes.sections.map((s) => s.key)).size, 4);
 });
