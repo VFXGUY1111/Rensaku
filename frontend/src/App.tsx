@@ -72,6 +72,7 @@ import {
   hasPendingFolderOrganization,
   mergeFolderRows,
   renderOrganizedDestination,
+  isEmptySubtitleFolderError,
 } from "./utils/folderRefresh.js";
 import { applySubtitleLanguage } from "./utils/subtitleLanguage.js";
 import { formatElapsedDuration } from "./utils/duration";
@@ -2052,6 +2053,12 @@ export default function App() {
       setSubtitleCustomLanguage("");
       setSubtitleLanguageOpen(true);
     } catch (error) {
+      if (isEmptySubtitleFolderError(error)) {
+        setStatus(
+          "No supported subtitle files were found in the selected folder.",
+        );
+        return;
+      }
       setStatus(
         `Subtitle folder could not be added: ${cleanStatusError(error)}`,
       );
@@ -5543,7 +5550,7 @@ export default function App() {
           duplicateTargets={duplicateRenameTargets}
           onOpenChange={setRenameConfirmOpen}
           conflictBehavior={settings.renameConflictBehavior}
-          folderOrganizationEnabled={settings.folderOrganizationEnabled}
+          folderOrganizationEnabled={pendingFolderOrganization}
           folderOrganizationDestination={renderOrganizedDestination(
             settings.folderOrganizationTemplate,
             { title, season, provider: provider.name, rows },

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -136,5 +137,50 @@ func TestRenameProcessesSubtitleWhenVideoNameIsAlreadyCorrect(t *testing.T) {
 	}
 	if data, err := os.ReadFile(subtitle); err != nil || string(data) != "subtitle" {
 		t.Fatalf("subtitle was not restored: %q, %v", data, err)
+	}
+}
+func TestLoadSubtitleFolderDistinguishesEmptyFolderFromFilesystemErrors(t *testing.T) {
+	emptyDir := t.TempDir()
+	// Put a video and a nested directory with subtitles (direct scan should treat emptyDir as having no supported subtitles).
+	if err := os.WriteFile(filepath.Join(emptyDir, "Episode.mkv"), []byte("video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(emptyDir, "Nested"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(emptyDir, "Nested", "Show.en.srt"), []byte("sub"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, emptyErr := loadSubtitleFolder(emptyDir, nil, "und")
+	if emptyErr == nil || emptyErr.Error() != emptySubtitleFolderErrorMessage {
+		t.Fatalf("empty folder error = %v, want %q", emptyErr, emptySubtitleFolderErrorMessage)
+	}
+
+	// Non-existent folder preserves OS error rather than returning empty-folder sentinel.
+	missingDir := filepath.Join(t.TempDir(), "DoesNotExist")
+	_, missingErr := loadSubtitleFolder(missingDir, nil, "und")
+	if missingErr == nil || strings.Contains(missingErr.Error(), emptySubtitleFolderErrorMessage) {
+		t.Fatalf("missing folder error = %v, should preserve OS error", missingErr)
+	}
+
+	// Regular file instead of directory preserves OS error.
+	fileAsDir := filepath.Join(t.TempDir(), "not-a-dir.txt")
+	if err := os.WriteFile(fileAsDir, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, notDirErr := loadSubtitleFolder(fileAsDir, nil, "und")
+	if notDirErr == nil || strings.Contains(notDirErr.Error(), emptySubtitleFolderErrorMessage) {
+		t.Fatalf("file-as-dir error = %v, should preserve OS error", notDirErr)
+	}
+
+	// Valid subtitle-only folder loads cleanly.
+	subDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(subDir, "Jujutsu Kaisen S01E01.en.srt"), []byte("sub"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := loadSubtitleFolder(subDir, nil, "und")
+	if err != nil || len(res.Rows) != 1 || !res.Rows[0].SubtitleOnly {
+		t.Fatalf("valid subtitle-only result = %+v, %v", res, err)
 	}
 }

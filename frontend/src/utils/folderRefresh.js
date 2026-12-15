@@ -73,19 +73,71 @@ export function folderOrganizationTemplateError(template) {
   return "";
 }
 
-export function renderOrganizedDestination(
+export const EMPTY_SUBTITLE_FOLDER_ERROR =
+  "the selected folder does not contain supported subtitle files";
+
+export function isEmptySubtitleFolderError(error) {
+  const message = String(error ?? "")
+    .replace(/^error:\s*/i, "")
+    .trim()
+    .toLowerCase();
+  return message === EMPTY_SUBTITLE_FOLDER_ERROR;
+}
+
+function splitVolumeAndSegments(dirPath) {
+  const normalized = String(dirPath ?? "")
+    .trim()
+    .replace(/\\/g, "/");
+  if (!normalized || normalized === ".") return { volume: "", segments: [] };
+  let volume = "";
+  let rest = normalized;
+  const uncMatch = normalized.match(/^(\/\/[^/]+\/[^/]+)(.*)$/);
+  if (uncMatch) {
+    volume = uncMatch[1];
+    rest = uncMatch[2];
+  } else {
+    const driveMatch = normalized.match(/^([A-Za-z]:)(.*)$/);
+    if (driveMatch) {
+      volume = driveMatch[1];
+      rest = driveMatch[2];
+    }
+  }
+  const segments = rest
+    .split("/")
+    .map((part) => part.trim())
+    .filter((part) => part && part !== ".");
+  return { volume, segments };
+}
+
+function sanitizeFolderSegment(segment) {
+  return String(segment ?? "")
+    .replace(/[<>:"/\\|?*]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[ .-]+|[ .-]+$/g, "");
+}
+
+function directoryFromFullPath(fullPath) {
+  const normalized = String(fullPath ?? "").replace(/\\/g, "/");
+  const lastSlash = normalized.lastIndexOf("/");
+  if (lastSlash < 0) return "";
+  if (lastSlash === 0) return "/";
+  if (lastSlash === 2 && /^[A-Za-z]:\//.test(normalized)) {
+    return normalized.slice(0, 3);
+  }
+  return normalized.slice(0, lastSlash);
+}
+
+function renderFolderTemplateText(
   template,
-  { title, season, provider, rows },
+  { title, season, provider },
+  firstRow,
 ) {
   const safeTitle = String(title || "Series Title");
   const safeSeason = Math.max(1, Number(season) || 1);
-  const included = (Array.isArray(rows) ? rows : []).find(
-    (row) => row?.included !== false && row?.fullPath,
-  );
-  const templateYear = String(included?.templateYear || "");
-  const templateType = String(included?.templateType || "");
-  const templateLanguage = String(included?.templateLanguage || "");
-  const rendered = String(template || "{series_title}/Season {season:02}")
+  const templateYear = String(firstRow?.templateYear || "");
+  const templateType = String(firstRow?.templateType || "");
+  const templateLanguage = String(firstRow?.templateLanguage || "");
+  return String(template || "{series_title}/Season {season:02}")
     .replaceAll("{series_title}", safeTitle)
     .replaceAll("{title}", safeTitle)
     .replace(/\{season(?::(\d+))?\}/g, (_, width) =>
@@ -97,54 +149,102 @@ export function renderOrganizedDestination(
     .replaceAll("{language}", templateLanguage)
     .replaceAll("\\", "/")
     .replace(/^\/+|\/+$/g, "");
-  const sourcePath = included?.fullPath;
-  const sourceParts = String(sourcePath || "")
-    .replaceAll("\\", "/")
-    .split("/")
-    .filter(Boolean);
-  const sourceFolder = sourceParts.length > 1 ? sourceParts.at(-2) : "";
-  const destinationParts = rendered.split("/").filter(Boolean);
-  if (
-    sourceFolder &&
-    destinationParts.length &&
-    sourceFolder.toLowerCase() === destinationParts[0].toLowerCase()
-  ) {
-    destinationParts.shift();
+}
+
+export function folderSegmentOverlap(baseSegments, targetSegments) {
+  const maxOverlap = Math.min(baseSegments.length, targetSegments.length);
+  for (let overlap = maxOverlap; overlap > 0; overlap -= 1) {
+    const baseOffset = baseSegments.length - overlap;
+    let matched = true;
+    for (let i = 0; i < overlap; i += 1) {
+      if (
+        baseSegments[baseOffset + i].toLowerCase() !==
+        targetSegments[i].toLowerCase()
+      ) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return overlap;
   }
-  return (
-    [sourceFolder, ...destinationParts].filter(Boolean).join("/") || rendered
+  return 0;
+}
+
+export function resolveOrganizedRelativeSegments(
+  baseDirectory,
+  renderedRelative,
+) {
+  const { segments: baseSegments } = splitVolumeAndSegments(baseDirectory);
+  const targetSegments = String(renderedRelative ?? "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((part) => sanitizeFolderSegment(part))
+    .filter((part) => part && part !== "." && part !== "..");
+  const overlap = folderSegmentOverlap(baseSegments, targetSegments);
+  return {
+    baseSegments,
+    targetSegments,
+    overlap,
+    remainingSegments: targetSegments.slice(overlap),
+  };
+}
+
+export function renderOrganizedDestination(
+  template,
+  { title, season, provider, rows },
+) {
+  const included = (Array.isArray(rows) ? rows : []).find(
+    (row) => row?.included !== false && row?.fullPath,
   );
+  const rendered = renderFolderTemplateText(
+    template,
+    { title, season, provider },
+    included,
+  );
+  const sourceDir = directoryFromFullPath(included?.fullPath);
+  const { baseSegments, targetSegments, overlap, remainingSegments } =
+    resolveOrganizedRelativeSegments(sourceDir, rendered);
+  if (!baseSegments.length) {
+    return targetSegments.join("/") || rendered;
+  }
+  const contextSegments = baseSegments.slice(-Math.max(1, overlap));
+  return [...contextSegments, ...remainingSegments].join("/") || rendered;
 }
 
 export function hasPendingFolderOrganization(template, values) {
   if (folderOrganizationTemplateError(template)) return false;
-  const included = (Array.isArray(values?.rows) ? values.rows : []).find(
+  const includedRows = (Array.isArray(values?.rows) ? values.rows : []).filter(
     (row) => row?.included !== false && row?.fullPath,
   );
-  if (!included) return false;
-  const normalizePath = (value) => {
-    let normalized = String(value || "")
-      .replaceAll(String.fromCharCode(92), "/")
-      .toLowerCase();
-    while (normalized.endsWith("/")) normalized = normalized.slice(0, -1);
-    while (normalized.startsWith("/")) normalized = normalized.slice(1);
-    return normalized;
-  };
-  const normalizedFullPath = normalizePath(included.fullPath);
-  const lastSeparator = normalizedFullPath.lastIndexOf("/");
-  if (lastSeparator < 0) return false;
-  const sourceFolderPath = normalizedFullPath.slice(0, lastSeparator);
-  const destinationParts = normalizePath(
-    renderOrganizedDestination(template, values),
-  )
-    .split("/")
-    .filter(Boolean);
-  const sourceFolder = sourceFolderPath.split("/").at(-1) || "";
-  if (destinationParts[0] === sourceFolder) destinationParts.shift();
-  const normalizedDestination = destinationParts.join("/");
-  if (!normalizedDestination) return false;
-  return !(
-    sourceFolderPath === normalizedDestination ||
-    sourceFolderPath.endsWith("/" + normalizedDestination)
-  );
+  if (!includedRows.length) return false;
+  for (const row of includedRows) {
+    const videoDir = directoryFromFullPath(row.fullPath);
+    if (!videoDir) continue;
+    const rendered = renderFolderTemplateText(template, values, row);
+    const { baseSegments, targetSegments, remainingSegments } =
+      resolveOrganizedRelativeSegments(videoDir, rendered);
+    if (!targetSegments.length) continue;
+    if (remainingSegments.length > 0) return true;
+    const videoInfo = splitVolumeAndSegments(videoDir);
+    for (const sidecar of Array.isArray(row?.subtitleSidecars)
+      ? row.subtitleSidecars
+      : []) {
+      if (!sidecar?.matched || !String(sidecar?.newName || "").trim()) continue;
+      if (!sidecar?.fullPath) continue;
+      const sidecarInfo = splitVolumeAndSegments(
+        directoryFromFullPath(sidecar.fullPath),
+      );
+      if (
+        sidecarInfo.volume.toLowerCase() !== videoInfo.volume.toLowerCase() ||
+        sidecarInfo.segments.length !== baseSegments.length ||
+        sidecarInfo.segments.some(
+          (segment, index) =>
+            segment.toLowerCase() !== baseSegments[index].toLowerCase(),
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
