@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestShowPeopleLazyQueryIdentityAndMultipleVoiceActors(t *testing.T) {
@@ -92,7 +94,7 @@ func TestShowPeopleServiceCachingIsolationAndForceRefresh(t *testing.T) {
 		t.Fatalf("expected staff cache untouched; calls=%d err=%v", calls.Load(), err)
 	}
 	// Unsupported provider rejected without network call.
-	_, err = svc.LoadShowPeople(context.Background(), "TVmaze", "42", "characters", 1, false)
+	_, err = svc.LoadShowPeople(context.Background(), "TheMovieDB", "42", "characters", 1, false)
 	var pe *ProviderError
 	if !errors.As(err, &pe) || pe.Code != ErrorUnsupported || calls.Load() != 4 {
 		t.Fatalf("expected ErrorUnsupported without HTTP call; calls=%d err=%#v", calls.Load(), err)
@@ -108,5 +110,219 @@ func TestShowPeopleRejectsWrongMedia(t *testing.T) {
 	p := newAniListWithURL(NewClient(server.Client()), server.URL)
 	if _, err := p.LoadShowPeople(context.Background(), "42", "staff", 1); err == nil || !strings.Contains(err.Error(), "matching") {
 		t.Fatalf("expected identity error: %v", err)
+	}
+}
+func TestShowPeoplePaginationBoundaryPage100And101(t *testing.T) {
+	t.Run("AniList caps HasNextPage at page 100 and rejects page 101", func(t *testing.T) {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			var req struct {
+				Variables map[string]any `json:"variables"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			page := int(req.Variables["page"].(float64))
+			w.Header().Set("Content-Type", "application/json")
+			hasNext := true
+			if page == 100 && r.Header.Get("X-End") == "1" {
+				hasNext = false
+			}
+			_, _ = fmt.Fprintf(w, `{"data":{"Media":{"id":42,"characters":{"pageInfo":{"total":3000,"hasNextPage":%t},"edges":[{"role":"MAIN","node":{"id":%d,"name":{"full":"Char P%d"}}}]}}}}`, hasNext, page, page)
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.aniListURL = server.URL
+
+		p99, err := svc.LoadShowPeople(context.Background(), "AniList", "42", "characters", 99, false)
+		if err != nil || !p99.HasNextPage {
+			t.Fatalf("expected page 99 HasNextPage=true, got %+v (%v)", p99, err)
+		}
+		p100, err := svc.LoadShowPeople(context.Background(), "AniList", "42", "characters", 100, false)
+		if err != nil || p100.HasNextPage {
+			t.Fatalf("expected page 100 with more results to clamp HasNextPage=false, got %+v (%v)", p100, err)
+		}
+		p100End, err := svc.LoadShowPeople(context.Background(), "AniList", "42", "staff", 100, false)
+		if err != nil || p100End.HasNextPage {
+			t.Fatalf("expected page 100 at end HasNextPage=false, got %+v (%v)", p100End, err)
+		}
+		callsBefore101 := calls.Load()
+		_, err101 := svc.LoadShowPeople(context.Background(), "AniList", "42", "characters", 101, false)
+		var pe *ProviderError
+		if !errors.As(err101, &pe) || pe.Code != ErrorBadResponse || calls.Load() != callsBefore101 {
+			t.Fatalf("expected page 101 ErrorBadResponse without HTTP call; calls=%d/%d err=%#v", calls.Load(), callsBefore101, err101)
+		}
+	})
+
+	t.Run("TVmaze caps HasNextPage at page 100 for >2400 and exact 2400 entries and rejects 101", func(t *testing.T) {
+		var moreThan2400 []ShowPerson
+		for i := 1; i <= 2405; i++ {
+			moreThan2400 = append(moreThan2400, ShowPerson{ID: fmt.Sprintf("%d", i), Name: fmt.Sprintf("Actor %d", i)})
+		}
+		exact2400 := moreThan2400[:2400]
+
+		p99 := sliceShowPeoplePage("TVmaze", "42", "characters", 99, 24, moreThan2400)
+		if !p99.HasNextPage || len(p99.People) != 24 {
+			t.Fatalf("expected TVmaze page 99 HasNextPage=true len=24, got hasNext=%t len=%d", p99.HasNextPage, len(p99.People))
+		}
+		p100More := sliceShowPeoplePage("TVmaze", "42", "characters", 100, 24, moreThan2400)
+		if p100More.HasNextPage || len(p100More.People) != 24 {
+			t.Fatalf("expected TVmaze page 100 (>2400) HasNextPage=false len=24, got hasNext=%t len=%d", p100More.HasNextPage, len(p100More.People))
+		}
+		p100Exact := sliceShowPeoplePage("TVmaze", "42", "characters", 100, 24, exact2400)
+		if p100Exact.HasNextPage || len(p100Exact.People) != 24 {
+			t.Fatalf("expected TVmaze page 100 (exact 2400) HasNextPage=false len=24, got hasNext=%t len=%d", p100Exact.HasNextPage, len(p100Exact.People))
+		}
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Fatalf("unexpected HTTP call for page 101: %s", r.URL.Path)
+		}))
+		defer server.Close()
+		svc := NewService(server.Client())
+		svc.tvmazeURL = server.URL
+		_, err101 := svc.LoadShowPeople(context.Background(), "TVmaze", "42", "characters", 101, false)
+		var pe *ProviderError
+		if !errors.As(err101, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("expected TVmaze page 101 ErrorBadResponse, got %#v", err101)
+		}
+	})
+}
+
+func TestTVmazePeopleCachingInvalidationEmptyAndConcurrentSingleflight(t *testing.T) {
+	var castCalls, crewCalls atomic.Int32
+	var emptyMode atomic.Bool
+	var slowCast atomic.Bool
+	castEntered := make(chan struct{}, 2)
+	castRelease := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/shows/48450/cast":
+			n := castCalls.Add(1)
+			if slowCast.Load() {
+				castEntered <- struct{}{}
+				<-castRelease
+			}
+			if emptyMode.Load() {
+				_, _ = w.Write([]byte("[]"))
+				return
+			}
+			var parts []string
+			for i := 1; i <= 30; i++ {
+				parts = append(parts, fmt.Sprintf(`{"person":{"id":%d,"name":"Actor %d v%d"},"character":{"id":%d,"name":"Char %d v%d"},"voice":true}`, i, i, n, 1000+i, i, n))
+			}
+			_, _ = w.Write([]byte("[" + strings.Join(parts, ",") + "]"))
+		case "/shows/48450/crew":
+			n := crewCalls.Add(1)
+			if emptyMode.Load() {
+				_, _ = w.Write([]byte("[]"))
+				return
+			}
+			_, _ = fmt.Fprintf(w, `[{"type":"Director","person":{"id":9,"name":"Director v%d"}}]`, n)
+		case "/shows/48450":
+			_, _ = w.Write([]byte(`{"id":48450,"name":"Jujutsu Kaisen","status":"Running","_embedded":{"seasons":[]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tvmazeURL = server.URL
+
+	// 1. Page 1 and Page 2 reuse cached full people list (1 HTTP call total).
+	p1, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "characters", 1, false)
+	if err != nil || len(p1.People) != 24 || !p1.HasNextPage || p1.Total != 30 {
+		t.Fatalf("unexpected TVmaze cast page 1: %+v (%v)", p1, err)
+	}
+	p2, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "characters", 2, false)
+	if err != nil || len(p2.People) != 6 || p2.HasNextPage || castCalls.Load() != 1 {
+		t.Fatalf("expected TVmaze cast page 2 cache hit; len=%d hasNext=%t calls=%d err=%v", len(p2.People), p2.HasNextPage, castCalls.Load(), err)
+	}
+
+	// Crew is isolated from cast.
+	crew1, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "staff", 1, false)
+	if err != nil || len(crew1.People) != 1 || crewCalls.Load() != 1 {
+		t.Fatalf("unexpected crew1: %+v (%v)", crew1, err)
+	}
+
+	// 2. Force Refresh invalidates only target kind (characters) while leaving crew cached.
+	p1Refreshed, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "characters", 1, true)
+	if err != nil || castCalls.Load() != 2 || !strings.Contains(p1Refreshed.People[0].Name, "v2") {
+		t.Fatalf("expected cast refresh v2; calls=%d first=%+v err=%v", castCalls.Load(), p1Refreshed.People[0], err)
+	}
+	crewAfterCastRefresh, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "staff", 1, false)
+	if err != nil || crewCalls.Load() != 1 || crewAfterCastRefresh.People[0].Name != "Director v1" {
+		t.Fatalf("expected crew cache untouched after cast refresh; calls=%d crew=%+v", crewCalls.Load(), crewAfterCastRefresh)
+	}
+
+	// 3. Show-level invalidation (LoadShowDetails(..., true)) invalidates both people caches.
+	if _, err := svc.LoadShowDetails(context.Background(), "TVmaze", "48450", true); err != nil {
+		t.Fatal(err)
+	}
+	p1AfterShowRefresh, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "characters", 1, false)
+	if err != nil || castCalls.Load() != 3 || !strings.Contains(p1AfterShowRefresh.People[0].Name, "v3") {
+		t.Fatalf("expected show refresh to invalidate TVmaze cast; calls=%d first=%+v err=%v", castCalls.Load(), p1AfterShowRefresh.People, err)
+	}
+	crewAfterShowRefresh, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "staff", 1, false)
+	if err != nil || crewCalls.Load() != 2 || crewAfterShowRefresh.People[0].Name != "Director v2" {
+		t.Fatalf("expected show refresh to invalidate TVmaze crew; calls=%d crew=%+v err=%v", crewCalls.Load(), crewAfterShowRefresh, err)
+	}
+
+	// 4. Empty cast/crew results work cleanly.
+	emptyMode.Store(true)
+	emptyCast, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "characters", 1, true)
+	if err != nil || len(emptyCast.People) != 0 || emptyCast.HasNextPage || emptyCast.Total != 0 {
+		t.Fatalf("expected clean empty cast, got %+v (%v)", emptyCast, err)
+	}
+	emptyCrew, err := svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "staff", 1, true)
+	if err != nil || len(emptyCrew.People) != 0 || emptyCrew.HasNextPage || emptyCrew.Total != 0 {
+		t.Fatalf("expected clean empty crew, got %+v (%v)", emptyCrew, err)
+	}
+
+	// 5. Concurrent requests share singleflight HTTP call.
+	emptyMode.Store(false)
+	if _, err := svc.LoadShowDetails(context.Background(), "TVmaze", "48450", true); err != nil {
+		t.Fatal(err)
+	}
+	_, _, flights := svc.ensureShowStateFor("tvmaze")
+	joined := make(chan struct{}, 1)
+	flights.onJoin = func(_ string, waiters int) {
+		if waiters == 2 {
+			joined <- struct{}{}
+		}
+	}
+	defer func() { flights.onJoin = nil }()
+
+	callsBeforeSF := castCalls.Load()
+	slowCast.Store(true)
+	var wg sync.WaitGroup
+	var r1, r2 ShowPeople
+	var e1, e2 error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		r1, e1 = svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "characters", 1, false)
+	}()
+	select {
+	case <-castEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for singleflight cast request")
+	}
+	go func() {
+		defer wg.Done()
+		r2, e2 = svc.LoadShowPeople(context.Background(), "TVmaze", "48450", "characters", 1, false)
+	}()
+	select {
+	case <-joined:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for second singleflight waiter")
+	}
+	close(castRelease)
+	wg.Wait()
+
+	if e1 != nil || e2 != nil || castCalls.Load() != callsBeforeSF+1 || len(r1.People) != 24 || len(r2.People) != 24 {
+		t.Fatalf("singleflight failed: e1=%v e2=%v calls=%d/%d len1=%d len2=%d", e1, e2, castCalls.Load(), callsBeforeSF+1, len(r1.People), len(r2.People))
 	}
 }

@@ -1,10 +1,22 @@
-import { Calendar, Clock, ExternalLink, Film, Tv } from "lucide-react";
-import { useMemo } from "react";
+import {
+  Calendar,
+  Clock,
+  ExternalLink,
+  Film,
+  LoaderCircle,
+  RefreshCw,
+  Star,
+  Tv,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { MetadataArtwork } from "../MetadataArtwork";
 import { BrowserOpenURL } from "../../wailsjs/wailsjs/runtime/runtime";
 import type { metadata } from "../../wailsjs/wailsjs/go/models";
 import {
+  resolveNativeEpisodesDisplayState,
   filterVerifiedStreamingEpisodes,
   formatDateRange,
+  formatDisplayDate,
   formatEpisodeDuration,
   formatEpisodesCoverage,
   formatNextAiringSummary,
@@ -12,13 +24,38 @@ import {
   formatUnixUTCTimestamp,
   parseStreamingEpisodeTitle,
   safeShowHttpsUrl,
+  resolveSeasonPillBadge,
+  resolveSeasonSummaryEpisodeText,
+  showSectionSupported,
+  type EpisodesSeasonState,
 } from "../../utils/showDetails.js";
 
 type Props = {
   details: metadata.ShowDetails;
+  selectedSeason?: number;
+  episodesState?: EpisodesSeasonState<metadata.ShowEpisode>;
+  episodesBySeason?: Record<string, EpisodesSeasonState<metadata.ShowEpisode>>;
+  episodesRequestExpected?: boolean;
+  onSelectSeason?: (season: number) => void;
+  onRetryEpisodes?: () => void;
 };
 
-export function ShowDetailsEpisodesTab({ details }: Props) {
+export function ShowDetailsEpisodesTab({
+  details,
+  selectedSeason = 0,
+  episodesState,
+  episodesBySeason,
+  episodesRequestExpected = false,
+  onSelectSeason,
+  onRetryEpisodes,
+}: Props) {
+  const isAniList = details.provider.toLowerCase() === "anilist";
+  const seasons = details.seasons ?? [];
+  const activeSeasonSummary = useMemo(
+    () => seasons.find((s) => s.season === selectedSeason),
+    [seasons, selectedSeason],
+  );
+
   const streamingEpisodes = useMemo(
     () => filterVerifiedStreamingEpisodes(details),
     [details],
@@ -80,6 +117,340 @@ export function ShowDetailsEpisodesTab({ details }: Props) {
     }
   }, [nextAiring]);
 
+  const episodesSupported =
+    !isAniList && showSectionSupported(details, "episodes");
+  const {
+    isLoading: isEpisodesLoading,
+    hasError: hasEpisodesError,
+    hasEpisodes: hasNativeEpisodes,
+    showEmpty: showEmptyEpisodes,
+  } = resolveNativeEpisodesDisplayState({
+    isAniList,
+    episodesSupported,
+    episodesState,
+    episodesRequestExpected,
+  });
+  const shouldScheduleSpinner = isEpisodesLoading && !hasNativeEpisodes;
+  const [showDelayedSpinner, setShowDelayedSpinner] = useState(false);
+
+  useEffect(() => {
+    setShowDelayedSpinner(false);
+    if (!shouldScheduleSpinner) return;
+    const timerId = window.setTimeout(() => {
+      setShowDelayedSpinner(true);
+    }, 350);
+    return () => window.clearTimeout(timerId);
+  }, [shouldScheduleSpinner, selectedSeason, details.provider, details.id]);
+
+  if (!isAniList) {
+    const nativeEpisodes = episodesState?.items ?? [];
+
+    const nativeEpisodeCountText = resolveSeasonSummaryEpisodeText(
+      details,
+      activeSeasonSummary,
+      episodesState,
+      undefined,
+      episodesRequestExpected,
+    );
+    const seasonTitle = activeSeasonSummary?.name?.trim()
+      ? activeSeasonSummary.name
+      : selectedSeason > 0
+        ? `Season ${selectedSeason}`
+        : "Episodes";
+    const seasonAired = formatDateRange(
+      activeSeasonSummary?.premiereDate,
+      activeSeasonSummary?.endDate,
+    );
+
+    return (
+      <div className="flex flex-col gap-5">
+        {nextAiring ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--accent)_42%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <Clock className="h-4 w-4 shrink-0 text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]" />
+              <div className="flex flex-col gap-0.5">
+                <strong className="text-[12.5px] font-[650] text-[var(--text)]">
+                  Next Airing: Episode {nextAiring.episode} in{" "}
+                  {nextAiring.countdown}
+                </strong>
+                {formattedNextAiringDate ? (
+                  <span className="text-[11.5px] text-[var(--secondary)] tabular-nums">
+                    Scheduled for {formattedNextAiringDate}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {seasons.length > 0 ? (
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="tablist"
+            aria-label="Select season"
+          >
+            {seasons.map((item) => {
+              const active = item.season === selectedSeason;
+              const cachedSeason = episodesBySeason?.[String(item.season)];
+              const badgeInfo = resolveSeasonPillBadge(
+                details,
+                item,
+                cachedSeason,
+              );
+              return (
+                <button
+                  key={item.id || item.season}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSelectSeason?.(item.season)}
+                  className={`inline-flex! h-[30px]! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
+                    active
+                      ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]! text-[var(--text)]!"
+                      : "border-[var(--border)]! bg-[var(--surface)]! text-[var(--secondary)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
+                  }`}
+                >
+                  <span>Season {item.season}</span>
+                  {badgeInfo.label ? (
+                    <span className="text-[10.5px] text-[var(--muted)]">
+                      ({badgeInfo.label})
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                {seasonTitle} Episodes
+              </span>
+              <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
+                {nativeEpisodeCountText}
+              </strong>
+            </div>
+
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                Runtime
+              </span>
+              <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
+                {formatEpisodeDuration(
+                  details.duration,
+                  details.format,
+                  details.episodes,
+                ) || "Unavailable"}
+              </strong>
+            </div>
+
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                Broadcast Window
+              </span>
+              <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
+                {seasonAired || airedRange || "Unavailable"}
+              </strong>
+            </div>
+
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                Episode Source
+              </span>
+              <strong className="text-[13px] font-[650] text-[var(--text)]">
+                {details.provider}
+              </strong>
+            </div>
+          </div>
+
+          {activeSeasonSummary?.summary ? (
+            <p className="border-t border-[var(--border)] pt-2.5 text-[12px] leading-[1.5] text-[var(--secondary)]">
+              {activeSeasonSummary.summary}
+            </p>
+          ) : null}
+        </div>
+
+        {!episodesSupported ? (
+          <div className="flex max-w-[680px] items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+            <Film className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
+            <div className="flex flex-col gap-1.5">
+              <h3 className="text-[13.5px] font-[650] text-[var(--text)]">
+                Episode Listings Unavailable
+              </h3>
+              <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
+                {details.provider} does not provide episode entries for this
+                title. Browsing Show Details never modifies Rensaku&apos;s
+                selected metadata, season focus, imported files, or Undo state.
+              </p>
+            </div>
+          </div>
+        ) : nativeEpisodes.length > 0 ? (
+          <>
+            {hasEpisodesError ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+                role="alert"
+              >
+                <span>
+                  {episodesState?.error || "Failed to load episodes."}
+                </span>
+                {onRetryEpisodes ? (
+                  <button
+                    type="button"
+                    onClick={onRetryEpisodes}
+                    className="sd-btn"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Retry
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="grid gap-3 md:grid-cols-2">
+              {nativeEpisodes.map((ep, idx) => {
+                const thumbUrl = safeShowHttpsUrl(ep.thumbnail);
+                const epUrl = safeShowHttpsUrl(ep.url);
+                const badge =
+                  ep.number > 0
+                    ? `S${String(ep.season || selectedSeason || 1).padStart(2, "0")}E${String(ep.number).padStart(2, "0")}`
+                    : "Special";
+                const airDateText = ep.airDate
+                  ? formatDisplayDate(ep.airDate)
+                  : ep.airingAt
+                    ? formatUnixDate(ep.airingAt)
+                    : "";
+                const airTimestamp = ep.airingAt
+                  ? formatUnixUTCTimestamp(ep.airingAt)
+                  : undefined;
+
+                const body = (
+                  <>
+                    <div className="relative flex aspect-video w-[142px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-[var(--border)] bg-[var(--panel)] max-[520px]:w-[112px]">
+                      <MetadataArtwork
+                        src={thumbUrl}
+                        alt=""
+                        fallbackVariant="episode"
+                        className="h-full! w-full! rounded-none! border-0! bg-transparent!"
+                      />
+                    </div>
+
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="sd-episode-badge">{badge}</span>
+                        <div className="flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
+                          {ep.score ? (
+                            <span className="inline-flex items-center gap-1 text-[var(--secondary)]">
+                              <Star className="h-3 w-3 text-[var(--muted)]" />
+                              {ep.score}
+                            </span>
+                          ) : null}
+                          {epUrl ? (
+                            <ExternalLink className="h-3 w-3 shrink-0 text-[var(--muted)]" />
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <strong
+                        className="line-clamp-2 text-[12.5px] leading-[1.35] font-[600] text-[var(--text)]"
+                        title={ep.title}
+                      >
+                        {ep.title || `Episode ${ep.number}`}
+                      </strong>
+
+                      {ep.summary ? (
+                        <p className="line-clamp-2 text-[11.5px] leading-[1.45] text-[var(--muted)]">
+                          {ep.summary}
+                        </p>
+                      ) : null}
+
+                      <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--muted)] tabular-nums">
+                        {airDateText ? (
+                          <span
+                            className="inline-flex items-center gap-1 text-[var(--secondary)]"
+                            title={airTimestamp}
+                          >
+                            <Calendar className="h-3 w-3 text-[var(--muted)]" />
+                            {airDateText}
+                          </span>
+                        ) : null}
+                        {airDateText && ep.duration ? (
+                          <span aria-hidden="true">·</span>
+                        ) : null}
+                        {ep.duration ? <span>{ep.duration} min</span> : null}
+                      </div>
+                    </div>
+                  </>
+                );
+
+                if (epUrl) {
+                  return (
+                    <button
+                      key={ep.id || `${badge}-${idx}`}
+                      type="button"
+                      onClick={() => BrowserOpenURL(epUrl)}
+                      className="sd-card-btn items-stretch gap-3"
+                    >
+                      {body}
+                    </button>
+                  );
+                }
+                return (
+                  <div
+                    key={ep.id || `${badge}-${idx}`}
+                    className="flex items-stretch gap-3 rounded-[9px] border border-[var(--border)] bg-[var(--surface)] p-2.5"
+                  >
+                    {body}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : hasEpisodesError ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+            role="alert"
+          >
+            <span>{episodesState?.error || "Failed to load episodes."}</span>
+            {onRetryEpisodes ? (
+              <button
+                type="button"
+                onClick={onRetryEpisodes}
+                className="sd-btn"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry
+              </button>
+            ) : null}
+          </div>
+        ) : isEpisodesLoading && showDelayedSpinner ? (
+          <div
+            className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--muted)]"
+            role="status"
+          >
+            <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+            Loading {seasonTitle} episodes from {details.provider}…
+          </div>
+        ) : showEmptyEpisodes ? (
+          <div className="flex max-w-[680px] items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+            <Film className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
+            <div className="flex flex-col gap-1.5">
+              <h3 className="text-[13.5px] font-[650] text-[var(--text)]">
+                No Episodes Listed for {seasonTitle}
+              </h3>
+              <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
+                {details.provider} did not return episode entries for this
+                season. Browsing Show Details never modifies Rensaku&apos;s
+                selected metadata, season focus, imported files, or Undo state.
+              </p>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {nextAiring ? (
@@ -101,7 +472,6 @@ export function ShowDetailsEpisodesTab({ details }: Props) {
         </div>
       ) : null}
 
-      {/* Clean Structured Release Summary Bar */}
       <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="flex flex-col gap-0.5">
@@ -154,7 +524,6 @@ export function ShowDetailsEpisodesTab({ details }: Props) {
         </p>
       </div>
 
-      {/* Streaming Episodes Grid with Verified Air Date + Runtime */}
       {streamingEpisodes.length > 0 ? (
         <section className="flex flex-col gap-3">
           <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
@@ -174,16 +543,12 @@ export function ShowDetailsEpisodesTab({ details }: Props) {
               const cardBody = (
                 <>
                   <div className="relative flex aspect-video w-[142px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-[var(--border)] bg-[var(--panel)] max-[520px]:w-[112px]">
-                    {thumbUrl ? (
-                      <img
-                        src={thumbUrl}
-                        alt=""
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <Tv className="h-5 w-5 text-[var(--muted)]" />
-                    )}
+                    <MetadataArtwork
+                      src={thumbUrl}
+                      alt=""
+                      fallbackVariant="episode"
+                      className="h-full! w-full! rounded-none! border-0! bg-transparent!"
+                    />
                   </div>
 
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">

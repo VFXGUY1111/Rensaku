@@ -1433,6 +1433,16 @@ func (a *App) LoadShowDetails(providerName, id string, forceRefresh bool) (metad
 	return a.metadata.LoadShowDetails(a.metadataContext(), providerName, id, forceRefresh)
 }
 
+// LoadShowEpisodes lazily retrieves episodes for one season without mutating app state.
+func (a *App) LoadShowEpisodes(providerName, id, seasonID string, season int, forceRefresh bool) (metadata.ShowEpisodes, error) {
+	return a.metadata.LoadShowEpisodes(a.metadataContext(), providerName, id, seasonID, season, forceRefresh)
+}
+
+// LoadArtworkDataURL loads a validated TVmaze artwork data URL fallback when WebView2 fails or stalls.
+func (a *App) LoadArtworkDataURL(rawURL string) (string, error) {
+	return a.metadata.LoadArtworkDataURL(a.metadataContext(), rawURL)
+}
+
 func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error) {
 	return a.metadata.LoadSeasonDetails(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
 }

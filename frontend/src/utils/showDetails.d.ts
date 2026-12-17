@@ -111,9 +111,11 @@ export function pushShowNav(
   id: string,
   title?: string,
 ): ShowNavEntry[];
-export function popShowNav(stack: ShowNavEntry[]): {
-  stack: ShowNavEntry[];
-  previous: ShowNavEntry | null;
+export function popShowNav<T extends ShowNavEntry = ShowNavEntry>(
+  stack: T[],
+): {
+  stack: T[];
+  previous: T | null;
 };
 export function updateShowNavTitle(
   stack: ShowNavEntry[],
@@ -187,8 +189,13 @@ export function formatEpisodeDuration(
 export function safeShowPortraitUrl(raw?: string): string | undefined;
 export function resolveEpisodesTabCount(
   details?: {
+    status?: string;
     episodes?: number;
     format?: string;
+    seasons?: Array<{
+      episodeCount?: number;
+      episodeCountProvisional?: boolean;
+    }>;
     streamingEpisodes?: unknown[];
     airingSchedule?: unknown[];
   } | null,
@@ -202,3 +209,251 @@ export function formatEpisodesCoverage(
   scheduleTitle: string;
   summaryNote: string;
 };
+
+export type ProviderShowNavEntry = {
+  provider: string;
+  id: string;
+  title: string;
+};
+export type EpisodesSeasonState<TEpisode = unknown> = {
+  status: PeopleLoadStatus;
+  items: TEpisode[];
+  error: string;
+  requestId: number;
+};
+export type ProviderShowCacheEntry<
+  TDetails = unknown,
+  TPerson = unknown,
+  TEpisode = unknown,
+> = ShowCacheEntry<TDetails, TPerson> & {
+  provider: string;
+  episodesBySeason: Record<string, EpisodesSeasonState<TEpisode>>;
+};
+export function showEntryKey(provider?: string, id?: string): string;
+export function formatShowScoreBadge(
+  score?: number,
+  scoreScale?: number,
+  provider?: string,
+): string;
+export function showSectionSupported(
+  details:
+    | {
+        attribution?: { sections?: Record<string, { supported?: boolean }> };
+        provider?: string;
+      }
+    | null
+    | undefined,
+  sectionKey: string,
+): boolean;
+export function showPeopleLabels(
+  details: { provider?: string; format?: string } | null | undefined,
+): {
+  charactersTab: string;
+  staffTab: string;
+  defaultPerformer: string;
+  emptyCharacters: string;
+  emptyStaff: string;
+};
+export function pickInitialShowSeason(
+  seasons: Array<{ season: number }> | undefined,
+  focusedSeason?: number,
+): number;
+export function createEmptyEpisodesState<
+  TEpisode = unknown,
+>(): EpisodesSeasonState<TEpisode>;
+export function beginEpisodesRequest<TEpisode>(
+  state: EpisodesSeasonState<TEpisode> | undefined,
+  requestId: number,
+): EpisodesSeasonState<TEpisode>;
+export function completeEpisodesRequest<TEpisode>(
+  state: EpisodesSeasonState<TEpisode> | undefined,
+  payload: {
+    provider?: string;
+    id?: string;
+    season?: number;
+    episodes?: TEpisode[];
+  },
+  requestId: number,
+  expectedId?: string,
+  expectedSeason?: number,
+  expectedProvider?: string,
+): EpisodesSeasonState<TEpisode>;
+export function failEpisodesRequest<TEpisode>(
+  state: EpisodesSeasonState<TEpisode> | undefined,
+  errorMessage: string,
+  requestId: number,
+): EpisodesSeasonState<TEpisode>;
+export function createEmptyProviderShowEntry<
+  TDetails = unknown,
+  TPerson = unknown,
+  TEpisode = unknown,
+>(
+  provider: string,
+  id: string,
+): ProviderShowCacheEntry<TDetails, TPerson, TEpisode>;
+export function pushProviderShowNav(
+  stack: ProviderShowNavEntry[],
+  provider: string,
+  id: string,
+  title?: string,
+): ProviderShowNavEntry[];
+export function updateProviderShowNavTitle(
+  stack: ProviderShowNavEntry[],
+  provider: string,
+  id: string,
+  title: string,
+): ProviderShowNavEntry[];
+export const ARTWORK_RETRY_DELAYS_MS: readonly number[];
+export function canRetryArtworkUrl(url?: string, attempt?: number): boolean;
+export function nextArtworkRetryDelay(
+  url?: string,
+  attempt?: number,
+): number | null;
+export const TVMAZE_ARTWORK_STALL_MS: number;
+export type ArtworkLifecycleState = {
+  src: string;
+  fallbackSrc: string;
+  candidate: string;
+  usingFallbackSrc: boolean;
+  generation: number;
+  retryAttempt: number;
+  retrying: boolean;
+  loaded: boolean;
+  cachedInstant: boolean;
+  failed: boolean;
+  fallbackAttempted: boolean;
+  fallbackInFlight: boolean;
+  directErroredDuringFallback: boolean;
+};
+export type ArtworkLifecycleEvent =
+  | { type: "SOURCE_CHANGED"; src?: string; fallbackSrc?: string }
+  | { type: "DIRECT_LOAD"; generation: number; syncCacheHit?: boolean }
+  | { type: "DIRECT_ERROR"; generation: number }
+  | { type: "RETRY_TIMER_FIRED"; generation: number }
+  | { type: "STALL_TIMEOUT"; generation: number }
+  | { type: "FALLBACK_SUCCESS"; generation: number; dataUrl?: string }
+  | { type: "FALLBACK_FAILED"; generation: number };
+export function isTVmazeArtworkFallbackUrl(url?: string): boolean;
+export function shouldTriggerArtworkStallFallback(options: {
+  url?: string;
+  loaded?: boolean;
+  failed?: boolean;
+  fallbackRequested?: boolean;
+}): boolean;
+export function canApplyArtworkFallbackResult(options: {
+  activeGeneration: number;
+  requestGeneration: number;
+  loaded: boolean;
+}): boolean;
+export function createArtworkLifecycleState(
+  src?: string,
+  fallbackSrc?: string,
+): ArtworkLifecycleState;
+export function transitionArtworkState(
+  state: ArtworkLifecycleState,
+  event: ArtworkLifecycleEvent,
+): ArtworkLifecycleState;
+export function isTVmazeSeasonComplete(
+  details:
+    | {
+        status?: string;
+        seasons?: Array<{ season?: number }>;
+        nextAiring?: { episode?: number };
+      }
+    | null
+    | undefined,
+  seasonSummary:
+    | {
+        season?: number;
+        episodeCount?: number;
+        episodeCountProvisional?: boolean;
+        endDate?: string;
+      }
+    | null
+    | undefined,
+  cachedEpisodes?: Array<{ number?: number; type?: string; airDate?: string }>,
+  nowMs?: number,
+): boolean;
+export function resolveSeasonPillBadge(
+  details:
+    | {
+        status?: string;
+        seasons?: Array<{ season?: number }>;
+        nextAiring?: { episode?: number };
+      }
+    | null
+    | undefined,
+  seasonSummary:
+    | {
+        season?: number;
+        episodeCount?: number;
+        episodeCountProvisional?: boolean;
+        endDate?: string;
+      }
+    | null
+    | undefined,
+  cachedSeasonState:
+    | EpisodesSeasonState<{ number?: number; type?: string; airDate?: string }>
+    | undefined,
+  nowMs?: number,
+): { count: number; provisional: boolean; label: string };
+export function resolveSeasonSummaryEpisodeText(
+  details:
+    | {
+        status?: string;
+        seasons?: Array<{ season?: number }>;
+        nextAiring?: { episode?: number };
+      }
+    | null
+    | undefined,
+  seasonSummary:
+    | {
+        season?: number;
+        episodeCount?: number;
+        episodeCountProvisional?: boolean;
+        endDate?: string;
+      }
+    | null
+    | undefined,
+  cachedSeasonState:
+    | EpisodesSeasonState<{ number?: number; type?: string; airDate?: string }>
+    | undefined,
+  nowMs?: number,
+  requestExpected?: boolean,
+): string;
+export function formatSeasonOverviewEpisodeLabel(
+  seasonSummary:
+    | {
+        season?: number;
+        episodeCount?: number;
+        episodeCountProvisional?: boolean;
+        endDate?: string;
+      }
+    | null
+    | undefined,
+  details?: {
+    status?: string;
+    seasons?: Array<{ season?: number }>;
+    nextAiring?: { episode?: number };
+  } | null,
+  nowMs?: number,
+): string;
+export function resolveNativeEpisodesDisplayState(options?: {
+  isAniList?: boolean;
+  episodesSupported?: boolean;
+  episodesState?: EpisodesSeasonState<unknown>;
+  episodesRequestExpected?: boolean;
+}): {
+  isLoading: boolean;
+  hasError: boolean;
+  hasEpisodes: boolean;
+  showEmpty: boolean;
+};
+export function isShowDetailsSupportedForHit(
+  selectedHit: { provider?: string } | null | undefined,
+  providers?: Array<{
+    value?: string;
+    name?: string;
+    supportsShowDetails?: boolean;
+  }>,
+): boolean;

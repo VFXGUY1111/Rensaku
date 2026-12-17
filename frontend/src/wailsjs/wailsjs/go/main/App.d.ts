@@ -31,6 +31,8 @@ export function HasSavedAniDBSessionPassword():Promise<boolean>;
 
 export function InspectLibraryOrganizationPlan(arg1:string,arg2:Array<main.OrganizationPlanCandidate>,arg3:string):Promise<main.OrganizationPlanInspection>;
 
+export function LoadArtworkDataURL(arg1:string):Promise<string>;
+
 export function LoadEpisodes(arg1:string,arg2:string,arg3:number):Promise<Array<metadata.EpisodeInfo>>;
 
 export function LoadSeasonDetails(arg1:string,arg2:string):Promise<Array<metadata.SeasonDetail>>;
@@ -40,6 +42,8 @@ export function LoadSeasons(arg1:string,arg2:string):Promise<Array<number>>;
 export function LoadSettings():Promise<main.Settings>;
 
 export function LoadShowDetails(arg1:string,arg2:string,arg3:boolean):Promise<metadata.ShowDetails>;
+
+export function LoadShowEpisodes(arg1:string,arg2:string,arg3:string,arg4:number,arg5:boolean):Promise<metadata.ShowEpisodes>;
 
 export function LoadShowPeople(arg1:string,arg2:string,arg3:string,arg4:number,arg5:boolean):Promise<metadata.ShowPeople>;
 

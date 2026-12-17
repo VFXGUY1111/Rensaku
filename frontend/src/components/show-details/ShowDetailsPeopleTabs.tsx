@@ -36,17 +36,24 @@ export function ShowPersonAvatar({
 
 type Props = {
   state: PeopleTabState<metadata.ShowPerson>;
+  defaultPerformerLabel?: string;
+  itemNoun?: string;
+  emptyMessage?: string;
   onLoadMore: (nextPage: number) => void;
   onRetry: () => void;
 };
 
 export function ShowDetailsCharactersTab({
   state,
+  defaultPerformerLabel = "Japanese VA",
+  itemNoun = "character",
+  emptyMessage = "No character entries were returned.",
   onLoadMore,
   onRetry,
 }: Props) {
   const nextPage = nextPeoplePageToLoad(state);
   const isLoading = state.status === "loading";
+  const sectionNoun = itemNoun === "character" ? "characters" : "cast";
 
   return (
     <div className="flex flex-col gap-4">
@@ -65,7 +72,7 @@ export function ShowDetailsCharactersTab({
       {state.items.length > 0 ? (
         <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)] tabular-nums">
           <span>
-            Showing {state.items.length} character
+            Showing {state.items.length} {itemNoun}
             {state.items.length === 1 ? "" : "s"}
             {state.hasNextPage ? " · More available" : ""}
           </span>
@@ -133,7 +140,7 @@ export function ShowDetailsCharactersTab({
                       className="text-[10px] text-[var(--muted)]"
                       title={allVaNames}
                     >
-                      Japanese VA
+                      {va.performerLabel || defaultPerformerLabel}
                       {extraVaCount > 0 ? ` (+${extraVaCount} more)` : ""}
                     </span>
                   </div>
@@ -145,7 +152,9 @@ export function ShowDetailsCharactersTab({
                 </div>
               ) : (
                 <div className="grid place-items-center border-l border-[var(--border)] pl-3 text-[11px] text-[var(--muted)] max-[560px]:border-t max-[560px]:border-l-0 max-[560px]:pt-2.5 max-[560px]:pl-0">
-                  No JP VA listed
+                  {defaultPerformerLabel === "Japanese VA"
+                    ? "No JP VA listed"
+                    : "No performer listed"}
                 </div>
               )}
             </div>
@@ -159,14 +168,12 @@ export function ShowDetailsCharactersTab({
           role="status"
         >
           <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
-          Loading characters…
+          Loading {sectionNoun}…
         </div>
       ) : null}
 
       {state.status === "ready" && state.items.length === 0 ? (
-        <p className="text-[12.5px] text-[var(--muted)]">
-          No character entries were returned by AniList.
-        </p>
+        <p className="text-[12.5px] text-[var(--muted)]">{emptyMessage}</p>
       ) : null}
 
       {nextPage !== null ? (
@@ -176,7 +183,7 @@ export function ShowDetailsCharactersTab({
             onClick={() => onLoadMore(nextPage)}
             className="sd-btn"
           >
-            Load more characters
+            Load more {sectionNoun}
           </button>
         </div>
       ) : null}
@@ -184,9 +191,16 @@ export function ShowDetailsCharactersTab({
   );
 }
 
-export function ShowDetailsStaffTab({ state, onLoadMore, onRetry }: Props) {
+export function ShowDetailsStaffTab({
+  state,
+  itemNoun = "staff credit",
+  emptyMessage = "No staff entries were returned.",
+  onLoadMore,
+  onRetry,
+}: Props) {
   const nextPage = nextPeoplePageToLoad(state);
   const isLoading = state.status === "loading";
+  const sectionNoun = itemNoun === "staff credit" ? "staff" : "crew";
 
   return (
     <div className="flex flex-col gap-4">
@@ -205,7 +219,7 @@ export function ShowDetailsStaffTab({ state, onLoadMore, onRetry }: Props) {
       {state.items.length > 0 ? (
         <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)] tabular-nums">
           <span>
-            Showing {state.items.length} staff credit
+            Showing {state.items.length} {itemNoun}
             {state.items.length === 1 ? "" : "s"}
             {state.hasNextPage ? " · More available" : ""}
           </span>
@@ -254,14 +268,12 @@ export function ShowDetailsStaffTab({ state, onLoadMore, onRetry }: Props) {
           role="status"
         >
           <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
-          Loading staff…
+          Loading {sectionNoun}…
         </div>
       ) : null}
 
       {state.status === "ready" && state.items.length === 0 ? (
-        <p className="text-[12.5px] text-[var(--muted)]">
-          No production staff credits were returned by AniList.
-        </p>
+        <p className="text-[12.5px] text-[var(--muted)]">{emptyMessage}</p>
       ) : null}
 
       {nextPage !== null ? (
@@ -271,7 +283,7 @@ export function ShowDetailsStaffTab({ state, onLoadMore, onRetry }: Props) {
             onClick={() => onLoadMore(nextPage)}
             className="sd-btn"
           >
-            Load more staff
+            Load more {sectionNoun}
           </button>
         </div>
       ) : null}

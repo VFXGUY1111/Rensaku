@@ -5,6 +5,7 @@ import { ShowPersonAvatar } from "./ShowDetailsPeopleTabs";
 import { BrowserOpenURL } from "../../wailsjs/wailsjs/runtime/runtime";
 import type { metadata } from "../../wailsjs/wailsjs/go/models";
 import {
+  formatSeasonOverviewEpisodeLabel,
   categorizeExternalLinks,
   formatCountryOfOrigin,
   formatDateRange,
@@ -21,12 +22,14 @@ import {
 type Props = {
   details: metadata.ShowDetails;
   onNavigateAnime: (id: string, title: string) => void;
-  onSelectTab: (tab: "related" | "characters" | "sources") => void;
+  onSelectSeason?: (season: number) => void;
+  onSelectTab: (tab: "related" | "characters" | "sources" | "episodes") => void;
 };
 
 export function ShowDetailsOverviewTab({
   details,
   onNavigateAnime,
+  onSelectSeason,
   onSelectTab,
 }: Props) {
   const [showFullSynopsis, setShowFullSynopsis] = useState(false);
@@ -72,7 +75,20 @@ export function ShowDetailsOverviewTab({
   const airedLabel = formatDateRange(details.startDate, details.endDate);
   const sourceLabel = formatShowEnumLabel(details.source);
   const originLabel = formatCountryOfOrigin(details.countryOfOrigin);
-  const anilistUrl = safeShowHttpsUrl(details.url);
+  const providerUrl = safeShowHttpsUrl(details.url);
+  const providerName = details.provider || "AniList";
+  const isAniList = providerName.toLowerCase() === "anilist";
+  const seasons = details.seasons ?? [];
+  const networks = details.networks ?? [];
+  const confirmedEpisodesCount = seasons.reduce(
+    (sum, s) => sum + (s.episodeCount || 0),
+    0,
+  );
+  const episodesSummaryText = details.episodes
+    ? String(details.episodes)
+    : confirmedEpisodesCount > 0
+      ? `${confirmedEpisodesCount}+`
+      : "Unknown";
   const malUrl =
     details.idMal && details.idMal > 0
       ? `https://myanimelist.net/anime/${details.idMal}`
@@ -213,85 +229,145 @@ export function ShowDetailsOverviewTab({
           </section>
         ) : null}
 
-        <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-              Tags
-            </h3>
-            {tagState.spoilerCount > 0 ? (
+        {seasons.length > 0 ? (
+          <section className="flex flex-col gap-3 border-t border-[var(--border)] pt-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+                Seasons ({seasons.length})
+              </h3>
               <button
                 type="button"
-                aria-pressed={showSpoilerTags}
-                onClick={() => setShowSpoilerTags((v) => !v)}
-                className="sd-pill-btn"
+                onClick={() => onSelectTab("episodes")}
+                className="sd-link-btn"
               >
-                <ShieldAlert className="h-3 w-3" />
-                {showSpoilerTags
-                  ? "Hide spoiler tags"
-                  : `Show ${tagState.spoilerCount} spoiler tag${tagState.spoilerCount === 1 ? "" : "s"}`}
+                View episodes →
               </button>
-            ) : null}
-          </div>
-
-          {tagState.visible.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {tagState.visible.map((tag) => (
-                  <span
-                    key={`${tag.name}-${tag.isSpoiler ? "spoiler" : "safe"}`}
-                    title={
-                      tag.category
-                        ? `${tag.category}${tag.rank ? ` · ${tag.rank}%` : ""}`
-                        : tag.rank
-                          ? `${tag.rank}%`
-                          : tag.name
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {seasons.map((s) => (
+                <button
+                  key={s.id || s.season}
+                  type="button"
+                  onClick={() =>
+                    onSelectSeason
+                      ? onSelectSeason(s.season)
+                      : onSelectTab("episodes")
+                  }
+                  className="sd-card-btn items-center gap-3"
+                >
+                  <MetadataArtwork
+                    src={
+                      safeShowHttpsUrl(s.poster) ||
+                      safeShowHttpsUrl(details.poster)
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] ${
-                      tag.isSpoiler
-                        ? "border-[#df575766] bg-[#df575714] text-[color-mix(in_srgb,#df5757_80%,var(--text))]"
-                        : "border-[var(--border)] bg-[var(--surface)] text-[var(--secondary)]"
-                    }`}
-                  >
-                    {tag.isSpoiler ? (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-[700] tracking-[0.04em] uppercase">
-                        <ShieldAlert className="h-3 w-3" />
-                        Spoiler
+                    alt=""
+                    className="h-[58px]! w-[40px]!"
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    {s.name && !/^season\s+0*\d+\b/i.test(s.name.trim()) ? (
+                      <span className="text-[10px] font-[650] tracking-[0.06em] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))] uppercase">
+                        Season {s.season}
                       </span>
                     ) : null}
-                    <span>{tag.name}</span>
-                    {tag.rank ? (
-                      <span className="text-[10px] text-[var(--muted)] tabular-nums">
-                        {tag.rank}%
-                      </span>
-                    ) : null}
+                    <strong className="truncate text-[12.5px] font-[600] text-[var(--text)]">
+                      {s.name || `Season ${s.season}`}
+                    </strong>
+                    <small className="text-[11px] text-[var(--muted)] tabular-nums">
+                      {[
+                        formatSeasonOverviewEpisodeLabel(s, details),
+                        formatDateRange(s.premiereDate, s.endDate),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "Click to inspect episodes"}
+                    </small>
                   </span>
-                ))}
-              </div>
-              {tagState.hiddenSafeCount > 0 ? (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllSafeTags(true)}
-                    className="sd-link-btn"
-                  >
-                    Show {tagState.hiddenSafeCount} more tag
-                    {tagState.hiddenSafeCount === 1 ? "" : "s"}
-                  </button>
-                </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {isAniList || (details.tags?.length ?? 0) > 0 ? (
+          <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+                Tags
+              </h3>
+              {tagState.spoilerCount > 0 ? (
+                <button
+                  type="button"
+                  aria-pressed={showSpoilerTags}
+                  onClick={() => setShowSpoilerTags((v) => !v)}
+                  className="sd-pill-btn"
+                >
+                  <ShieldAlert className="h-3 w-3" />
+                  {showSpoilerTags
+                    ? "Hide spoiler tags"
+                    : `Show ${tagState.spoilerCount} spoiler tag${tagState.spoilerCount === 1 ? "" : "s"}`}
+                </button>
               ) : null}
             </div>
-          ) : tagState.spoilerCount > 0 ? (
-            <p className="text-[12px] text-[var(--muted)]">
-              All {tagState.spoilerCount} tag
-              {tagState.spoilerCount === 1 ? " is" : "s are"} marked as spoilers
-              and hidden by default.
-            </p>
-          ) : (
-            <p className="text-[12px] text-[var(--muted)]">
-              No tags available.
-            </p>
-          )}
-        </section>
+
+            {tagState.visible.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {tagState.visible.map((tag) => (
+                    <span
+                      key={`${tag.name}-${tag.isSpoiler ? "spoiler" : "safe"}`}
+                      title={
+                        tag.category
+                          ? `${tag.category}${tag.rank ? ` · ${tag.rank}%` : ""}`
+                          : tag.rank
+                            ? `${tag.rank}%`
+                            : tag.name
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] ${
+                        tag.isSpoiler
+                          ? "border-[#df575766] bg-[#df575714] text-[color-mix(in_srgb,#df5757_80%,var(--text))]"
+                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--secondary)]"
+                      }`}
+                    >
+                      {tag.isSpoiler ? (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-[700] tracking-[0.04em] uppercase">
+                          <ShieldAlert className="h-3 w-3" />
+                          Spoiler
+                        </span>
+                      ) : null}
+                      <span>{tag.name}</span>
+                      {tag.rank ? (
+                        <span className="text-[10px] text-[var(--muted)] tabular-nums">
+                          {tag.rank}%
+                        </span>
+                      ) : null}
+                    </span>
+                  ))}
+                </div>
+                {tagState.hiddenSafeCount > 0 ? (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllSafeTags(true)}
+                      className="sd-link-btn"
+                    >
+                      Show {tagState.hiddenSafeCount} more tag
+                      {tagState.hiddenSafeCount === 1 ? "" : "s"}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : tagState.spoilerCount > 0 ? (
+              <p className="text-[12px] text-[var(--muted)]">
+                All {tagState.spoilerCount} tag
+                {tagState.spoilerCount === 1 ? " is" : "s are"} marked as
+                spoilers and hidden by default.
+              </p>
+            ) : (
+              <p className="text-[12px] text-[var(--muted)]">
+                No tags available.
+              </p>
+            )}
+          </section>
+        ) : null}
 
         {animeRelations.length > 0 ? (
           <section className="flex flex-col gap-3 border-t border-[var(--border)] pt-5">
@@ -360,7 +436,9 @@ export function ShowDetailsOverviewTab({
               {statusLabel || "Unavailable"}
             </dd>
 
-            <dt className="text-[var(--muted)]">Season</dt>
+            <dt className="text-[var(--muted)]">
+              {details.season ? "Season" : "Year"}
+            </dt>
             <dd className="text-right font-[550] text-[var(--text)]">
               {seasonLabel || "Unavailable"}
             </dd>
@@ -372,7 +450,7 @@ export function ShowDetailsOverviewTab({
 
             <dt className="text-[var(--muted)]">Episodes</dt>
             <dd className="text-right font-[550] text-[var(--text)]">
-              {details.episodes ? details.episodes : "Unknown"}
+              {episodesSummaryText}
             </dd>
 
             <dt className="text-[var(--muted)]">Duration</dt>
@@ -384,10 +462,22 @@ export function ShowDetailsOverviewTab({
               ) || "Unavailable"}
             </dd>
 
-            <dt className="text-[var(--muted)]">Source</dt>
-            <dd className="text-right font-[550] text-[var(--text)]">
-              {sourceLabel || "Unavailable"}
-            </dd>
+            {sourceLabel ? (
+              <>
+                <dt className="text-[var(--muted)]">Source</dt>
+                <dd className="text-right font-[550] text-[var(--text)]">
+                  {sourceLabel}
+                </dd>
+              </>
+            ) : null}
+            {details.schedule ? (
+              <>
+                <dt className="text-[var(--muted)]">Schedule</dt>
+                <dd className="text-right font-[550] text-[var(--text)]">
+                  {details.schedule}
+                </dd>
+              </>
+            ) : null}
 
             {originLabel ? (
               <>
@@ -409,79 +499,106 @@ export function ShowDetailsOverviewTab({
           </dl>
         </section>
 
-        <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-4">
-          <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-            Main Studios
-          </h3>
-          {details.studios?.length ? (
+        {networks.length > 0 ? (
+          <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-4">
+            <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+              Network
+            </h3>
             <div className="flex flex-wrap gap-1.5">
-              {details.studios.map((studio) => (
+              {networks.map((net) => (
                 <span
-                  key={studio}
+                  key={net}
                   className="rounded-md border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1 text-[11.5px] font-[550] text-[var(--text)]"
                 >
-                  {studio}
+                  {net}
                 </span>
               ))}
             </div>
-          ) : (
-            <p className="text-[12px] text-[var(--muted)]">
-              No main studio listed.
-            </p>
-          )}
-          {details.producers?.length ? (
-            <div className="flex flex-col gap-1 pt-1">
-              <span className="text-[10.5px] font-[600] text-[var(--muted)]">
-                Producers
-              </span>
-              <p className="text-[11.5px] leading-[1.5] text-[var(--secondary)]">
-                {details.producers.slice(0, 6).join(" · ")}
-              </p>
-            </div>
-          ) : null}
-        </section>
+          </section>
+        ) : null}
 
-        <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-4">
-          <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-            Titles
-          </h3>
-          <dl className="flex flex-col gap-2.5 text-[11.5px] leading-[1.45]">
-            {details.englishTitle ? (
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-[10.5px] text-[var(--muted)]">English</dt>
-                <dd className="font-[550] text-[var(--text)]">
-                  {details.englishTitle}
-                </dd>
+        {isAniList || (details.studios?.length ?? 0) > 0 ? (
+          <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-4">
+            <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+              Main Studios
+            </h3>
+            {details.studios?.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {details.studios.map((studio) => (
+                  <span
+                    key={studio}
+                    className="rounded-md border border-[var(--border)] bg-[var(--panel)] px-2.5 py-1 text-[11.5px] font-[550] text-[var(--text)]"
+                  >
+                    {studio}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[12px] text-[var(--muted)]">
+                No main studio listed.
+              </p>
+            )}
+            {details.producers?.length ? (
+              <div className="flex flex-col gap-1 pt-1">
+                <span className="text-[10.5px] font-[600] text-[var(--muted)]">
+                  Producers
+                </span>
+                <p className="text-[11.5px] leading-[1.5] text-[var(--secondary)]">
+                  {details.producers.slice(0, 6).join(" · ")}
+                </p>
               </div>
             ) : null}
-            {details.romajiTitle ? (
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-[10.5px] text-[var(--muted)]">Romaji</dt>
-                <dd className="font-[550] text-[var(--text)]">
-                  {details.romajiTitle}
-                </dd>
-              </div>
-            ) : null}
-            {details.nativeTitle ? (
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-[10.5px] text-[var(--muted)]">
-                  Japanese / Native
-                </dt>
-                <dd className="font-[550] text-[var(--text)]">
-                  {details.nativeTitle}
-                </dd>
-              </div>
-            ) : null}
-            {details.synonyms?.length ? (
-              <div className="flex flex-col gap-0.5">
-                <dt className="text-[10.5px] text-[var(--muted)]">Synonyms</dt>
-                <dd className="text-[var(--secondary)]">
-                  {details.synonyms.slice(0, 4).join(" · ")}
-                </dd>
-              </div>
-            ) : null}
-          </dl>
-        </section>
+          </section>
+        ) : null}
+
+        {details.englishTitle ||
+        details.romajiTitle ||
+        details.nativeTitle ||
+        (details.synonyms?.length ?? 0) > 0 ? (
+          <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-4">
+            <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+              Titles
+            </h3>
+            <dl className="flex flex-col gap-2.5 text-[11.5px] leading-[1.45]">
+              {details.englishTitle ? (
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-[10.5px] text-[var(--muted)]">English</dt>
+                  <dd className="font-[550] text-[var(--text)]">
+                    {details.englishTitle}
+                  </dd>
+                </div>
+              ) : null}
+              {details.romajiTitle ? (
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-[10.5px] text-[var(--muted)]">Romaji</dt>
+                  <dd className="font-[550] text-[var(--text)]">
+                    {details.romajiTitle}
+                  </dd>
+                </div>
+              ) : null}
+              {details.nativeTitle ? (
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-[10.5px] text-[var(--muted)]">
+                    Japanese / Native
+                  </dt>
+                  <dd className="font-[550] text-[var(--text)]">
+                    {details.nativeTitle}
+                  </dd>
+                </div>
+              ) : null}
+              {details.synonyms?.length ? (
+                <div className="flex flex-col gap-0.5">
+                  <dt className="text-[10.5px] text-[var(--muted)]">
+                    Synonyms
+                  </dt>
+                  <dd className="text-[var(--secondary)]">
+                    {details.synonyms.slice(0, 4).join(" · ")}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+          </section>
+        ) : null}
 
         {details.rankings?.length ? (
           <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-4">
@@ -528,14 +645,14 @@ export function ShowDetailsOverviewTab({
             ) : null}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {anilistUrl ? (
+            {providerUrl ? (
               <button
                 type="button"
-                onClick={() => BrowserOpenURL(anilistUrl)}
+                onClick={() => BrowserOpenURL(providerUrl)}
                 className="sd-chip-btn"
               >
                 <ExternalLink className="h-3 w-3" />
-                AniList
+                {providerName}
               </button>
             ) : null}
             {malUrl ? (

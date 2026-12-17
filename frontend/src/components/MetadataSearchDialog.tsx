@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, Grid2X2, List, LoaderCircle, Search, X } from "lucide-react";
+import { MetadataArtwork } from "./MetadataArtwork";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
@@ -376,19 +377,11 @@ export function MetadataSearchDialog({
                         disabled={applying}
                         onClick={() => onPendingHitChange(hit)}
                       >
-                        <div
-                          className={`grid! place-items-center! overflow-hidden! rounded-[7px]! border! border-[var(--border)]! bg-[var(--surface-2)]! text-[11px]! text-[var(--muted)]! ${gridLayout ? "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!" : "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!"}`}
-                        >
-                          {hit.poster ? (
-                            <img
-                              className="block! h-full! w-full! object-cover! object-center!"
-                              src={hit.poster}
-                              alt=""
-                            />
-                          ) : (
-                            <span>No poster</span>
-                          )}
-                        </div>
+                        <MetadataArtwork
+                          src={hit.poster}
+                          alt=""
+                          className={`text-[11px]! ${gridLayout ? "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!" : "h-[152px]! w-[96px]! min-w-[96px]! max-[760px]:h-[132px]! max-[760px]:w-[88px]! max-[760px]:min-w-[88px]!"}`}
+                        />
 
                         <div
                           className={`flex! min-w-0! flex-col! items-start! gap-[7px]! overflow-hidden! py-px! ${gridLayout ? "h-[152px]! max-[760px]:h-[132px]!" : "h-[152px]! max-[760px]:h-[132px]!"}`}

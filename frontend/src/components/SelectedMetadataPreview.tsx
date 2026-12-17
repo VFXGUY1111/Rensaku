@@ -5,6 +5,7 @@ import { BookOpen, Check, ChevronDown, Info, LoaderCircle } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import { ShowDetailsDialog } from "./ShowDetailsDialog";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
+import { isShowDetailsSupportedForHit } from "../utils/showDetails.js";
 
 type Props = {
   disabled?: boolean;
@@ -12,6 +13,8 @@ type Props = {
   value: string;
   selectedHit: Hit | null;
   applyingHit?: Hit | null;
+  supportsShowDetails?: boolean;
+  focusedSeason?: number;
   onChange: (id: string) => void;
 };
 const OPEN_DELAY = 300;
@@ -55,6 +58,8 @@ export function SelectedMetadataPreview({
   value,
   selectedHit,
   applyingHit = null,
+  supportsShowDetails: supportsShowDetailsProp,
+  focusedSeason = 0,
   onChange,
   disabled = false,
 }: Props) {
@@ -139,8 +144,10 @@ export function SelectedMetadataPreview({
     );
   };
 
-  const supportsFullShowDetails =
-    selectedHit?.provider.toLowerCase() === "anilist";
+  const supportsFullShowDetails = Boolean(
+    selectedHit &&
+    (supportsShowDetailsProp ?? isShowDetailsSupportedForHit(selectedHit)),
+  );
 
   const openFullShowDetails = () => {
     if (!supportsFullShowDetails || disabled || applyingHit) return;
@@ -304,8 +311,10 @@ export function SelectedMetadataPreview({
           <ShowDetailsDialog
             open={showDetailsOpen}
             onOpenChange={setShowDetailsOpen}
+            provider={selectedHit.provider}
             id={selectedHit.id}
             title={selectedHit.title}
+            focusedSeason={focusedSeason}
           />
         </>
       ) : null}

@@ -4740,6 +4740,7 @@ export default function App() {
                   privacy: provider.privacy,
                   cachePolicy: provider.cachePolicy,
                   brandColor: provider.brandColor,
+                  supportsShowDetails: Boolean(provider.supportsShowDetails),
                   configured:
                     !provider.credential ||
                     Boolean(settings[provider.credential].trim()),
@@ -4762,6 +4763,7 @@ export default function App() {
                   privacy: item.privacy,
                   cachePolicy: item.cachePolicy,
                   brandColor: item.brandColor,
+                  supportsShowDetails: Boolean(item.supportsShowDetails),
                   configured:
                     !item.credential ||
                     Boolean(settings[item.credential].trim()),
@@ -4769,6 +4771,9 @@ export default function App() {
                 hits={hits}
                 searchResult={searchResult}
                 selectedHit={selectedHit}
+                focusedSeason={
+                  activeTemplateKind !== "movie" ? Math.max(1, season || 1) : 0
+                }
                 applyingHit={sidebarMetadataApplying}
                 loadingTitles={episodeTitlesLoading}
                 loadingElapsedSeconds={episodeLoadElapsedSeconds}

@@ -13,20 +13,28 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { metadata } from "../wailsjs/wailsjs/go/models";
 import {
+  beginEpisodesRequest,
   beginPeopleRequest,
   cancelPendingPeopleRequest,
+  completeEpisodesRequest,
   completePeopleRequest,
   createEmptyPeopleState,
-  createEmptyShowEntry,
+  createEmptyProviderShowEntry,
+  failEpisodesRequest,
   failPeopleRequest,
-  resolveEpisodesTabCount,
+  pickInitialShowSeason,
   popShowNav,
-  pushShowNav,
+  pushProviderShowNav,
   resetEntryForRefresh,
+  resolveEpisodesTabCount,
   retryPeoplePageTarget,
-  updateShowNavTitle,
-  type ShowCacheEntry,
-  type ShowNavEntry,
+  showEntryKey,
+  showPeopleLabels,
+  showSectionSupported,
+  updateProviderShowNavTitle,
+  type EpisodesSeasonState,
+  type ProviderShowCacheEntry,
+  type ProviderShowNavEntry,
 } from "../utils/showDetails.js";
 import "./show-details/showDetails.css";
 import {
@@ -47,7 +55,11 @@ type Tab =
 
 type EntryMap = Record<
   string,
-  ShowCacheEntry<metadata.ShowDetails, metadata.ShowPerson>
+  ProviderShowCacheEntry<
+    metadata.ShowDetails,
+    metadata.ShowPerson,
+    metadata.ShowEpisode
+  >
 >;
 
 function messageFromError(error: unknown) {
@@ -55,21 +67,46 @@ function messageFromError(error: unknown) {
   return raw.replace(/^error:\s*/i, "").trim();
 }
 
+function cancelPendingEpisodesBySeason(
+  map: Record<string, EpisodesSeasonState<metadata.ShowEpisode>> | undefined,
+): Record<string, EpisodesSeasonState<metadata.ShowEpisode>> {
+  if (!map) return {};
+  const next: Record<string, EpisodesSeasonState<metadata.ShowEpisode>> = {};
+  for (const [key, epState] of Object.entries(map)) {
+    if (!epState) continue;
+    if (epState.status === "loading") {
+      next[key] = {
+        ...epState,
+        status: epState.items.length > 0 ? "ready" : "idle",
+        requestId: epState.requestId + 1,
+      };
+    } else {
+      next[key] = epState;
+    }
+  }
+  return next;
+}
+
 export function ShowDetailsDialog({
   open,
   onOpenChange,
+  provider = "AniList",
   id,
   title,
+  focusedSeason = 0,
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
+  provider?: string;
   id: string;
   title: string;
+  focusedSeason?: number;
 }) {
-  const [navStack, setNavStack] = useState<ShowNavEntry[]>(() =>
-    id ? [{ id, title }] : [],
+  const [navStack, setNavStack] = useState<ProviderShowNavEntry[]>(() =>
+    id ? [{ provider, id, title }] : [],
   );
   const [tab, setTab] = useState<Tab>("overview");
+  const [selectedEpisodeSeason, setSelectedEpisodeSeason] = useState<number>(0);
   const [entries, setEntries] = useState<EntryMap>({});
 
   const entriesRef = useRef<EntryMap>(entries);
@@ -78,7 +115,7 @@ export function ShowDetailsDialog({
   const requestCounterRef = useRef(0);
   const mountedRef = useRef(true);
   const wasOpenRef = useRef(false);
-  const rootIdRef = useRef(id);
+  const rootKeyRef = useRef(showEntryKey(provider, id));
   const scrollBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -89,25 +126,36 @@ export function ShowDetailsDialog({
   }, []);
 
   const currentNav = navStack[navStack.length - 1];
+  const activeProvider = currentNav?.provider || provider || "AniList";
   const activeID = currentNav?.id || id;
+  const activeKey = showEntryKey(activeProvider, activeID);
   const fallbackTitle = currentNav?.title || title;
   const backTarget = navStack.length > 1 ? navStack[navStack.length - 2] : null;
+  const tabRef = useRef<Tab>(tab);
+  tabRef.current = tab;
+  const activeKeyRef = useRef<string>(activeKey);
+  activeKeyRef.current = activeKey;
+  const selectedEpisodeSeasonRef = useRef<number>(selectedEpisodeSeason);
+  selectedEpisodeSeasonRef.current = selectedEpisodeSeason;
 
   const activeEntry = useMemo(
     () =>
-      activeID
-        ? (entries[activeID] ??
-          createEmptyShowEntry<metadata.ShowDetails, metadata.ShowPerson>(
-            activeID,
-          ))
+      activeKey
+        ? (entries[activeKey] ??
+          createEmptyProviderShowEntry<
+            metadata.ShowDetails,
+            metadata.ShowPerson,
+            metadata.ShowEpisode
+          >(activeProvider, activeID))
         : null,
-    [entries, activeID],
+    [entries, activeKey, activeProvider, activeID],
   );
 
   const loadDetailsFor = useCallback(
-    (targetId: string, forceRefresh: boolean) => {
-      if (!targetId) return;
-      const existing = entriesRef.current[targetId];
+    (targetProvider: string, targetId: string, forceRefresh: boolean) => {
+      const targetKey = showEntryKey(targetProvider, targetId);
+      if (!targetKey || !targetId) return;
+      const existing = entriesRef.current[targetKey];
       if (
         !forceRefresh &&
         existing &&
@@ -120,47 +168,63 @@ export function ShowDetailsDialog({
       const reqId = ++requestCounterRef.current;
       const base =
         existing ??
-        createEmptyShowEntry<metadata.ShowDetails, metadata.ShowPerson>(
-          targetId,
-        );
+        createEmptyProviderShowEntry<
+          metadata.ShowDetails,
+          metadata.ShowPerson,
+          metadata.ShowEpisode
+        >(targetProvider, targetId);
       const nextEntry = forceRefresh
-        ? resetEntryForRefresh(base, reqId)
+        ? {
+            ...resetEntryForRefresh(base, reqId),
+            provider: targetProvider,
+            episodesBySeason: cancelPendingEpisodesBySeason(
+              base.episodesBySeason,
+            ),
+          }
         : {
             ...base,
             detailsStatus: "loading" as const,
             detailsError: "",
             detailsRequestId: reqId,
           };
-      entriesRef.current = { ...entriesRef.current, [targetId]: nextEntry };
+      entriesRef.current = { ...entriesRef.current, [targetKey]: nextEntry };
       setEntries((prev) => {
-        const cur = prev[targetId];
-        if (!cur && !existing) return { ...prev, [targetId]: nextEntry };
+        const cur = prev[targetKey];
+        if (!cur && !existing) return { ...prev, [targetKey]: nextEntry };
         const latestBase =
           cur ??
-          createEmptyShowEntry<metadata.ShowDetails, metadata.ShowPerson>(
-            targetId,
-          );
+          createEmptyProviderShowEntry<
+            metadata.ShowDetails,
+            metadata.ShowPerson,
+            metadata.ShowEpisode
+          >(targetProvider, targetId);
         const updated = forceRefresh
-          ? resetEntryForRefresh(latestBase, reqId)
+          ? {
+              ...resetEntryForRefresh(latestBase, reqId),
+              provider: targetProvider,
+              episodesBySeason: cancelPendingEpisodesBySeason(
+                latestBase.episodesBySeason,
+              ),
+            }
           : {
               ...latestBase,
               detailsStatus: "loading" as const,
               detailsError: "",
               detailsRequestId: reqId,
             };
-        return { ...prev, [targetId]: updated };
+        return { ...prev, [targetKey]: updated };
       });
 
       void api
-        .showDetails("AniList", targetId, forceRefresh)
+        .showDetails(targetProvider, targetId, forceRefresh)
         .then((result) => {
           if (!mountedRef.current) return;
           setEntries((prev) => {
-            const cur = prev[targetId];
+            const cur = prev[targetKey];
             if (!cur || cur.detailsRequestId !== reqId) return prev;
             return {
               ...prev,
-              [targetId]: {
+              [targetKey]: {
                 ...cur,
                 detailsStatus: "ready",
                 details: result,
@@ -171,22 +235,50 @@ export function ShowDetailsDialog({
                 staff: forceRefresh
                   ? createEmptyPeopleState<metadata.ShowPerson>()
                   : cur.staff,
+                episodesBySeason: (() => {
+                  if (!forceRefresh) return cur.episodesBySeason;
+                  const activeSeasonKey = String(
+                    selectedEpisodeSeasonRef.current,
+                  );
+                  const prevSeason = cur.episodesBySeason?.[activeSeasonKey];
+                  if (
+                    tabRef.current === "episodes" &&
+                    activeKeyRef.current === targetKey &&
+                    prevSeason &&
+                    prevSeason.items.length > 0
+                  ) {
+                    return {
+                      [activeSeasonKey]: {
+                        ...prevSeason,
+                        status: "idle" as const,
+                        error: "",
+                        requestId: prevSeason.requestId + 1,
+                      },
+                    };
+                  }
+                  return {};
+                })(),
               },
             };
           });
           setNavStack((prev) =>
-            updateShowNavTitle(prev, targetId, result.title),
+            updateProviderShowNavTitle(
+              prev,
+              targetProvider,
+              targetId,
+              result.title,
+            ),
           );
         })
         .catch((reason: unknown) => {
           if (!mountedRef.current) return;
           const errText = messageFromError(reason);
           setEntries((prev) => {
-            const cur = prev[targetId];
+            const cur = prev[targetKey];
             if (!cur || cur.detailsRequestId !== reqId) return prev;
             return {
               ...prev,
-              [targetId]: {
+              [targetKey]: {
                 ...cur,
                 detailsStatus: "error",
                 detailsError: errText,
@@ -200,23 +292,27 @@ export function ShowDetailsDialog({
 
   const loadPeoplePageFor = useCallback(
     (
+      targetProvider: string,
       targetId: string,
       kind: "characters" | "staff",
       page: number,
       forceRefresh = false,
     ) => {
-      if (!targetId || page < 1) return;
+      const targetKey = showEntryKey(targetProvider, targetId);
+      if (!targetKey || !targetId || page < 1) return;
       const reqId = ++requestCounterRef.current;
 
       setEntries((prev) => {
         const base =
-          prev[targetId] ??
-          createEmptyShowEntry<metadata.ShowDetails, metadata.ShowPerson>(
-            targetId,
-          );
+          prev[targetKey] ??
+          createEmptyProviderShowEntry<
+            metadata.ShowDetails,
+            metadata.ShowPerson,
+            metadata.ShowEpisode
+          >(targetProvider, targetId);
         return {
           ...prev,
-          [targetId]: {
+          [targetKey]: {
             ...base,
             [kind]: beginPeopleRequest(base[kind], page, reqId),
           },
@@ -224,11 +320,11 @@ export function ShowDetailsDialog({
       });
 
       void api
-        .showPeople("AniList", targetId, kind, page, forceRefresh)
+        .showPeople(targetProvider, targetId, kind, page, forceRefresh)
         .then((result) => {
           if (!mountedRef.current) return;
           setEntries((prev) => {
-            const cur = prev[targetId];
+            const cur = prev[targetKey];
             if (!cur) return prev;
             const nextPeople = completePeopleRequest(
               cur[kind],
@@ -241,7 +337,7 @@ export function ShowDetailsDialog({
             if (nextPeople === cur[kind]) return prev;
             return {
               ...prev,
-              [targetId]: {
+              [targetKey]: {
                 ...cur,
                 [kind]: nextPeople,
               },
@@ -252,13 +348,13 @@ export function ShowDetailsDialog({
           if (!mountedRef.current) return;
           const errText = messageFromError(reason);
           setEntries((prev) => {
-            const cur = prev[targetId];
+            const cur = prev[targetKey];
             if (!cur) return prev;
             const nextPeople = failPeopleRequest(cur[kind], errText, reqId);
             if (nextPeople === cur[kind]) return prev;
             return {
               ...prev,
-              [targetId]: {
+              [targetKey]: {
                 ...cur,
                 [kind]: nextPeople,
               },
@@ -269,10 +365,139 @@ export function ShowDetailsDialog({
     [],
   );
 
-  const cancelActivePeople = useCallback((targetId: string) => {
-    if (!targetId) return;
+  const loadEpisodesForSeason = useCallback(
+    (
+      targetProvider: string,
+      targetId: string,
+      seasonSummary: metadata.ShowSeasonSummary | undefined,
+      seasonNumber: number,
+      forceRefresh = false,
+    ) => {
+      const targetKey = showEntryKey(targetProvider, targetId);
+      if (!targetKey || !targetId || seasonNumber < 0) return;
+      const seasonKey = String(seasonNumber);
+      const reqId = ++requestCounterRef.current;
+
+      setEntries((prev) => {
+        const base =
+          prev[targetKey] ??
+          createEmptyProviderShowEntry<
+            metadata.ShowDetails,
+            metadata.ShowPerson,
+            metadata.ShowEpisode
+          >(targetProvider, targetId);
+        return {
+          ...prev,
+          [targetKey]: {
+            ...base,
+            episodesBySeason: {
+              ...base.episodesBySeason,
+              [seasonKey]: beginEpisodesRequest(
+                base.episodesBySeason?.[seasonKey],
+                reqId,
+              ),
+            },
+          },
+        };
+      });
+
+      let epRequest: Promise<metadata.ShowEpisodes> | undefined;
+      try {
+        epRequest = api.showEpisodes(
+          targetProvider,
+          targetId,
+          seasonSummary?.id || "",
+          seasonNumber,
+          forceRefresh,
+        );
+      } catch {
+        epRequest = undefined;
+      }
+      if (!epRequest || typeof epRequest.then !== "function") {
+        setEntries((prev) => {
+          const cur = prev[targetKey];
+          const existingSeason = cur?.episodesBySeason?.[seasonKey];
+          if (!cur || !existingSeason) return prev;
+          const nextSeason = failEpisodesRequest(
+            existingSeason,
+            "Failed to load episodes.",
+            reqId,
+          );
+          if (nextSeason === existingSeason) return prev;
+          return {
+            ...prev,
+            [targetKey]: {
+              ...cur,
+              episodesBySeason: {
+                ...cur.episodesBySeason,
+                [seasonKey]: nextSeason,
+              },
+            },
+          };
+        });
+        return;
+      }
+      void epRequest
+        .then((result) => {
+          if (!mountedRef.current) return;
+          setEntries((prev) => {
+            const cur = prev[targetKey];
+            const existingSeason = cur?.episodesBySeason?.[seasonKey];
+            if (!cur || !existingSeason) return prev;
+            const nextSeason = completeEpisodesRequest(
+              existingSeason,
+              result,
+              reqId,
+              targetId,
+              seasonNumber,
+              targetProvider,
+            );
+            if (nextSeason === existingSeason) return prev;
+            return {
+              ...prev,
+              [targetKey]: {
+                ...cur,
+                episodesBySeason: {
+                  ...cur.episodesBySeason,
+                  [seasonKey]: nextSeason,
+                },
+              },
+            };
+          });
+        })
+        .catch((reason: unknown) => {
+          if (!mountedRef.current) return;
+          const errText = messageFromError(reason);
+          setEntries((prev) => {
+            const cur = prev[targetKey];
+            const existingSeason = cur?.episodesBySeason?.[seasonKey];
+            if (!cur || !existingSeason) return prev;
+            const nextSeason = failEpisodesRequest(
+              existingSeason,
+              errText,
+              reqId,
+            );
+            if (nextSeason === existingSeason) return prev;
+            return {
+              ...prev,
+              [targetKey]: {
+                ...cur,
+                episodesBySeason: {
+                  ...cur.episodesBySeason,
+                  [seasonKey]: nextSeason,
+                },
+              },
+            };
+          });
+        });
+    },
+    [],
+  );
+
+  const cancelActivePeople = useCallback((targetKey: string) => {
+    if (!targetKey) return;
     setEntries((prev) => {
-      const cur = prev[targetId];
+      const cur = prev[targetKey];
       if (!cur) return prev;
       const nextChars = cancelPendingPeopleRequest(cur.characters);
       const nextStaff = cancelPendingPeopleRequest(cur.staff);
@@ -281,64 +506,170 @@ export function ShowDetailsDialog({
       }
       return {
         ...prev,
-        [targetId]: { ...cur, characters: nextChars, staff: nextStaff },
+        [targetKey]: { ...cur, characters: nextChars, staff: nextStaff },
       };
     });
   }, []);
 
-  // Coordinate open/close lifecycle, root-show transitions, and initial/in-modal loading
-  // without issuing duplicate IPC calls or clearing navStack during the close animation.
   useEffect(() => {
+    const incomingKey = showEntryKey(provider, id);
     const justOpened = open && !wasOpenRef.current;
-    const rootChangedWhileOpen = open && rootIdRef.current !== id;
+    const rootChangedWhileOpen = open && rootKeyRef.current !== incomingKey;
     wasOpenRef.current = open;
-    rootIdRef.current = id;
+    rootKeyRef.current = incomingKey;
 
     if (!open) {
-      if (activeID) {
-        cancelActivePeople(activeID);
+      if (activeKey) {
+        cancelActivePeople(activeKey);
       }
       return;
     }
 
     if (justOpened || rootChangedWhileOpen) {
-      setNavStack(id ? [{ id, title }] : []);
+      setNavStack(id ? [{ provider, id, title }] : []);
       setTab("overview");
+      setSelectedEpisodeSeason(0);
       if (id) {
-        loadDetailsFor(id, false);
+        loadDetailsFor(provider, id, false);
       }
       return;
     }
 
     if (activeID) {
-      loadDetailsFor(activeID, false);
+      loadDetailsFor(activeProvider, activeID, false);
     }
-  }, [open, id, title, activeID, loadDetailsFor, cancelActivePeople]);
+  }, [
+    open,
+    provider,
+    id,
+    title,
+    activeKey,
+    activeProvider,
+    activeID,
+    loadDetailsFor,
+    cancelActivePeople,
+  ]);
 
-  // Lazy-load page 1 of Characters or Staff only when that tab is active and details are ready.
   useEffect(() => {
-    if (!open || !activeID) return;
+    if (
+      !open ||
+      !activeEntry?.details ||
+      activeEntry.detailsStatus !== "ready"
+    ) {
+      return;
+    }
+    const seasons = activeEntry.details.seasons ?? [];
+    if (!seasons.length) {
+      setSelectedEpisodeSeason(0);
+      return;
+    }
+    setSelectedEpisodeSeason((current) => {
+      if (current > 0 && seasons.some((item) => item.season === current)) {
+        return current;
+      }
+      return pickInitialShowSeason(seasons, focusedSeason);
+    });
+  }, [
+    open,
+    activeKey,
+    activeEntry?.detailsStatus,
+    activeEntry?.details,
+    focusedSeason,
+  ]);
+
+  // Lazy-load Characters or Staff only when that tab opens.
+  useEffect(() => {
+    if (!open || !activeKey || !activeID) return;
     if (tab !== "characters" && tab !== "staff") return;
-    const cur = entriesRef.current[activeID];
+    const cur = entriesRef.current[activeKey];
     if (!cur?.details || cur.detailsStatus !== "ready") return;
     const peopleState = cur[tab];
     if (peopleState.status === "idle") {
-      loadPeoplePageFor(activeID, tab, 1, false);
+      loadPeoplePageFor(activeProvider, activeID, tab, 1, false);
     }
-  }, [open, activeID, tab, activeEntry?.detailsStatus, loadPeoplePageFor]);
+  }, [
+    open,
+    activeKey,
+    activeProvider,
+    activeID,
+    tab,
+    activeEntry?.detailsStatus,
+    loadPeoplePageFor,
+  ]);
+
+  // Lazy-load native provider episodes for the selected season only when Episodes tab opens.
+  useEffect(() => {
+    if (!open || !activeKey || !activeID || tab !== "episodes") return;
+    const cur = entriesRef.current[activeKey];
+    if (!cur?.details || cur.detailsStatus !== "ready") return;
+    const usesLazyEpisodes =
+      cur.details.provider.toLowerCase() !== "anilist" &&
+      showSectionSupported(cur.details, "episodes");
+    if (!usesLazyEpisodes) return;
+    const seasons = cur.details.seasons ?? [];
+    const targetSeason =
+      selectedEpisodeSeason > 0
+        ? selectedEpisodeSeason
+        : pickInitialShowSeason(seasons, focusedSeason);
+    const seasonSummary = seasons.find((s) => s.season === targetSeason);
+    const seasonState = cur.episodesBySeason?.[String(targetSeason)];
+    if (!seasonState || seasonState.status === "idle") {
+      loadEpisodesForSeason(
+        activeProvider,
+        activeID,
+        seasonSummary,
+        targetSeason,
+        false,
+      );
+    }
+  }, [
+    open,
+    activeKey,
+    activeProvider,
+    activeID,
+    tab,
+    selectedEpisodeSeason,
+    focusedSeason,
+    activeEntry?.detailsStatus,
+    loadEpisodesForSeason,
+  ]);
+
+  const details = activeEntry?.details ?? null;
+  const isInitialLoading = activeEntry?.detailsStatus === "loading" && !details;
+  const isRefreshing = activeEntry?.detailsStatus === "loading" && !!details;
+  const detailsError = activeEntry?.detailsError ?? "";
+
+  const peopleLabels = useMemo(() => showPeopleLabels(details), [details]);
+  const showCastTab = !details || showSectionSupported(details, "characters");
+  const showCrewTab = !details || showSectionSupported(details, "staff");
+  const showRelatedTab = !details || showSectionSupported(details, "related");
+  const showStatsTab = details
+    ? showSectionSupported(details, "statistics")
+    : activeProvider.toLowerCase() === "anilist";
+
+  useEffect(() => {
+    if (!details) return;
+    if (
+      (tab === "characters" && !showCastTab) ||
+      (tab === "staff" && !showCrewTab) ||
+      (tab === "related" && !showRelatedTab)
+    ) {
+      setTab("overview");
+    }
+  }, [details, tab, showCastTab, showCrewTab, showRelatedTab]);
 
   const handleTabChange = (nextTab: Tab) => {
     if (nextTab === tab) return;
-    if (activeID && (tab === "characters" || tab === "staff")) {
+    if (activeKey && (tab === "characters" || tab === "staff")) {
       const leavingKind = tab;
       setEntries((prev) => {
-        const cur = prev[activeID];
+        const cur = prev[activeKey];
         if (!cur) return prev;
         const nextPeople = cancelPendingPeopleRequest(cur[leavingKind]);
         if (nextPeople === cur[leavingKind]) return prev;
         return {
           ...prev,
-          [activeID]: { ...cur, [leavingKind]: nextPeople },
+          [activeKey]: { ...cur, [leavingKind]: nextPeople },
         };
       });
     }
@@ -349,12 +680,16 @@ export function ShowDetailsDialog({
   };
 
   const handleNavigateAnime = (nextId: string, nextTitle: string) => {
-    if (!nextId || nextId === activeID) return;
-    if (activeID) {
-      cancelActivePeople(activeID);
+    const nextProvider = activeProvider;
+    if (!nextId || showEntryKey(nextProvider, nextId) === activeKey) return;
+    if (activeKey) {
+      cancelActivePeople(activeKey);
     }
-    setNavStack((prev) => pushShowNav(prev, nextId, nextTitle));
+    setNavStack((prev) =>
+      pushProviderShowNav(prev, nextProvider, nextId, nextTitle),
+    );
     setTab("overview");
+    setSelectedEpisodeSeason(0);
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -363,11 +698,12 @@ export function ShowDetailsDialog({
   const handleBack = () => {
     const popped = popShowNav(navStack);
     if (!popped.previous) return;
-    if (activeID) {
-      cancelActivePeople(activeID);
+    if (activeKey) {
+      cancelActivePeople(activeKey);
     }
     setNavStack(popped.stack);
     setTab("overview");
+    setSelectedEpisodeSeason(0);
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -375,13 +711,8 @@ export function ShowDetailsDialog({
 
   const handleRefreshShow = () => {
     if (!activeID) return;
-    loadDetailsFor(activeID, true);
+    loadDetailsFor(activeProvider, activeID, true);
   };
-
-  const details = activeEntry?.details ?? null;
-  const isInitialLoading = activeEntry?.detailsStatus === "loading" && !details;
-  const isRefreshing = activeEntry?.detailsStatus === "loading" && !!details;
-  const detailsError = activeEntry?.detailsError ?? "";
 
   const tabDefinitions = useMemo(() => {
     const epCount = resolveEpisodesTabCount(details);
@@ -395,34 +726,60 @@ export function ShowDetailsDialog({
         ? activeEntry.staff.items.length
         : 0;
 
-    return [
-      { key: "overview" as const, label: "Overview", Icon: BookOpen },
+    const list: Array<{
+      key: Tab;
+      label: string;
+      Icon: typeof BookOpen;
+    }> = [
+      { key: "overview", label: "Overview", Icon: BookOpen },
       {
-        key: "episodes" as const,
+        key: "episodes",
         label: epCount > 0 ? `Episodes (${epCount})` : "Episodes",
         Icon: Tv,
       },
-      {
-        key: "characters" as const,
-        label: exactChars > 0 ? `Characters (${exactChars})` : "Characters",
+    ];
+    if (showCastTab) {
+      list.push({
+        key: "characters",
+        label:
+          exactChars > 0
+            ? `${peopleLabels.charactersTab} (${exactChars})`
+            : peopleLabels.charactersTab,
         Icon: Users,
-      },
-      {
-        key: "staff" as const,
-        label: exactStaff > 0 ? `Staff (${exactStaff})` : "Staff",
+      });
+    }
+    if (showCrewTab) {
+      list.push({
+        key: "staff",
+        label:
+          exactStaff > 0
+            ? `${peopleLabels.staffTab} (${exactStaff})`
+            : peopleLabels.staffTab,
         Icon: Clapperboard,
-      },
-      {
-        key: "related" as const,
+      });
+    }
+    if (showRelatedTab) {
+      list.push({
+        key: "related",
         label: details?.related?.length
           ? `Related (${details.related.length})`
           : "Related",
         Icon: Layers,
-      },
-      { key: "sources" as const, label: "Sources & Stats", Icon: Info },
-    ];
+      });
+    }
+    list.push({
+      key: "sources",
+      label: showStatsTab ? "Sources & Stats" : "Sources",
+      Icon: Info,
+    });
+    return list;
   }, [
     details,
+    peopleLabels,
+    showCastTab,
+    showCrewTab,
+    showRelatedTab,
+    showStatsTab,
     activeEntry?.characters.status,
     activeEntry?.characters.hasNextPage,
     activeEntry?.characters.items.length,
@@ -430,6 +787,23 @@ export function ShowDetailsDialog({
     activeEntry?.staff.hasNextPage,
     activeEntry?.staff.items.length,
   ]);
+
+  const activeEpisodeSeasonState =
+    activeEntry?.episodesBySeason?.[String(selectedEpisodeSeason)];
+  const expectsEpisodesRequest = Boolean(
+    details &&
+    details.provider.toLowerCase() !== "anilist" &&
+    showSectionSupported(details, "episodes") &&
+    (activeEntry?.detailsStatus === "ready" ||
+      activeEntry?.detailsStatus === "loading"),
+  );
+  const isActiveEpisodesLoading = Boolean(
+    tab === "episodes" &&
+    expectsEpisodesRequest &&
+    (!activeEpisodeSeasonState ||
+      activeEpisodeSeasonState.status === "idle" ||
+      activeEpisodeSeasonState.status === "loading"),
+  );
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -440,14 +814,17 @@ export function ShowDetailsDialog({
           className="rensaku-sd rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[47001]! grid! h-[min(860px,calc(100vh-34px))]! w-[min(1120px,calc(100vw-34px))]! -translate-x-1/2! -translate-y-1/2! grid-rows-[auto_auto_minmax(0,1fr)]! overflow-hidden! rounded-[13px]! border! border-[var(--border)]! bg-[var(--bg)]! text-[var(--text)]! shadow-[0_32px_100px_rgb(0_0_0/72%)]! outline-none!"
         >
           <Dialog.Description id="show-details-description" className="sr-only">
-            Anime details provided by AniList without modifying Rensaku
+            Show details provided by {activeProvider} without modifying Rensaku
             selection, imported files, or rename plans.
           </Dialog.Description>
 
           <ShowDetailsHeader
             details={details}
+            fallbackProvider={activeProvider}
             fallbackTitle={fallbackTitle}
-            loading={isInitialLoading || isRefreshing}
+            loading={
+              isInitialLoading || isRefreshing || isActiveEpisodesLoading
+            }
             backTarget={backTarget}
             onBack={handleBack}
             onRefresh={handleRefreshShow}
@@ -479,7 +856,6 @@ export function ShowDetailsDialog({
               ref={scrollBodyRef}
               className="relative z-0 min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--bg)] px-6 py-5 [scrollbar-gutter:stable]"
             >
-              {/* Inline refresh error banner when cached details remain visible */}
               {details && detailsError ? (
                 <div
                   className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-2.5 text-[12px]"
@@ -523,62 +899,116 @@ export function ShowDetailsDialog({
                 <>
                   <Tabs.Content value="overview" className="outline-none">
                     <ShowDetailsOverviewTab
-                      key={details.id}
+                      key={activeKey}
                       details={details}
                       onNavigateAnime={handleNavigateAnime}
+                      onSelectSeason={(targetSeason) => {
+                        setSelectedEpisodeSeason(targetSeason);
+                        handleTabChange("episodes");
+                      }}
                       onSelectTab={(targetTab) => handleTabChange(targetTab)}
                     />
                   </Tabs.Content>
 
                   <Tabs.Content value="episodes" className="outline-none">
                     <ShowDetailsEpisodesTab
-                      key={details.id}
+                      key={activeKey}
                       details={details}
-                    />
-                  </Tabs.Content>
-
-                  <Tabs.Content value="characters" className="outline-none">
-                    <ShowDetailsCharactersTab
-                      state={activeEntry.characters}
-                      onLoadMore={(nextPage) =>
-                        loadPeoplePageFor(activeID, "characters", nextPage)
+                      selectedSeason={selectedEpisodeSeason}
+                      episodesState={activeEpisodeSeasonState}
+                      episodesBySeason={activeEntry?.episodesBySeason}
+                      episodesRequestExpected={expectsEpisodesRequest}
+                      onSelectSeason={(nextSeason) =>
+                        setSelectedEpisodeSeason(nextSeason)
                       }
-                      onRetry={() =>
-                        loadPeoplePageFor(
+                      onRetryEpisodes={() => {
+                        const seasonSummary = details.seasons?.find(
+                          (item) => item.season === selectedEpisodeSeason,
+                        );
+                        loadEpisodesForSeason(
+                          activeProvider,
                           activeID,
-                          "characters",
-                          retryPeoplePageTarget(activeEntry.characters),
-                        )
-                      }
+                          seasonSummary,
+                          selectedEpisodeSeason,
+                          true,
+                        );
+                      }}
                     />
                   </Tabs.Content>
 
-                  <Tabs.Content value="staff" className="outline-none">
-                    <ShowDetailsStaffTab
-                      state={activeEntry.staff}
-                      onLoadMore={(nextPage) =>
-                        loadPeoplePageFor(activeID, "staff", nextPage)
-                      }
-                      onRetry={() =>
-                        loadPeoplePageFor(
-                          activeID,
-                          "staff",
-                          retryPeoplePageTarget(activeEntry.staff),
-                        )
-                      }
-                    />
-                  </Tabs.Content>
+                  {showCastTab ? (
+                    <Tabs.Content value="characters" className="outline-none">
+                      <ShowDetailsCharactersTab
+                        state={activeEntry.characters}
+                        itemNoun={
+                          details.provider.toLowerCase() === "anilist"
+                            ? "character"
+                            : "cast member"
+                        }
+                        defaultPerformerLabel={peopleLabels.defaultPerformer}
+                        emptyMessage={peopleLabels.emptyCharacters}
+                        onLoadMore={(nextPage) =>
+                          loadPeoplePageFor(
+                            activeProvider,
+                            activeID,
+                            "characters",
+                            nextPage,
+                          )
+                        }
+                        onRetry={() =>
+                          loadPeoplePageFor(
+                            activeProvider,
+                            activeID,
+                            "characters",
+                            retryPeoplePageTarget(activeEntry.characters),
+                          )
+                        }
+                      />
+                    </Tabs.Content>
+                  ) : null}
 
-                  <Tabs.Content value="related" className="outline-none">
-                    <ShowDetailsRelatedTab
-                      key={details.id}
-                      details={details}
-                      onNavigateAnime={handleNavigateAnime}
-                    />
-                  </Tabs.Content>
+                  {showCrewTab ? (
+                    <Tabs.Content value="staff" className="outline-none">
+                      <ShowDetailsStaffTab
+                        state={activeEntry.staff}
+                        itemNoun={
+                          details.provider.toLowerCase() === "anilist"
+                            ? "staff credit"
+                            : "crew credit"
+                        }
+                        emptyMessage={peopleLabels.emptyStaff}
+                        onLoadMore={(nextPage) =>
+                          loadPeoplePageFor(
+                            activeProvider,
+                            activeID,
+                            "staff",
+                            nextPage,
+                          )
+                        }
+                        onRetry={() =>
+                          loadPeoplePageFor(
+                            activeProvider,
+                            activeID,
+                            "staff",
+                            retryPeoplePageTarget(activeEntry.staff),
+                          )
+                        }
+                      />
+                    </Tabs.Content>
+                  ) : null}
+
+                  {showRelatedTab ? (
+                    <Tabs.Content value="related" className="outline-none">
+                      <ShowDetailsRelatedTab
+                        key={activeKey}
+                        details={details}
+                        onNavigateAnime={handleNavigateAnime}
+                      />
+                    </Tabs.Content>
+                  ) : null}
 
                   <Tabs.Content value="sources" className="outline-none">
-                    <ShowDetailsSourcesTab key={details.id} details={details} />
+                    <ShowDetailsSourcesTab key={activeKey} details={details} />
                   </Tabs.Content>
                 </>
               ) : null}

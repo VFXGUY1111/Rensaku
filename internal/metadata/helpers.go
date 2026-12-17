@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"errors"
+	"html"
 	"regexp"
 	"strings"
 )
@@ -12,5 +13,5 @@ var (
 )
 
 func stripHTML(value string) string {
-	return strings.TrimSpace(htmlTagPattern.ReplaceAllString(value, ""))
+	return strings.TrimSpace(html.UnescapeString(htmlTagPattern.ReplaceAllString(value, "")))
 }

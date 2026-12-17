@@ -19,6 +19,7 @@ export type ProviderSelectOption = {
   privacy: string;
   cachePolicy: string;
   brandColor: string;
+  supportsShowDetails?: boolean;
 };
 
 export function supportsEpisodeTitles(

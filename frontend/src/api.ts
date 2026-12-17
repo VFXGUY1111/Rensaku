@@ -54,6 +54,16 @@ export const api = {
     forceRefresh = false,
   ): Promise<metadata.ShowPeople> =>
     app()?.LoadShowPeople(p, id, kind, page, forceRefresh),
+  showEpisodes: (
+    p: string,
+    id: string,
+    seasonId: string,
+    season: number,
+    forceRefresh = false,
+  ): Promise<metadata.ShowEpisodes> =>
+    app()?.LoadShowEpisodes(p, id, seasonId, season, forceRefresh),
+  loadArtworkDataURL: (url: string): Promise<string> =>
+    app()?.LoadArtworkDataURL?.(url),
   preview: (r: any, t: string, s: number, f: number, p: string, q: boolean) =>
     app()?.BuildPreview(r, t, s, f, p, q),
   rename: (r: any, behavior: string) => app()?.Rename(r, behavior),

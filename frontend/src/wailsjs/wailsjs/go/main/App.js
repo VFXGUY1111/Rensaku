@@ -54,6 +54,10 @@ export function InspectLibraryOrganizationPlan(arg1, arg2, arg3) {
   return window['go']['main']['App']['InspectLibraryOrganizationPlan'](arg1, arg2, arg3);
 }
 
+export function LoadArtworkDataURL(arg1) {
+  return window['go']['main']['App']['LoadArtworkDataURL'](arg1);
+}
+
 export function LoadEpisodes(arg1, arg2, arg3) {
   return window['go']['main']['App']['LoadEpisodes'](arg1, arg2, arg3);
 }
@@ -72,6 +76,10 @@ export function LoadSettings() {
 
 export function LoadShowDetails(arg1, arg2, arg3) {
   return window['go']['main']['App']['LoadShowDetails'](arg1, arg2, arg3);
+}
+
+export function LoadShowEpisodes(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['LoadShowEpisodes'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function LoadShowPeople(arg1, arg2, arg3, arg4, arg5) {

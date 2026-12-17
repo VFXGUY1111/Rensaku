@@ -8,6 +8,7 @@ import {
 } from "../types/providers";
 import type { Hit } from "../types/metadata";
 import { formatElapsedDuration } from "../utils/duration";
+import { isShowDetailsSupportedForHit } from "../utils/showDetails.js";
 
 import type { CredentialKey } from "../types/settings";
 type ProviderOption = SelectOption & ProviderSelectOption;
@@ -19,6 +20,7 @@ type SidebarMetadataControlsProps = {
   hits: Hit[];
   searchResult: string;
   selectedHit: Hit | null;
+  focusedSeason?: number;
   applyingHit: Hit | null;
   loadingTitles: boolean;
   loadingElapsedSeconds: number;
@@ -48,6 +50,7 @@ export function SidebarMetadataControls({
   hits,
   searchResult,
   selectedHit,
+  focusedSeason = 0,
   applyingHit,
   loadingTitles,
   loadingElapsedSeconds,
@@ -128,6 +131,11 @@ export function SidebarMetadataControls({
         value={searchResult}
         selectedHit={selectedHit}
         applyingHit={applyingHit}
+        supportsShowDetails={isShowDetailsSupportedForHit(
+          selectedHit,
+          providers,
+        )}
+        focusedSeason={focusedSeason}
         onChange={onSelectedMetadataChange}
       />
       <div className="flex w-full min-w-0 items-stretch gap-[7px]">

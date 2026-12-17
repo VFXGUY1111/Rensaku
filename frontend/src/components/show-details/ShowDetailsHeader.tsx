@@ -11,7 +11,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { Fragment, useMemo } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { MetadataArtwork } from "../MetadataArtwork";
 import { BrowserOpenURL } from "../../wailsjs/wailsjs/runtime/runtime";
 import type { metadata } from "../../wailsjs/wailsjs/go/models";
@@ -19,6 +19,7 @@ import {
   formatNextAiringSummary,
   formatRankingSummary,
   formatShowEnumLabel,
+  formatShowScoreBadge,
   formatShowSeasonYear,
   safeShowHttpsUrl,
   type ShowNavEntry,
@@ -26,6 +27,7 @@ import {
 
 type Props = {
   details: metadata.ShowDetails | null;
+  fallbackProvider?: string;
   fallbackTitle: string;
   loading: boolean;
   backTarget: ShowNavEntry | null;
@@ -35,6 +37,7 @@ type Props = {
 
 export function ShowDetailsHeader({
   details,
+  fallbackProvider = "AniList",
   fallbackTitle,
   loading,
   backTarget,
@@ -42,8 +45,13 @@ export function ShowDetailsHeader({
   onRefresh,
 }: Props) {
   const bannerUrl = safeShowHttpsUrl(details?.banner);
+  const [bannerFailed, setBannerFailed] = useState(false);
+  useEffect(() => {
+    setBannerFailed(false);
+  }, [bannerUrl]);
   const posterUrl = safeShowHttpsUrl(details?.poster);
-  const anilistUrl = safeShowHttpsUrl(details?.url);
+  const externalUrl = safeShowHttpsUrl(details?.url);
+  const providerName = details?.provider || fallbackProvider || "AniList";
   const trailerUrl = safeShowHttpsUrl(details?.trailerUrl);
 
   const formatLabel = formatShowEnumLabel(details?.format);
@@ -99,13 +107,21 @@ export function ShowDetailsHeader({
   }, [details?.rankings]);
 
   const displayTitle = details?.title || fallbackTitle || "Show Details";
+  const scoreBadge = formatShowScoreBadge(
+    details?.score,
+    details?.scoreScale,
+    providerName,
+  );
 
   return (
     <header className="relative overflow-hidden bg-[var(--panel)]">
-      {bannerUrl ? (
+      {bannerUrl && !bannerFailed ? (
         <img
           src={bannerUrl}
           alt=""
+          referrerPolicy="no-referrer"
+          decoding="async"
+          onError={() => setBannerFailed(true)}
           className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-75"
         />
       ) : (
@@ -148,7 +164,7 @@ export function ShowDetailsHeader({
               </button>
             ) : null}
             <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[color-mix(in_srgb,var(--panel)_90%,transparent)] backdrop-blur-[6px] px-2.5 py-1 text-[10.5px] font-[600] tracking-[0.04em] text-[var(--secondary)] uppercase">
-              AniList
+              {providerName}
             </span>
           </div>
 
@@ -163,14 +179,14 @@ export function ShowDetailsHeader({
                 Trailer
               </button>
             ) : null}
-            {anilistUrl ? (
+            {externalUrl ? (
               <button
                 type="button"
-                onClick={() => BrowserOpenURL(anilistUrl)}
+                onClick={() => BrowserOpenURL(externalUrl)}
                 className="sd-btn-accent"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                Open on AniList
+                Open on {providerName}
               </button>
             ) : null}
             <button
@@ -260,10 +276,10 @@ export function ShowDetailsHeader({
 
             {details ? (
               <div className="flex flex-wrap items-center gap-2 pt-1 tabular-nums">
-                {details.score ? (
+                {scoreBadge ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] px-2.5 py-0.5 text-[11.5px] font-[650] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]">
                     <Star className="h-3.5 w-3.5" />
-                    {details.score}% AniList Score
+                    {scoreBadge}
                   </span>
                 ) : null}
                 {highlightRanking ? (
@@ -303,7 +319,7 @@ export function ShowDetailsSkeleton() {
     <div
       className="grid gap-6 lg:grid-cols-[minmax(0,1.72fr)_minmax(270px,1fr)]"
       role="status"
-      aria-label="Loading anime details"
+      aria-label="Loading show details"
     >
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-2.5">

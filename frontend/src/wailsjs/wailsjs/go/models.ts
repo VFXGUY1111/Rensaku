@@ -866,6 +866,92 @@ export namespace metadata {
 	        this.summary = source["summary"];
 	    }
 	}
+	export class ShowProviderSection {
+	    supported: boolean;
+	    provider?: string;
+	    note?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowProviderSection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.supported = source["supported"];
+	        this.provider = source["provider"];
+	        this.note = source["note"];
+	    }
+	}
+	export class ShowAttribution {
+	    primaryProvider: string;
+	    primaryId: string;
+	    primaryUrl?: string;
+	    seriesModel: string;
+	    licenseNote?: string;
+	    sections: Record<string, ShowProviderSection>;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowAttribution(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.primaryProvider = source["primaryProvider"];
+	        this.primaryId = source["primaryId"];
+	        this.primaryUrl = source["primaryUrl"];
+	        this.seriesModel = source["seriesModel"];
+	        this.licenseNote = source["licenseNote"];
+	        this.sections = this.convertValues(source["sections"], ShowProviderSection, true);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ShowSeasonSummary {
+	    id?: string;
+	    season: number;
+	    name?: string;
+	    episodeCount?: number;
+	    episodeCountProvisional?: boolean;
+	    premiereDate?: string;
+	    endDate?: string;
+	    poster?: string;
+	    summary?: string;
+	    network?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowSeasonSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.season = source["season"];
+	        this.name = source["name"];
+	        this.episodeCount = source["episodeCount"];
+	        this.episodeCountProvisional = source["episodeCountProvisional"];
+	        this.premiereDate = source["premiereDate"];
+	        this.endDate = source["endDate"];
+	        this.poster = source["poster"];
+	        this.summary = source["summary"];
+	        this.network = source["network"];
+	    }
+	}
 	export class ShowRecommendation {
 	    id: string;
 	    title: string;
@@ -926,6 +1012,7 @@ export namespace metadata {
 	    nativeName?: string;
 	    image?: string;
 	    role?: string;
+	    performerLabel?: string;
 	    voiceActors: ShowPerson[];
 	
 	    static createFrom(source: any = {}) {
@@ -939,6 +1026,7 @@ export namespace metadata {
 	        this.nativeName = source["nativeName"];
 	        this.image = source["image"];
 	        this.role = source["role"];
+	        this.performerLabel = source["performerLabel"];
 	        this.voiceActors = this.convertValues(source["voiceActors"], ShowPerson);
 	    }
 	
@@ -1123,6 +1211,12 @@ export namespace metadata {
 	    featuredCharacters: ShowPerson[];
 	    related: ShowRelated[];
 	    recommendations: ShowRecommendation[];
+	    scoreScale?: number;
+	    networks: string[];
+	    schedule?: string;
+	    externalIds?: Record<string, string>;
+	    seasons: ShowSeasonSummary[];
+	    attribution?: ShowAttribution;
 	    url: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1173,7 +1267,85 @@ export namespace metadata {
 	        this.featuredCharacters = this.convertValues(source["featuredCharacters"], ShowPerson);
 	        this.related = this.convertValues(source["related"], ShowRelated);
 	        this.recommendations = this.convertValues(source["recommendations"], ShowRecommendation);
+	        this.scoreScale = source["scoreScale"];
+	        this.networks = source["networks"];
+	        this.schedule = source["schedule"];
+	        this.externalIds = source["externalIds"];
+	        this.seasons = this.convertValues(source["seasons"], ShowSeasonSummary);
+	        this.attribution = this.convertValues(source["attribution"], ShowAttribution);
 	        this.url = source["url"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ShowEpisode {
+	    id?: string;
+	    season: number;
+	    number: number;
+	    type?: string;
+	    title: string;
+	    summary?: string;
+	    thumbnail?: string;
+	    airDate?: string;
+	    airingAt?: number;
+	    duration?: number;
+	    score?: number;
+	    url?: string;
+	    provider: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowEpisode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.season = source["season"];
+	        this.number = source["number"];
+	        this.type = source["type"];
+	        this.title = source["title"];
+	        this.summary = source["summary"];
+	        this.thumbnail = source["thumbnail"];
+	        this.airDate = source["airDate"];
+	        this.airingAt = source["airingAt"];
+	        this.duration = source["duration"];
+	        this.score = source["score"];
+	        this.url = source["url"];
+	        this.provider = source["provider"];
+	    }
+	}
+	export class ShowEpisodes {
+	    provider: string;
+	    id: string;
+	    season: number;
+	    episodes: ShowEpisode[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ShowEpisodes(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.id = source["id"];
+	        this.season = source["season"];
+	        this.episodes = this.convertValues(source["episodes"], ShowEpisode);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1236,6 +1408,8 @@ export namespace metadata {
 		    return a;
 		}
 	}
+	
+	
 	
 	
 	

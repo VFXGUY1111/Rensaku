@@ -10,7 +10,7 @@ import (
 
 func TestTVmazeCapabilities(t *testing.T) {
 	capabilities := NewTVmaze(nil).Capabilities()
-	if !capabilities.Search || !capabilities.Seasons || !capabilities.SeasonDetails || !capabilities.EpisodeTitles {
+	if !capabilities.Search || !capabilities.Seasons || !capabilities.SeasonDetails || !capabilities.EpisodeTitles || !capabilities.ShowDetails || !capabilities.ShowPeople || !capabilities.ShowEpisodes {
 		t.Fatalf("unexpected capabilities: %+v", capabilities)
 	}
 	if capabilities.RequiresCredential {
