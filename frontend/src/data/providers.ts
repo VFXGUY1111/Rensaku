@@ -17,11 +17,13 @@ export type Provider = {
   privacy: string;
   cachePolicy: string;
   brandColor: string;
+  supportsShowDetails?: boolean;
 };
 
 export const providers: Provider[] = [
   {
     name: "TVmaze",
+    supportsShowDetails: true,
     category: "Television metadata provider",
     domain: "tvmaze.com",
     brandColor: "#18a9d6",
@@ -99,6 +101,7 @@ export const providers: Provider[] = [
   },
   {
     name: "AniList",
+    supportsShowDetails: true,
     category: "Anime discovery provider",
     domain: "anilist.co",
     brandColor: "#02a9ff",

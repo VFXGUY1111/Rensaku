@@ -578,7 +578,7 @@ export function completePeopleRequest(
     if (wantId && gotId && wantId !== gotId) {
       return failPeopleRequest(
         peopleState,
-        "Received mismatched anime metadata.",
+        "Received mismatched show metadata.",
         requestId,
       );
     }
@@ -777,6 +777,19 @@ export function resolveEpisodesTabCount(details) {
   if (Number.isFinite(total) && total > 0) {
     return total;
   }
+  const seasons = Array.isArray(details?.seasons) ? details.seasons : [];
+  const status = String(details?.status || "")
+    .trim()
+    .toLowerCase();
+  if (
+    status === "ended" &&
+    seasons.length > 0 &&
+    seasons.every(
+      (s) => Number(s?.episodeCount || 0) > 0 && !s?.episodeCountProvisional,
+    )
+  ) {
+    return seasons.reduce((sum, s) => sum + Number(s.episodeCount || 0), 0);
+  }
   return (
     filterVerifiedStreamingEpisodes(details).length ||
     (Array.isArray(details?.airingSchedule)
@@ -820,4 +833,793 @@ export function formatEpisodesCoverage(
       : `Broadcast Schedule · UTC (${scheduleCount})`,
     summaryNote,
   };
+}
+export function showEntryKey(provider, id) {
+  const cleanProvider = String(provider || "AniList")
+    .trim()
+    .toLowerCase();
+  const cleanId = String(id || "").trim();
+  return cleanId ? `${cleanProvider}:${cleanId}` : "";
+}
+
+export function formatShowScoreBadge(score, scoreScale, provider = "AniList") {
+  const num = Number(score || 0);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  const scale = Number(scoreScale || 0);
+  const label = String(provider || "AniList").trim() || "AniList";
+  if (scale === 10) return `${num}/10 ${label}`;
+  return `${num}% ${label} Score`;
+}
+
+export function showSectionSupported(details, sectionKey) {
+  const sections = details?.attribution?.sections;
+  if (sections && Object.prototype.hasOwnProperty.call(sections, sectionKey)) {
+    return Boolean(sections[sectionKey]?.supported);
+  }
+  const provider = String(details?.provider || "AniList")
+    .trim()
+    .toLowerCase();
+  if (provider === "anilist") return true;
+  return sectionKey === "overview" || sectionKey === "episodes";
+}
+
+export function showPeopleLabels(details) {
+  const provider = String(details?.provider || "AniList").trim();
+  const isAniList = provider.toLowerCase() === "anilist";
+  const isAnimation = /anim/i.test(String(details?.format || ""));
+  if (isAniList) {
+    return {
+      charactersTab: "Characters",
+      staffTab: "Staff",
+      defaultPerformer: "Japanese VA",
+      emptyCharacters: "No character entries were returned by AniList.",
+      emptyStaff: "No production staff credits were returned by AniList.",
+    };
+  }
+  return {
+    charactersTab: "Cast",
+    staffTab: "Crew",
+    defaultPerformer: isAnimation ? "Voice Cast" : "Performer",
+    emptyCharacters: `No cast entries were returned by ${provider}.`,
+    emptyStaff: `No crew credits were returned by ${provider}.`,
+  };
+}
+
+export function pickInitialShowSeason(seasons, focusedSeason = 0) {
+  const list = Array.isArray(seasons)
+    ? seasons.filter((s) => Number(s?.season || 0) > 0)
+    : [];
+  if (!list.length) return 0;
+  const focused = Number(focusedSeason || 0);
+  if (focused > 0 && list.some((s) => Number(s.season) === focused)) {
+    return focused;
+  }
+  return Number(list[0].season);
+}
+
+export function createEmptyEpisodesState() {
+  return {
+    status: "idle",
+    items: [],
+    error: "",
+    requestId: 0,
+  };
+}
+
+export function beginEpisodesRequest(state, requestId) {
+  const current = state || createEmptyEpisodesState();
+  return {
+    ...current,
+    status: "loading",
+    error: "",
+    requestId,
+  };
+}
+
+export function completeEpisodesRequest(
+  state,
+  payload,
+  requestId,
+  expectedId,
+  expectedSeason,
+  expectedProvider,
+) {
+  if (!state || state.requestId !== requestId) return state;
+  if (expectedProvider) {
+    const gotProvider = String(payload?.provider || "")
+      .trim()
+      .toLowerCase();
+    if (
+      gotProvider &&
+      gotProvider !== String(expectedProvider).trim().toLowerCase()
+    ) {
+      return failEpisodesRequest(
+        state,
+        "Received mismatched provider episodes.",
+        requestId,
+      );
+    }
+  }
+  if (expectedId) {
+    const wantId = canonicalPeopleShowId(expectedId);
+    const gotId = canonicalPeopleShowId(payload?.id);
+    if (wantId && gotId && wantId !== gotId) {
+      return failEpisodesRequest(
+        state,
+        "Received mismatched show episodes.",
+        requestId,
+      );
+    }
+  }
+  if (
+    Number(expectedSeason || 0) > 0 &&
+    Number(payload?.season || 0) > 0 &&
+    Number(payload.season) !== Number(expectedSeason)
+  ) {
+    return failEpisodesRequest(
+      state,
+      "Received mismatched season episodes.",
+      requestId,
+    );
+  }
+  return {
+    ...state,
+    status: "ready",
+    items: Array.isArray(payload?.episodes) ? payload.episodes : [],
+    error: "",
+  };
+}
+
+export function failEpisodesRequest(state, errorMessage, requestId) {
+  if (!state || state.requestId !== requestId) return state;
+  return {
+    ...state,
+    status: "error",
+    error: String(errorMessage || "Failed to load episodes"),
+  };
+}
+
+export function createEmptyProviderShowEntry(provider, id) {
+  return {
+    ...createEmptyShowEntry(id),
+    provider: String(provider || "AniList").trim() || "AniList",
+    episodesBySeason: {},
+  };
+}
+
+export function pushProviderShowNav(stack, provider, id, title = "") {
+  const cleanProvider = String(provider || "AniList").trim() || "AniList";
+  const cleanId = String(id || "").trim();
+  const cleanTitle = String(title || "").trim();
+  const current = Array.isArray(stack) ? stack : [];
+  if (!cleanId) return [...current];
+  const key = showEntryKey(cleanProvider, cleanId);
+  const top = current[current.length - 1];
+  if (top && showEntryKey(top.provider, top.id) === key) {
+    if (cleanTitle && top.title !== cleanTitle) {
+      return [
+        ...current.slice(0, -1),
+        { provider: cleanProvider, id: cleanId, title: cleanTitle },
+      ];
+    }
+    return [...current];
+  }
+  return [
+    ...current,
+    { provider: cleanProvider, id: cleanId, title: cleanTitle },
+  ];
+}
+
+export function updateProviderShowNavTitle(stack, provider, id, title) {
+  const key = showEntryKey(provider, id);
+  const cleanTitle = String(title || "").trim();
+  if (!Array.isArray(stack) || !key || !cleanTitle) {
+    return Array.isArray(stack) ? [...stack] : [];
+  }
+  let changed = false;
+  const next = stack.map((entry) => {
+    if (
+      showEntryKey(entry.provider, entry.id) === key &&
+      entry.title !== cleanTitle
+    ) {
+      changed = true;
+      return { ...entry, title: cleanTitle };
+    }
+    return entry;
+  });
+  return changed ? next : stack;
+}
+export const ARTWORK_RETRY_DELAYS_MS = Object.freeze([350, 1000]);
+
+export function canRetryArtworkUrl(url, attempt) {
+  const index = Number(attempt);
+  if (
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= ARTWORK_RETRY_DELAYS_MS.length
+  ) {
+    return false;
+  }
+  return Boolean(safeShowHttpsUrl(url));
+}
+
+export function nextArtworkRetryDelay(url, attempt) {
+  if (!canRetryArtworkUrl(url, attempt)) return null;
+  return ARTWORK_RETRY_DELAYS_MS[attempt];
+}
+export const TVMAZE_ARTWORK_STALL_MS = 2500;
+
+export function isTVmazeArtworkFallbackUrl(url) {
+  const safe = safeShowHttpsUrl(url);
+  if (!safe) return false;
+  try {
+    const parsed = new URL(safe);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname.toLowerCase() === "static.tvmaze.com" &&
+      parsed.port === "" &&
+      parsed.username === "" &&
+      parsed.password === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function shouldTriggerArtworkStallFallback({
+  url,
+  loaded,
+  failed,
+  fallbackRequested,
+}) {
+  if (loaded || failed || fallbackRequested) return false;
+  return isTVmazeArtworkFallbackUrl(url);
+}
+
+export function canApplyArtworkFallbackResult({
+  activeGeneration,
+  requestGeneration,
+  loaded,
+}) {
+  return !loaded && activeGeneration === requestGeneration;
+}
+
+export function createArtworkLifecycleState(src = "", fallbackSrc = "") {
+  const cleanSrc = String(src || "");
+  const cleanFallback = String(fallbackSrc || "");
+  return {
+    src: cleanSrc,
+    fallbackSrc: cleanFallback,
+    candidate: cleanSrc || cleanFallback || "",
+    usingFallbackSrc: Boolean(!cleanSrc && cleanFallback),
+    generation: 0,
+    retryAttempt: 0,
+    retrying: false,
+    loaded: false,
+    cachedInstant: false,
+    failed: false,
+    fallbackAttempted: false,
+    fallbackInFlight: false,
+    directErroredDuringFallback: false,
+  };
+}
+
+function advanceArtworkToFallbackOrFail(state) {
+  if (
+    !state.usingFallbackSrc &&
+    state.fallbackSrc &&
+    state.fallbackSrc !== state.src
+  ) {
+    return {
+      ...state,
+      candidate: state.fallbackSrc,
+      usingFallbackSrc: true,
+      generation: state.generation + 1,
+      retryAttempt: 0,
+      retrying: false,
+      loaded: false,
+      cachedInstant: false,
+      failed: false,
+      fallbackAttempted: false,
+      fallbackInFlight: false,
+      directErroredDuringFallback: false,
+    };
+  }
+  return {
+    ...state,
+    loaded: false,
+    cachedInstant: false,
+    retrying: false,
+    failed: true,
+    fallbackInFlight: false,
+  };
+}
+
+export function transitionArtworkState(state, event) {
+  if (!state || !event) return state;
+  switch (event.type) {
+    case "SOURCE_CHANGED": {
+      const nextSrc = String(event.src || "");
+      const nextFallback = String(event.fallbackSrc || "");
+      if (nextSrc === state.src && nextFallback === state.fallbackSrc) {
+        return state;
+      }
+      return {
+        ...createArtworkLifecycleState(nextSrc, nextFallback),
+        generation: state.generation + 1,
+      };
+    }
+    case "DIRECT_LOAD": {
+      if (event.generation !== state.generation) return state;
+      if (
+        state.loaded &&
+        !state.retrying &&
+        !state.failed &&
+        !state.fallbackInFlight
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        loaded: true,
+        cachedInstant: Boolean(event.syncCacheHit),
+        retrying: false,
+        failed: false,
+        fallbackInFlight: false,
+      };
+    }
+    case "DIRECT_ERROR": {
+      if (event.generation !== state.generation || state.loaded) return state;
+      if (state.fallbackInFlight) {
+        return {
+          ...state,
+          loaded: false,
+          cachedInstant: false,
+          retrying: true,
+          directErroredDuringFallback: true,
+        };
+      }
+      if (nextArtworkRetryDelay(state.candidate, state.retryAttempt) !== null) {
+        return {
+          ...state,
+          loaded: false,
+          cachedInstant: false,
+          retrying: true,
+        };
+      }
+      if (
+        !state.fallbackAttempted &&
+        isTVmazeArtworkFallbackUrl(state.candidate)
+      ) {
+        return {
+          ...state,
+          loaded: false,
+          cachedInstant: false,
+          retrying: true,
+          fallbackAttempted: true,
+          fallbackInFlight: true,
+          directErroredDuringFallback: true,
+        };
+      }
+      return advanceArtworkToFallbackOrFail(state);
+    }
+    case "RETRY_TIMER_FIRED": {
+      if (
+        event.generation !== state.generation ||
+        state.loaded ||
+        !state.retrying
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        retrying: false,
+        retryAttempt: state.retryAttempt + 1,
+      };
+    }
+    case "STALL_TIMEOUT": {
+      if (event.generation !== state.generation) return state;
+      if (
+        state.retrying ||
+        !shouldTriggerArtworkStallFallback({
+          url: state.candidate,
+          loaded: state.loaded,
+          failed: state.failed,
+          fallbackRequested: state.fallbackAttempted,
+        })
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        fallbackAttempted: true,
+        fallbackInFlight: true,
+      };
+    }
+    case "FALLBACK_SUCCESS": {
+      if (
+        !canApplyArtworkFallbackResult({
+          activeGeneration: state.generation,
+          requestGeneration: event.generation,
+          loaded: state.loaded,
+        })
+      ) {
+        return state;
+      }
+      if (!event.dataUrl || typeof event.dataUrl !== "string") {
+        return transitionArtworkState(state, {
+          type: "FALLBACK_FAILED",
+          generation: event.generation,
+        });
+      }
+      return {
+        ...state,
+        candidate: event.dataUrl,
+        generation: state.generation + 1,
+        retryAttempt: 0,
+        retrying: false,
+        loaded: false,
+        cachedInstant: false,
+        failed: false,
+        fallbackAttempted: true,
+        fallbackInFlight: false,
+        directErroredDuringFallback: false,
+      };
+    }
+    case "FALLBACK_FAILED": {
+      if (event.generation !== state.generation || state.loaded) return state;
+      if (!state.directErroredDuringFallback) {
+        return {
+          ...state,
+          fallbackInFlight: false,
+        };
+      }
+      return advanceArtworkToFallbackOrFail({
+        ...state,
+        fallbackInFlight: false,
+      });
+    }
+    default:
+      return state;
+  }
+}
+function isPastCalendarDay(isoDate, nowMs = Date.now()) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || "").trim());
+  if (!match) return false;
+  const endMs = Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+  );
+  const d = new Date(nowMs);
+  const utcTodayMinus1Ms = Date.UTC(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate() - 1,
+  );
+  return endMs < utcTodayMinus1Ms;
+}
+
+function isFinalListedSeasonEntry(details, seasonSummary) {
+  const seasons = Array.isArray(details?.seasons) ? details.seasons : [];
+  return (
+    seasons.length > 0 &&
+    Number(seasons[seasons.length - 1]?.season) ===
+      Number(seasonSummary?.season)
+  );
+}
+
+function isTrustworthySeasonOrderTotal(
+  details,
+  seasonSummary,
+  cachedEpisodes = [],
+  nowMs = Date.now(),
+) {
+  const summaryCount = Number(seasonSummary?.episodeCount || 0);
+  if (summaryCount <= 0 || seasonSummary?.episodeCountProvisional) {
+    return false;
+  }
+  const status = String(details?.status || "")
+    .trim()
+    .toLowerCase();
+  if (status === "ended") return true;
+  const isFinalSeason = isFinalListedSeasonEntry(details, seasonSummary);
+  if (status === "running" && isFinalSeason) return false;
+  if (
+    details?.nextAiring &&
+    Number(details.nextAiring.episode) > 0 &&
+    isFinalSeason
+  ) {
+    return false;
+  }
+  const list = Array.isArray(cachedEpisodes) ? cachedEpisodes : [];
+  const hasUndatedRegular = list.some(
+    (ep) =>
+      Number(ep?.number || 0) > 0 &&
+      (!ep?.type || String(ep.type).trim().toLowerCase() === "regular") &&
+      !String(ep?.airDate || "").trim(),
+  );
+  if (hasUndatedRegular) return false;
+  const endDate = String(seasonSummary?.endDate || "").trim();
+  if (endDate) {
+    return isPastCalendarDay(endDate, nowMs);
+  }
+  return !isFinalSeason;
+}
+
+export function isTVmazeSeasonComplete(
+  details,
+  seasonSummary,
+  cachedEpisodes = [],
+  nowMs = Date.now(),
+) {
+  const status = String(details?.status || "")
+    .trim()
+    .toLowerCase();
+  if (status === "ended") return true;
+  if (
+    isTrustworthySeasonOrderTotal(details, seasonSummary, cachedEpisodes, nowMs)
+  ) {
+    return true;
+  }
+  if (!seasonSummary || !isPastCalendarDay(seasonSummary.endDate, nowMs)) {
+    return false;
+  }
+  const isFinalSeason = isFinalListedSeasonEntry(details, seasonSummary);
+  if (status === "running" && isFinalSeason) {
+    return false;
+  }
+  if (
+    details?.nextAiring &&
+    Number(details.nextAiring.episode) > 0 &&
+    isFinalSeason
+  ) {
+    return false;
+  }
+  const list = Array.isArray(cachedEpisodes) ? cachedEpisodes : [];
+  const hasUndatedRegular = list.some(
+    (ep) =>
+      Number(ep?.number || 0) > 0 &&
+      (!ep?.type || String(ep.type).trim().toLowerCase() === "regular") &&
+      !String(ep?.airDate || "").trim(),
+  );
+  return !hasUndatedRegular;
+}
+
+function resolveSeasonCountComparison(
+  details,
+  seasonSummary,
+  cachedSeasonState,
+  nowMs = Date.now(),
+) {
+  const items = Array.isArray(cachedSeasonState?.items)
+    ? cachedSeasonState.items
+    : [];
+  const status = String(cachedSeasonState?.status || "idle");
+  const hasItems = items.length > 0;
+  const hasLoadedState = status === "ready" || hasItems;
+  const regularCount = items.filter((ep) => Number(ep?.number || 0) > 0).length;
+  const specialCount = items.filter(
+    (ep) => Number(ep?.number || 0) <= 0,
+  ).length;
+  const summaryCount = Number(seasonSummary?.episodeCount || 0);
+  const trustworthyTotal = isTrustworthySeasonOrderTotal(
+    details,
+    seasonSummary,
+    items,
+    nowMs,
+  );
+  const completeWithoutSummary = isTVmazeSeasonComplete(
+    details,
+    {
+      ...seasonSummary,
+      episodeCount: 0,
+      episodeCountProvisional: false,
+    },
+    items,
+    nowMs,
+  );
+
+  if (hasLoadedState) {
+    if (trustworthyTotal && regularCount < summaryCount) {
+      return {
+        mode: "partial",
+        regularCount,
+        specialCount,
+        expectedTotal: summaryCount,
+        provisional: true,
+      };
+    }
+    if (regularCount > 0) {
+      const provisional =
+        trustworthyTotal && regularCount === summaryCount
+          ? false
+          : !completeWithoutSummary;
+      return {
+        mode: "regular",
+        regularCount,
+        specialCount,
+        expectedTotal: summaryCount,
+        provisional,
+      };
+    }
+    if (specialCount > 0) {
+      return {
+        mode: "specials-only",
+        regularCount: 0,
+        specialCount,
+        expectedTotal: trustworthyTotal ? summaryCount : 0,
+        provisional: false,
+      };
+    }
+    return {
+      mode: "empty",
+      regularCount: 0,
+      specialCount: 0,
+      expectedTotal: trustworthyTotal ? summaryCount : 0,
+      provisional: false,
+    };
+  }
+
+  if (summaryCount > 0) {
+    const provisional =
+      Boolean(seasonSummary?.episodeCountProvisional) || !trustworthyTotal;
+    return {
+      mode: "summary-only",
+      regularCount: summaryCount,
+      specialCount: 0,
+      expectedTotal: summaryCount,
+      provisional,
+    };
+  }
+
+  return {
+    mode: "none",
+    regularCount: 0,
+    specialCount: 0,
+    expectedTotal: 0,
+    provisional: false,
+  };
+}
+
+export function resolveSeasonPillBadge(
+  details,
+  seasonSummary,
+  cachedSeasonState,
+  nowMs = Date.now(),
+) {
+  const fact = resolveSeasonCountComparison(
+    details,
+    seasonSummary,
+    cachedSeasonState,
+    nowMs,
+  );
+  if (fact.mode === "partial") {
+    return {
+      count: fact.regularCount,
+      provisional: true,
+      label: `${fact.regularCount}/${fact.expectedTotal}`,
+    };
+  }
+  if (fact.mode === "regular" || fact.mode === "summary-only") {
+    return {
+      count: fact.regularCount,
+      provisional: fact.provisional,
+      label: fact.provisional
+        ? `${fact.regularCount}+`
+        : String(fact.regularCount),
+    };
+  }
+  if (fact.mode === "empty" && fact.expectedTotal > 0) {
+    return {
+      count: 0,
+      provisional: true,
+      label: `0/${fact.expectedTotal}`,
+    };
+  }
+  return { count: 0, provisional: false, label: "" };
+}
+
+export function resolveSeasonSummaryEpisodeText(
+  details,
+  seasonSummary,
+  cachedSeasonState,
+  nowMs = Date.now(),
+  requestExpected = true,
+) {
+  const fact = resolveSeasonCountComparison(
+    details,
+    seasonSummary,
+    cachedSeasonState,
+    nowMs,
+  );
+  const specialSuffix =
+    fact.specialCount > 0
+      ? ` (+${fact.specialCount} special${fact.specialCount === 1 ? "" : "s"})`
+      : "";
+
+  if (fact.mode === "partial") {
+    return `${fact.regularCount} of ${fact.expectedTotal}${specialSuffix}`;
+  }
+  if (fact.mode === "regular") {
+    const base = fact.provisional
+      ? `${fact.regularCount}+`
+      : String(fact.regularCount);
+    return `${base}${specialSuffix}`;
+  }
+  if (fact.mode === "specials-only") {
+    return `${fact.specialCount} special${fact.specialCount === 1 ? "" : "s"}`;
+  }
+  if (fact.mode === "empty" && fact.expectedTotal > 0) {
+    return `0 of ${fact.expectedTotal}`;
+  }
+  if (fact.mode === "summary-only") {
+    return fact.provisional
+      ? `${fact.regularCount}+`
+      : String(fact.regularCount);
+  }
+
+  const status = String(cachedSeasonState?.status || "idle");
+  if (status === "error") return "Unavailable";
+  if (status === "loading") return "Loading…";
+  if (status === "idle") return requestExpected ? "Loading…" : "Unavailable";
+  return "Unconfirmed";
+}
+
+export function formatSeasonOverviewEpisodeLabel(
+  seasonSummary,
+  details = null,
+  nowMs = Date.now(),
+) {
+  const count = Number(seasonSummary?.episodeCount || 0);
+  if (count <= 0) return "";
+  const provisional = details
+    ? Boolean(seasonSummary?.episodeCountProvisional) ||
+      !isTrustworthySeasonOrderTotal(details, seasonSummary, [], nowMs)
+    : Boolean(seasonSummary?.episodeCountProvisional);
+  if (provisional) {
+    return `${count}+ eps`;
+  }
+  return `${count} ep${count === 1 ? "" : "s"}`;
+}
+export function resolveNativeEpisodesDisplayState({
+  isAniList = false,
+  episodesSupported = false,
+  episodesState,
+  episodesRequestExpected = false,
+} = {}) {
+  const items = Array.isArray(episodesState?.items) ? episodesState.items : [];
+  const status = String(episodesState?.status || "idle");
+  const active = !isAniList && Boolean(episodesSupported);
+  const hasEpisodes = active && items.length > 0;
+  const hasError = active && status === "error";
+  const isLoading =
+    active &&
+    (status === "loading" ||
+      (Boolean(episodesRequestExpected) &&
+        (!episodesState || status === "idle")));
+  const showEmpty = active && status === "ready" && items.length === 0;
+  return {
+    isLoading,
+    hasError,
+    hasEpisodes,
+    showEmpty,
+  };
+}
+export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
+  const providerName = String(selectedHit?.provider || "")
+    .trim()
+    .toLowerCase();
+  if (!providerName) return false;
+  const list = Array.isArray(providers) ? providers : [];
+  if (list.length > 0) {
+    const matched = list.find(
+      (item) =>
+        String(item?.value || item?.name || "")
+          .trim()
+          .toLowerCase() === providerName,
+    );
+    return Boolean(matched?.supportsShowDetails);
+  }
+  return providerName === "anilist" || providerName === "tvmaze";
 }

@@ -9,12 +9,13 @@ import (
 
 // ShowPerson is provider-attributed and contains only public profile fields.
 type ShowPerson struct {
-	ID          string       `json:"id"`
-	Name        string       `json:"name"`
-	NativeName  string       `json:"nativeName,omitempty"`
-	Image       string       `json:"image,omitempty"`
-	Role        string       `json:"role,omitempty"`
-	VoiceActors []ShowPerson `json:"voiceActors"`
+	ID             string       `json:"id"`
+	Name           string       `json:"name"`
+	NativeName     string       `json:"nativeName,omitempty"`
+	Image          string       `json:"image,omitempty"`
+	Role           string       `json:"role,omitempty"`
+	PerformerLabel string       `json:"performerLabel,omitempty"`
+	VoiceActors    []ShowPerson `json:"voiceActors"`
 }
 
 type ShowPeople struct {
@@ -127,7 +128,7 @@ func (p *AniList) loadShowPeopleWithGate(ctx context.Context, id, kind string, p
 		ID:          strconv.Itoa(number),
 		Kind:        kind,
 		People:      make([]ShowPerson, 0, len(c.Edges)),
-		HasNextPage: c.PageInfo.HasNextPage,
+		HasNextPage: c.PageInfo.HasNextPage && page < 100,
 		Total:       c.PageInfo.Total,
 	}
 	for _, e := range c.Edges {
@@ -158,16 +159,54 @@ func (p *AniList) loadShowPeopleWithGate(ctx context.Context, id, kind string, p
 }
 
 func (s *Service) LoadShowPeople(ctx context.Context, providerName, id, kind string, page int, forceRefresh bool) (ShowPeople, error) {
-	if !strings.EqualFold(strings.TrimSpace(providerName), "AniList") {
+	providerKey := normalizeProviderName(providerName)
+	if providerKey != "anilist" && providerKey != "tvmaze" {
 		return ShowPeople{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show people"}
+	}
+	displayProvider := "AniList"
+	if providerKey == "tvmaze" {
+		displayProvider = "TVmaze"
 	}
 	number, err := strconv.Atoi(strings.TrimSpace(id))
 	if err != nil || number <= 0 || page < 1 || page > 100 || (kind != "characters" && kind != "staff") {
-		return ShowPeople{}, &ProviderError{Code: ErrorBadResponse, Provider: "AniList", Operation: "show people", Err: fmt.Errorf("invalid Show Details people request")}
+		return ShowPeople{}, &ProviderError{Code: ErrorBadResponse, Provider: displayProvider, Operation: "show people", Err: fmt.Errorf("invalid Show Details people request")}
 	}
 	canonicalID := strconv.Itoa(number)
-	cache, gate, flights := s.ensureShowDetailsState()
-	scopeKey := "anilist:" + canonicalID
+	cache, gate, flights := s.ensureShowStateFor(providerKey)
+	scopeKey := providerKey + ":" + canonicalID
+
+	if providerKey == "tvmaze" {
+		rawCacheKey := fmt.Sprintf("people_all:%s:%s", scopeKey, kind)
+		var scopeGen, keyGen uint64
+		var allPeople []ShowPerson
+		var haveAll bool
+		if forceRefresh {
+			scopeGen, keyGen = cache.InvalidateKeyAndSnapshot(scopeKey, rawCacheKey)
+		} else {
+			var cached any
+			cached, haveAll, scopeGen, keyGen = cache.LookupOrSnapshot(scopeKey, rawCacheKey)
+			if haveAll {
+				allPeople = cached.([]ShowPerson)
+			}
+		}
+		if !haveAll {
+			flightKey := fmt.Sprintf("%s@a%d.k%d", rawCacheKey, scopeGen, keyGen)
+			raw, err := flights.DoFor(ctx, flightKey, "TVmaze", "show people", func(callCtx context.Context) (any, error) {
+				items, err := s.newTVmazeAdapter().loadShowPeopleWithGate(callCtx, canonicalID, kind, gate)
+				if err != nil {
+					return nil, err
+				}
+				cache.SetIfGenerations(scopeKey, scopeGen, rawCacheKey, keyGen, items)
+				return items, nil
+			})
+			if err != nil {
+				return ShowPeople{}, err
+			}
+			allPeople = raw.([]ShowPerson)
+		}
+		return sliceShowPeoplePage("TVmaze", canonicalID, kind, page, 24, allPeople), nil
+	}
+
 	cacheKey := fmt.Sprintf("people:%s:%s:%d", scopeKey, kind, page)
 	var scopeGen, keyGen uint64
 	if forceRefresh {
@@ -182,7 +221,7 @@ func (s *Service) LoadShowPeople(ctx context.Context, providerName, id, kind str
 	}
 	flightKey := fmt.Sprintf("%s@a%d.k%d", cacheKey, scopeGen, keyGen)
 
-	raw, err := flights.Do(ctx, flightKey, func(callCtx context.Context) (any, error) {
+	raw, err := flights.DoFor(ctx, flightKey, "AniList", "show people", func(callCtx context.Context) (any, error) {
 		res, err := s.newAniListAdapter().loadShowPeopleWithGate(callCtx, canonicalID, kind, page, gate)
 		if err != nil {
 			return ShowPeople{}, err
@@ -194,4 +233,47 @@ func (s *Service) LoadShowPeople(ctx context.Context, providerName, id, kind str
 		return ShowPeople{}, err
 	}
 	return raw.(ShowPeople), nil
+}
+
+func sliceShowPeoplePage(provider, id, kind string, page, pageSize int, all []ShowPerson) ShowPeople {
+	total := len(all)
+	if pageSize <= 0 {
+		pageSize = 24
+	}
+	if page < 1 {
+		return ShowPeople{
+			Provider:    provider,
+			ID:          id,
+			Kind:        kind,
+			People:      []ShowPerson{},
+			HasNextPage: false,
+			Total:       total,
+		}
+	}
+	start := (page - 1) * pageSize
+	if start >= total || total == 0 {
+		return ShowPeople{
+			Provider:    provider,
+			ID:          id,
+			Kind:        kind,
+			People:      []ShowPerson{},
+			HasNextPage: false,
+			Total:       total,
+		}
+	}
+	end := start + pageSize
+	hasNext := end < total && page < 100
+	if end > total {
+		end = total
+	}
+	items := make([]ShowPerson, end-start)
+	copy(items, all[start:end])
+	return ShowPeople{
+		Provider:    provider,
+		ID:          id,
+		Kind:        kind,
+		People:      items,
+		HasNextPage: hasNext,
+		Total:       total,
+	}
 }

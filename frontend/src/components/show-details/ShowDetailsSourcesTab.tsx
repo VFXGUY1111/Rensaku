@@ -55,7 +55,13 @@ export function ShowDetailsSourcesTab({ details }: Props) {
     [statuses],
   );
 
-  const anilistUrl = safeShowHttpsUrl(details.url);
+  const providerName = details.provider || "AniList";
+  const isAniList = providerName.toLowerCase() === "anilist";
+  const hasExternalLinks =
+    linkGroups.official.length > 0 || streamingAndCommunity.length > 0;
+  const showExternalSection = isAniList || hasExternalLinks;
+  const providerUrl = safeShowHttpsUrl(details.url);
+  const attribution = details.attribution;
   const malUrl =
     details.idMal && details.idMal > 0
       ? `https://myanimelist.net/anime/${details.idMal}`
@@ -238,16 +244,18 @@ export function ShowDetailsSourcesTab({ details }: Props) {
         </div>
       ) : null}
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div
+        className={
+          showExternalSection ? "grid gap-5 md:grid-cols-2" : "grid gap-5"
+        }
+      >
         <section className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
           <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
             Data Attribution
           </h3>
           <p className="text-[12.5px] leading-[1.55] text-[var(--secondary)]">
-            Overview metadata, artwork, community statistics, airing dates,
-            streaming episode entries, cast, staff, and franchise relations
-            shown here are provided by{" "}
-            <strong className="text-[var(--text)]">AniList</strong> (Media ID{" "}
+            Metadata shown in this window is provided by{" "}
+            <strong className="text-[var(--text)]">{providerName}</strong> (ID{" "}
             <code>{details.id}</code>
             {details.idMal ? (
               <>
@@ -255,21 +263,32 @@ export function ShowDetailsSourcesTab({ details }: Props) {
                 · MyAnimeList ID <code>{details.idMal}</code>
               </>
             ) : null}
+            {details.externalIds?.imdb ? (
+              <>
+                {" "}
+                · IMDb <code>{details.externalIds.imdb}</code>
+              </>
+            ) : null}
             ).
           </p>
+          {attribution?.licenseNote ? (
+            <p className="text-[11.5px] leading-[1.5] text-[var(--secondary)]">
+              {attribution.licenseNote}
+            </p>
+          ) : null}
           <p className="text-[11.5px] leading-[1.5] text-[var(--muted)]">
             Rensaku is an independent open-source project and is not affiliated
-            with or endorsed by AniList or any metadata provider.
+            with or endorsed by {providerName} or any metadata provider.
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
-            {anilistUrl ? (
+            {providerUrl ? (
               <button
                 type="button"
-                onClick={() => BrowserOpenURL(anilistUrl)}
+                onClick={() => BrowserOpenURL(providerUrl)}
                 className="sd-chip-btn"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                View AniList entry
+                View {providerName} entry
               </button>
             ) : null}
             {malUrl ? (
@@ -285,101 +304,111 @@ export function ShowDetailsSourcesTab({ details }: Props) {
           </div>
         </section>
 
-        <section className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-            Rankings &amp; External Resources
-          </h3>
-          {rankings.length > 0 ? (
-            <div className="flex flex-col gap-2 tabular-nums">
-              {rankings.map((rk, idx) => {
-                const { headline, scope } = formatRankingParts(rk);
-                return (
-                  <div
-                    key={`${rk.type}-${rk.rank}-${rk.year ?? 0}-${rk.season ?? ""}-${idx}`}
-                    className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-2 text-[12px] last:border-b-0 last:pb-0"
-                  >
-                    <span className="font-[600] text-[var(--text)]">
-                      {headline}
-                    </span>
-                    <span className="text-right text-[11.5px] text-[var(--muted)]">
-                      {scope || rk.context || ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-[12px] text-[var(--muted)]">
-              No AniList rankings recorded.
-            </p>
-          )}
-
-          {linkGroups.official.length > 0 ? (
-            <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
-              <span className="text-[10.5px] font-[600] text-[var(--muted)] uppercase">
-                Official &amp; Info
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {linkGroups.official.map((lk) => {
-                  const qualifier = formatExternalLinkQualifier(
-                    lk,
-                    linkGroups.official,
-                  );
-                  return (
-                    <button
-                      key={`${lk.site}-${lk.url}`}
-                      type="button"
-                      title={lk.url}
-                      onClick={() => BrowserOpenURL(lk.url)}
-                      className="sd-chip-btn"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      <span>{lk.site}</span>
-                      {qualifier ? (
-                        <span className="text-[10px] text-[var(--muted)]">
-                          ({qualifier})
+        {showExternalSection ? (
+          <section className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+              {isAniList
+                ? "Rankings & External Resources"
+                : "External Resources"}
+            </h3>
+            {isAniList ? (
+              rankings.length > 0 ? (
+                <div className="flex flex-col gap-2 tabular-nums">
+                  {rankings.map((rk, idx) => {
+                    const { headline, scope } = formatRankingParts(rk);
+                    return (
+                      <div
+                        key={`${rk.type}-${rk.rank}-${rk.year ?? 0}-${rk.season ?? ""}-${idx}`}
+                        className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-2 text-[12px] last:border-b-0 last:pb-0"
+                      >
+                        <span className="font-[600] text-[var(--text)]">
+                          {headline}
                         </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          {streamingAndCommunity.length > 0 ? (
-            <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
-              <span className="text-[10.5px] font-[600] text-[var(--muted)] uppercase">
-                Streaming &amp; Community
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {streamingAndCommunity.map((lk) => {
-                  const qualifier = formatExternalLinkQualifier(
-                    lk,
-                    streamingAndCommunity,
-                  );
-                  return (
-                    <button
-                      key={`${lk.site}-${lk.url}`}
-                      type="button"
-                      title={lk.url}
-                      onClick={() => BrowserOpenURL(lk.url)}
-                      className="sd-chip-btn"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      <span>{lk.site}</span>
-                      {qualifier ? (
-                        <span className="text-[10px] text-[var(--muted)]">
-                          ({qualifier})
+                        <span className="text-right text-[11.5px] text-[var(--muted)]">
+                          {scope || rk.context || ""}
                         </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[12px] text-[var(--muted)]">
+                  No AniList rankings recorded.
+                </p>
+              )
+            ) : null}
+
+            {linkGroups.official.length > 0 ? (
+              <div
+                className={`flex flex-col gap-2 ${isAniList ? "border-t border-[var(--border)] pt-3" : ""}`}
+              >
+                <span className="text-[10.5px] font-[600] text-[var(--muted)] uppercase">
+                  Official &amp; Info
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {linkGroups.official.map((lk) => {
+                    const qualifier = formatExternalLinkQualifier(
+                      lk,
+                      linkGroups.official,
+                    );
+                    return (
+                      <button
+                        key={`${lk.site}-${lk.url}`}
+                        type="button"
+                        title={lk.url}
+                        onClick={() => BrowserOpenURL(lk.url)}
+                        className="sd-chip-btn"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>{lk.site}</span>
+                        {qualifier ? (
+                          <span className="text-[10px] text-[var(--muted)]">
+                            ({qualifier})
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ) : null}
-        </section>
+            ) : null}
+
+            {streamingAndCommunity.length > 0 ? (
+              <div
+                className={`flex flex-col gap-2 ${isAniList || linkGroups.official.length > 0 ? "border-t border-[var(--border)] pt-3" : ""}`}
+              >
+                <span className="text-[10.5px] font-[600] text-[var(--muted)] uppercase">
+                  Streaming &amp; Community
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {streamingAndCommunity.map((lk) => {
+                    const qualifier = formatExternalLinkQualifier(
+                      lk,
+                      streamingAndCommunity,
+                    );
+                    return (
+                      <button
+                        key={`${lk.site}-${lk.url}`}
+                        type="button"
+                        title={lk.url}
+                        onClick={() => BrowserOpenURL(lk.url)}
+                        className="sd-chip-btn"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>{lk.site}</span>
+                        {qualifier ? (
+                          <span className="text-[10px] text-[var(--muted)]">
+                            ({qualifier})
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
       </div>
     </div>
   );

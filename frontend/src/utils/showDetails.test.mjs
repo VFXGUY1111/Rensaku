@@ -40,6 +40,28 @@ import {
   splitSynopsisContent,
   splitSynopsisParagraphs,
   updateShowNavTitle,
+  beginEpisodesRequest,
+  completeEpisodesRequest,
+  createEmptyEpisodesState,
+  formatShowScoreBadge,
+  pickInitialShowSeason,
+  pushProviderShowNav,
+  showEntryKey,
+  showPeopleLabels,
+  showSectionSupported,
+  updateProviderShowNavTitle,
+  ARTWORK_RETRY_DELAYS_MS,
+  canRetryArtworkUrl,
+  nextArtworkRetryDelay,
+  TVMAZE_ARTWORK_STALL_MS,
+  isTVmazeArtworkFallbackUrl,
+  createArtworkLifecycleState,
+  transitionArtworkState,
+  resolveSeasonPillBadge,
+  resolveSeasonSummaryEpisodeText,
+  formatSeasonOverviewEpisodeLabel,
+  resolveNativeEpisodesDisplayState,
+  isShowDetailsSupportedForHit,
 } from "./showDetails.js";
 
 test("safeShowHttpsUrl allows clean https URLs and rejects unsafe schemes", () => {
@@ -584,7 +606,7 @@ test("completePeopleRequest rejects mismatched anime ID or kind with explicit er
   );
   assert.equal(wrongId.status, "error");
   assert.equal(wrongId.items.length, 0);
-  assert.match(wrongId.error, /mismatched anime/i);
+  assert.match(wrongId.error, /mismatched show/i);
 
   let state2 = beginPeopleRequest(createEmptyPeopleState(), 1, 51);
   const wrongKind = completePeopleRequest(
@@ -713,4 +735,972 @@ test("external link qualifier uses exact Twitter and X hostnames", () => {
     ];
     assert.equal(formatExternalLinkQualifier(link, siblings), expected, url);
   }
+});
+test("composite showEntryKey, score badges, cast labels, and season selection stay provider-isolated", () => {
+  assert.equal(showEntryKey("TVmaze", "42"), "tvmaze:42");
+  assert.equal(showEntryKey("AniList", "42"), "anilist:42");
+  assert.notEqual(showEntryKey("TVmaze", "42"), showEntryKey("AniList", "42"));
+
+  assert.equal(formatShowScoreBadge(84, 100, "AniList"), "84% AniList Score");
+  assert.equal(formatShowScoreBadge(8.6, 10, "TVmaze"), "8.6/10 TVmaze");
+  assert.equal(formatShowScoreBadge(0, 10, "TVmaze"), "");
+
+  assert.equal(
+    showPeopleLabels({ provider: "AniList", format: "TV" }).charactersTab,
+    "Characters",
+  );
+  assert.equal(
+    showPeopleLabels({ provider: "AniList", format: "TV" }).defaultPerformer,
+    "Japanese VA",
+  );
+  assert.equal(
+    showPeopleLabels({ provider: "TVmaze", format: "Animation" }).charactersTab,
+    "Cast",
+  );
+  assert.equal(
+    showPeopleLabels({ provider: "TVmaze", format: "Animation" }).staffTab,
+    "Crew",
+  );
+  assert.equal(
+    showPeopleLabels({ provider: "TVmaze", format: "Animation" })
+      .defaultPerformer,
+    "Voice Cast",
+  );
+  assert.equal(
+    showPeopleLabels({ provider: "TVmaze", format: "Scripted" })
+      .defaultPerformer,
+    "Performer",
+  );
+
+  assert.equal(
+    pickInitialShowSeason([{ season: 1 }, { season: 2 }, { season: 3 }], 2),
+    2,
+  );
+  assert.equal(pickInitialShowSeason([{ season: 1 }, { season: 2 }], 99), 1);
+  assert.equal(pickInitialShowSeason([], 2), 0);
+
+  let nav = pushProviderShowNav([], "TVmaze", "48450", "Jujutsu Kaisen");
+  nav = updateProviderShowNavTitle(nav, "TVmaze", "48450", "JUJUTSU KAISEN");
+  nav = pushProviderShowNav(nav, "AniList", "48450", "Other Show");
+  assert.equal(nav.length, 2);
+  assert.equal(nav[0].title, "JUJUTSU KAISEN");
+
+  let epState = beginEpisodesRequest(createEmptyEpisodesState(), 7);
+  const wrongSeason = completeEpisodesRequest(
+    epState,
+    {
+      provider: "TVmaze",
+      id: "48450",
+      season: 1,
+      episodes: [{ title: "Wrong" }],
+    },
+    7,
+    "48450",
+    2,
+    "TVmaze",
+  );
+  assert.equal(wrongSeason.status, "error");
+  assert.equal(wrongSeason.items.length, 0);
+
+  const validSeason = completeEpisodesRequest(
+    beginEpisodesRequest(createEmptyEpisodesState(), 8),
+    {
+      provider: "TVmaze",
+      id: "48450",
+      season: 2,
+      episodes: [{ number: 1, title: "Hidden Inventory" }],
+    },
+    8,
+    "48450",
+    2,
+    "TVmaze",
+  );
+  assert.equal(validSeason.status, "ready");
+  assert.equal(validSeason.items[0].title, "Hidden Inventory");
+
+  const tvmazeDetails = {
+    provider: "TVmaze",
+    attribution: {
+      sections: {
+        overview: { supported: true, provider: "TVmaze" },
+        episodes: { supported: true, provider: "TVmaze" },
+        characters: { supported: true, provider: "TVmaze" },
+        staff: { supported: true, provider: "TVmaze" },
+        related: { supported: false },
+        statistics: { supported: false },
+      },
+    },
+  };
+  assert.equal(showSectionSupported(tvmazeDetails, "episodes"), true);
+  assert.equal(showSectionSupported(tvmazeDetails, "related"), false);
+  assert.equal(showSectionSupported({ provider: "AniList" }, "related"), true);
+});
+test("canRetryArtworkUrl enforces bounded retries for HTTPS URLs and blocks data/unsafe URLs", () => {
+  assert.deepEqual(ARTWORK_RETRY_DELAYS_MS, [350, 1000]);
+  const url =
+    "https://static.tvmaze.com/uploads/images/medium_portrait/499/1249019.jpg";
+  assert.equal(canRetryArtworkUrl(url, 0), true);
+  assert.equal(nextArtworkRetryDelay(url, 0), 350);
+  assert.equal(canRetryArtworkUrl(url, 1), true);
+  assert.equal(nextArtworkRetryDelay(url, 1), 1000);
+  assert.equal(canRetryArtworkUrl(url, 2), false);
+  assert.equal(nextArtworkRetryDelay(url, 2), null);
+  assert.equal(canRetryArtworkUrl("data:image/jpeg;base64,/9j/4AAQ", 0), false);
+  assert.equal(canRetryArtworkUrl("http://static.tvmaze.com/a.jpg", 0), false);
+  assert.equal(canRetryArtworkUrl("", 0), false);
+});
+test("artwork lifecycle state machine handles StrictMode mount, 2.5s stall rescue, direct/fallback races, and source changes", () => {
+  assert.equal(TVMAZE_ARTWORK_STALL_MS, 2500);
+  const tvmazeUrl =
+    "https://static.tvmaze.com/uploads/images/medium_portrait/598/1496471.jpg";
+  const anilistUrl =
+    "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/1.jpg";
+
+  assert.equal(isTVmazeArtworkFallbackUrl(tvmazeUrl), true);
+  assert.equal(isTVmazeArtworkFallbackUrl(anilistUrl), false);
+  assert.equal(
+    isTVmazeArtworkFallbackUrl("http://static.tvmaze.com/uploads/images/1.jpg"),
+    false,
+  );
+  assert.equal(
+    isTVmazeArtworkFallbackUrl("https://static.tvmaze.com:8443/1.jpg"),
+    false,
+  );
+  assert.equal(
+    isTVmazeArtworkFallbackUrl("https://user:pass@static.tvmaze.com/1.jpg"),
+    false,
+  );
+  assert.equal(
+    isTVmazeArtworkFallbackUrl("data:image/jpeg;base64,/9j/4AAQ"),
+    false,
+  );
+
+  // 1. StrictMode initial mount SOURCE_CHANGED with same props is a no-op (keeps generation=0).
+  const initial = createArtworkLifecycleState(tvmazeUrl, "");
+  assert.equal(
+    transitionArtworkState(initial, {
+      type: "SOURCE_CHANGED",
+      src: tvmazeUrl,
+      fallbackSrc: "",
+    }),
+    initial,
+  );
+
+  // 2. Direct load before 2.5s succeeds cleanly without Go fallback.
+  const loadedFast = transitionArtworkState(initial, {
+    type: "DIRECT_LOAD",
+    generation: 0,
+  });
+  assert.equal(loadedFast.loaded, true);
+  assert.equal(
+    transitionArtworkState(loadedFast, {
+      type: "STALL_TIMEOUT",
+      generation: 0,
+    }),
+    loadedFast,
+  );
+
+  // 3. Direct image stalls at 2.5s and Go fallback succeeds.
+  const stalled = transitionArtworkState(initial, {
+    type: "STALL_TIMEOUT",
+    generation: 0,
+  });
+  assert.equal(stalled.fallbackAttempted, true);
+  assert.equal(stalled.fallbackInFlight, true);
+  assert.equal(
+    transitionArtworkState(stalled, { type: "STALL_TIMEOUT", generation: 0 }),
+    stalled,
+  );
+  const rescued = transitionArtworkState(stalled, {
+    type: "FALLBACK_SUCCESS",
+    generation: 0,
+    dataUrl: "data:image/jpeg;base64,AA==",
+  });
+  assert.equal(rescued.candidate, "data:image/jpeg;base64,AA==");
+  assert.equal(rescued.generation, 1);
+  assert.equal(rescued.fallbackInFlight, false);
+
+  // 4. Direct image loads while Go fallback is running -> late Go fallback MUST NOT overwrite it.
+  const directWon = transitionArtworkState(stalled, {
+    type: "DIRECT_LOAD",
+    generation: 0,
+  });
+  assert.equal(directWon.loaded, true);
+  assert.equal(
+    transitionArtworkState(directWon, {
+      type: "FALLBACK_SUCCESS",
+      generation: 0,
+      dataUrl: "data:image/jpeg;base64,LATE",
+    }),
+    directWon,
+  );
+
+  // 5. Direct image errors while stall fallback is running -> waits; if fallback fails, transitions to failed placeholder.
+  const erroredWhileInFlight = transitionArtworkState(stalled, {
+    type: "DIRECT_ERROR",
+    generation: 0,
+  });
+  assert.equal(erroredWhileInFlight.directErroredDuringFallback, true);
+  assert.equal(erroredWhileInFlight.failed, false);
+  const bothFailed = transitionArtworkState(erroredWhileInFlight, {
+    type: "FALLBACK_FAILED",
+    generation: 0,
+  });
+  assert.equal(bothFailed.failed, true);
+
+  // 6. Go fallback fails while direct image is still pending -> keep waiting; later direct load succeeds.
+  const fallbackFailedPending = transitionArtworkState(stalled, {
+    type: "FALLBACK_FAILED",
+    generation: 0,
+  });
+  assert.equal(fallbackFailedPending.failed, false);
+  assert.equal(fallbackFailedPending.fallbackInFlight, false);
+  const directLoadedAfterGoFailed = transitionArtworkState(
+    fallbackFailedPending,
+    {
+      type: "DIRECT_LOAD",
+      generation: 0,
+    },
+  );
+  assert.equal(directLoadedAfterGoFailed.loaded, true);
+
+  // 7. Source changes during in-flight fallback -> increments generation and discards late Go result.
+  const sourceChanged = transitionArtworkState(stalled, {
+    type: "SOURCE_CHANGED",
+    src: anilistUrl,
+    fallbackSrc: "",
+  });
+  assert.equal(sourceChanged.generation, 1);
+  assert.equal(sourceChanged.candidate, anilistUrl);
+  assert.equal(
+    transitionArtworkState(sourceChanged, {
+      type: "FALLBACK_SUCCESS",
+      generation: 0,
+      dataUrl: "data:image/jpeg;base64,STALE",
+    }),
+    sourceChanged,
+  );
+  assert.equal(
+    transitionArtworkState(sourceChanged, {
+      type: "STALL_TIMEOUT",
+      generation: 1,
+    }),
+    sourceChanged,
+  );
+
+  // 8. Immediate error retries twice (350ms, 1000ms) then falls back to Go before failing.
+  let errFlow = transitionArtworkState(initial, {
+    type: "DIRECT_ERROR",
+    generation: 0,
+  });
+  assert.equal(errFlow.retrying, true);
+  errFlow = transitionArtworkState(errFlow, {
+    type: "RETRY_TIMER_FIRED",
+    generation: 0,
+  });
+  assert.equal(errFlow.retryAttempt, 1);
+  errFlow = transitionArtworkState(errFlow, {
+    type: "DIRECT_ERROR",
+    generation: 0,
+  });
+  errFlow = transitionArtworkState(errFlow, {
+    type: "RETRY_TIMER_FIRED",
+    generation: 0,
+  });
+  assert.equal(errFlow.retryAttempt, 2);
+  errFlow = transitionArtworkState(errFlow, {
+    type: "DIRECT_ERROR",
+    generation: 0,
+  });
+  assert.equal(errFlow.fallbackInFlight, true);
+});
+test("synchronous cache hit sets cachedInstant while async loads and resets preserve transitions", () => {
+  const url =
+    "https://static.tvmaze.com/uploads/images/medium_portrait/598/1496471.jpg";
+  const otherUrl =
+    "https://static.tvmaze.com/uploads/images/medium_portrait/547/1369314.jpg";
+
+  // 1. Initial state has cachedInstant: false.
+  const initial = createArtworkLifecycleState(url, "");
+  assert.equal(initial.loaded, false);
+  assert.equal(initial.cachedInstant, false);
+
+  // 2. Verified pre-paint synchronous cache hit sets cachedInstant: true.
+  const syncHit = transitionArtworkState(initial, {
+    type: "DIRECT_LOAD",
+    generation: 0,
+    syncCacheHit: true,
+  });
+  assert.equal(syncHit.loaded, true);
+  assert.equal(syncHit.cachedInstant, true);
+
+  // 3. Subsequent browser onLoad for the same generation keeps cachedInstant: true cleanly.
+  assert.equal(
+    transitionArtworkState(syncHit, {
+      type: "DIRECT_LOAD",
+      generation: 0,
+    }),
+    syncHit,
+  );
+
+  // 4. Stale generation DIRECT_LOAD cannot mutate active state or set cachedInstant.
+  assert.equal(
+    transitionArtworkState(initial, {
+      type: "DIRECT_LOAD",
+      generation: 99,
+      syncCacheHit: true,
+    }),
+    initial,
+  );
+
+  // 5. Normal asynchronous load keeps cachedInstant: false (fade transition preserved).
+  const asyncHit = transitionArtworkState(initial, {
+    type: "DIRECT_LOAD",
+    generation: 0,
+  });
+  assert.equal(asyncHit.loaded, true);
+  assert.equal(asyncHit.cachedInstant, false);
+
+  // 6. Source change resets cachedInstant and loaded.
+  const changed = transitionArtworkState(syncHit, {
+    type: "SOURCE_CHANGED",
+    src: otherUrl,
+    fallbackSrc: "",
+  });
+  assert.equal(changed.loaded, false);
+  assert.equal(changed.cachedInstant, false);
+  assert.equal(changed.generation, 1);
+
+  // 7. Error / retry / 2.5s Go fallback remain intact and clear cachedInstant.
+  let errFlow = transitionArtworkState(changed, {
+    type: "DIRECT_ERROR",
+    generation: 1,
+  });
+  assert.equal(errFlow.cachedInstant, false);
+  assert.equal(errFlow.retrying, true);
+  errFlow = transitionArtworkState(errFlow, {
+    type: "RETRY_TIMER_FIRED",
+    generation: 1,
+  });
+  errFlow = transitionArtworkState(errFlow, {
+    type: "DIRECT_ERROR",
+    generation: 1,
+  });
+  errFlow = transitionArtworkState(errFlow, {
+    type: "RETRY_TIMER_FIRED",
+    generation: 1,
+  });
+  errFlow = transitionArtworkState(errFlow, {
+    type: "DIRECT_ERROR",
+    generation: 1,
+  });
+  assert.equal(errFlow.fallbackInFlight, true);
+  assert.equal(errFlow.cachedInstant, false);
+
+  const fallbackRescued = transitionArtworkState(errFlow, {
+    type: "FALLBACK_SUCCESS",
+    generation: 1,
+    dataUrl: "data:image/jpeg;base64,AA==",
+  });
+  assert.equal(fallbackRescued.loaded, false);
+  assert.equal(fallbackRescued.cachedInstant, false);
+  assert.equal(fallbackRescued.generation, 2);
+});
+test("Option 2 season count helpers distinguish complete, provisional, loading, error, and ongoing series totals", () => {
+  const now2026Dec = Date.UTC(2026, 11, 17);
+
+  const jjk = {
+    provider: "TVmaze",
+    status: "To Be Determined",
+    episodes: 0,
+    seasons: [
+      { season: 1, episodeCount: 24 },
+      { season: 2, episodeCount: 23 },
+      { season: 3, episodeCount: 12, endDate: "2026-03-26" },
+    ],
+  };
+  assert.equal(resolveEpisodesTabCount(jjk), 0);
+  assert.equal(formatSeasonOverviewEpisodeLabel(jjk.seasons[2]), "12 eps");
+
+  const mha = {
+    provider: "TVmaze",
+    status: "Ended",
+    episodes: 0,
+    seasons: [
+      { season: 1, episodeCount: 13 },
+      { season: 7, episodeCount: 21 },
+      { season: 8, episodeCount: 11 },
+    ],
+  };
+  assert.equal(resolveEpisodesTabCount(mha), 45);
+
+  const onePiece = {
+    provider: "TVmaze",
+    status: "Running",
+    episodes: 0,
+    seasons: [
+      { season: 2001, episodeCount: 0, endDate: "2001-12-23" },
+      { season: 2025, episodeCount: 33, endDate: "2025-12-28" },
+      {
+        season: 2026,
+        episodeCount: 26,
+        episodeCountProvisional: true,
+        endDate: "2026-09-27",
+      },
+    ],
+  };
+  assert.equal(resolveEpisodesTabCount(onePiece), 0);
+  assert.equal(
+    formatSeasonOverviewEpisodeLabel(onePiece.seasons[2]),
+    "26+ eps",
+  );
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      onePiece,
+      onePiece.seasons[2],
+      undefined,
+      now2026Dec,
+    ),
+    { count: 26, provisional: true, label: "26+" },
+  );
+
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      { status: "loading", items: [] },
+      now2026Dec,
+    ),
+    "Loading…",
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      { status: "error", items: [] },
+      now2026Dec,
+    ),
+    "Unavailable",
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      { status: "ready", items: [] },
+      now2026Dec,
+    ),
+    "Unconfirmed",
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      {
+        status: "ready",
+        items: [
+          { number: 1, type: "regular", airDate: "2001-01-10" },
+          { number: 2, type: "regular", airDate: "2001-01-17" },
+          { number: 0, type: "significant_special", airDate: "2000-12-20" },
+        ],
+      },
+      now2026Dec,
+    ),
+    "2 (+1 special)",
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[2],
+      {
+        status: "ready",
+        items: [
+          { number: 1, type: "regular", airDate: "2026-04-05" },
+          { number: 2, type: "regular", airDate: "" },
+          { number: 0, type: "significant_special", airDate: "" },
+        ],
+      },
+      now2026Dec,
+    ),
+    "2+ (+1 special)",
+  );
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      onePiece,
+      { season: 2026, episodeCount: 0, endDate: "2026-09-27" },
+      {
+        status: "ready",
+        items: [{ number: 1, type: "regular", airDate: "2026-04-05" }],
+      },
+      now2026Dec,
+    ),
+    { count: 1, provisional: true, label: "1+" },
+  );
+});
+test("resolveNativeEpisodesDisplayState never fabricates ready or Loading… when no request is pending", () => {
+  const onePiece = {
+    provider: "TVmaze",
+    status: "Running",
+    seasons: [{ season: 2001, episodeCount: 0 }],
+  };
+  const now2026Dec = Date.UTC(2026, 11, 17);
+
+  // 1. Expected initial undefined/idle state shows loading, not empty state.
+  assert.deepEqual(
+    resolveNativeEpisodesDisplayState({
+      isAniList: false,
+      episodesSupported: true,
+      episodesState: undefined,
+      episodesRequestExpected: true,
+    }),
+    { isLoading: true, hasError: false, hasEpisodes: false, showEmpty: false },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      undefined,
+      now2026Dec,
+      true,
+    ),
+    "Loading…",
+  );
+
+  // 2. Canceled idle after failed Show Details Refresh (!episodesRequestExpected) must NOT show Loading… or No Episodes Listed.
+  const canceledIdle = { status: "idle", items: [], error: "", requestId: 5 };
+  assert.deepEqual(
+    resolveNativeEpisodesDisplayState({
+      isAniList: false,
+      episodesSupported: true,
+      episodesState: canceledIdle,
+      episodesRequestExpected: false,
+    }),
+    { isLoading: false, hasError: false, hasEpisodes: false, showEmpty: false },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      canceledIdle,
+      now2026Dec,
+      false,
+    ),
+    "Unavailable",
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      undefined,
+      now2026Dec,
+      false,
+    ),
+    "Unavailable",
+  );
+
+  // 3. No Episodes Listed shows ONLY after a genuinely successful empty response (status === "ready").
+  const genuineEmpty = { status: "ready", items: [], error: "", requestId: 5 };
+  assert.deepEqual(
+    resolveNativeEpisodesDisplayState({
+      isAniList: false,
+      episodesSupported: true,
+      episodesState: genuineEmpty,
+      episodesRequestExpected: false,
+    }),
+    { isLoading: false, hasError: false, hasEpisodes: false, showEmpty: true },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      genuineEmpty,
+      now2026Dec,
+      false,
+    ),
+    "Unconfirmed",
+  );
+
+  // 4. Refresh retains existing cards without showing empty state.
+  const retainedLoading = {
+    status: "loading",
+    items: [{ number: 1, type: "regular", airDate: "2001-01-10" }],
+    error: "",
+    requestId: 6,
+  };
+  assert.deepEqual(
+    resolveNativeEpisodesDisplayState({
+      isAniList: false,
+      episodesSupported: true,
+      episodesState: retainedLoading,
+      episodesRequestExpected: true,
+    }),
+    { isLoading: true, hasError: false, hasEpisodes: true, showEmpty: false },
+  );
+
+  // 5. Failed episode request shows error without empty state.
+  const errored = {
+    status: "error",
+    items: [],
+    error: "network error",
+    requestId: 7,
+  };
+  assert.deepEqual(
+    resolveNativeEpisodesDisplayState({
+      isAniList: false,
+      episodesSupported: true,
+      episodesState: errored,
+      episodesRequestExpected: true,
+    }),
+    { isLoading: false, hasError: true, hasEpisodes: false, showEmpty: false },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      onePiece,
+      onePiece.seasons[0],
+      errored,
+      now2026Dec,
+      true,
+    ),
+    "Unavailable",
+  );
+
+  // 6. AniList / unsupported providers stay unaffected.
+  assert.deepEqual(
+    resolveNativeEpisodesDisplayState({
+      isAniList: true,
+      episodesSupported: false,
+      episodesState: genuineEmpty,
+      episodesRequestExpected: false,
+    }),
+    { isLoading: false, hasError: false, hasEpisodes: false, showEmpty: false },
+  );
+});
+test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropdown provider", () => {
+  const providerOptions = [
+    { value: "TVmaze", supportsShowDetails: true },
+    { value: "AniList", supportsShowDetails: true },
+    { value: "Kitsu", supportsShowDetails: false },
+    { value: "MyAnimeList", supportsShowDetails: false },
+    { value: "AniDB" },
+  ];
+
+  assert.equal(isShowDetailsSupportedForHit(null, providerOptions), false);
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TVmaze", id: "1" },
+      providerOptions,
+    ),
+    true,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "AniList", id: "1" },
+      providerOptions,
+    ),
+    true,
+  );
+  // Unsupported hit remains ineligible even if dropdown is on TVmaze or AniList.
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "Kitsu", id: "1" },
+      providerOptions,
+    ),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "MyAnimeList", id: "1" },
+      providerOptions,
+    ),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "AniDB", id: "1" },
+      providerOptions,
+    ),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "Unknown", id: "1" },
+      providerOptions,
+    ),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit({ provider: "TVmaze", id: "1" }),
+    true,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit({ provider: "Kitsu", id: "1" }),
+    false,
+  );
+});
+
+test("createArtworkLifecycleState with fallback-only source does not duplicate retry or Go fallback sequence", () => {
+  const fallbackOnlyUrl =
+    "https://static.tvmaze.com/uploads/images/medium_portrait/598/1496471.jpg";
+  let state = createArtworkLifecycleState("", fallbackOnlyUrl);
+  assert.equal(state.candidate, fallbackOnlyUrl);
+  assert.equal(state.usingFallbackSrc, true);
+
+  // Two retries (350 ms, 1000 ms), then one Go fallback -> if Go fails, immediately fails (no duplicate pass).
+  state = transitionArtworkState(state, {
+    type: "DIRECT_ERROR",
+    generation: 0,
+  });
+  assert.equal(state.retrying, true);
+  state = transitionArtworkState(state, {
+    type: "RETRY_TIMER_FIRED",
+    generation: 0,
+  });
+  state = transitionArtworkState(state, {
+    type: "DIRECT_ERROR",
+    generation: 0,
+  });
+  assert.equal(state.retrying, true);
+  state = transitionArtworkState(state, {
+    type: "RETRY_TIMER_FIRED",
+    generation: 0,
+  });
+  state = transitionArtworkState(state, {
+    type: "DIRECT_ERROR",
+    generation: 0,
+  });
+  assert.equal(state.fallbackInFlight, true);
+  assert.equal(state.failed, false);
+
+  state = transitionArtworkState(state, {
+    type: "FALLBACK_FAILED",
+    generation: 0,
+  });
+  assert.equal(state.failed, true);
+  assert.equal(state.generation, 0);
+  assert.equal(state.retryAttempt, 2);
+});
+
+test("TVmaze pill and summary counts distinguish verified, provisional, partial, stale order, specials-only, and retained Refresh", () => {
+  const now2026Dec = Date.UTC(2026, 11, 17);
+
+  // A. Verified trustworthy total=24, partial 10 regular episodes loaded -> 10/24 and 10 of 24.
+  const endedSeries = {
+    provider: "TVmaze",
+    status: "Ended",
+    seasons: [{ season: 1, episodeCount: 24, endDate: "2021-03-26" }],
+  };
+  const partial10 = {
+    status: "ready",
+    items: Array.from({ length: 10 }, (_, idx) => ({
+      number: idx + 1,
+      type: "regular",
+      airDate: "2020-10-03",
+    })),
+  };
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      endedSeries,
+      endedSeries.seasons[0],
+      partial10,
+      now2026Dec,
+    ),
+    { count: 10, provisional: true, label: "10/24" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      endedSeries,
+      endedSeries.seasons[0],
+      partial10,
+      now2026Dec,
+    ),
+    "10 of 24",
+  );
+
+  // B. Unverified / ongoing episodeOrder=24 (future endDate on final Running season) is never presented as confirmed final 24.
+  const ongoingOrderSeries = {
+    provider: "TVmaze",
+    status: "Running",
+    seasons: [{ season: 1, episodeCount: 24, endDate: "2027-03-26" }],
+  };
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      ongoingOrderSeries,
+      ongoingOrderSeries.seasons[0],
+      undefined,
+      now2026Dec,
+    ),
+    { count: 24, provisional: true, label: "24+" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      ongoingOrderSeries,
+      ongoingOrderSeries.seasons[0],
+      undefined,
+      now2026Dec,
+    ),
+    "24+",
+  );
+  assert.equal(
+    formatSeasonOverviewEpisodeLabel(
+      ongoingOrderSeries.seasons[0],
+      ongoingOrderSeries,
+      now2026Dec,
+    ),
+    "24+ eps",
+  );
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      ongoingOrderSeries,
+      ongoingOrderSeries.seasons[0],
+      partial10,
+      now2026Dec,
+    ),
+    { count: 10, provisional: true, label: "10+" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      ongoingOrderSeries,
+      ongoingOrderSeries.seasons[0],
+      partial10,
+      now2026Dec,
+    ),
+    "10+",
+  );
+
+  // D. Stale under-counted episodeOrder=12 when 13 regular episodes actually loaded.
+  const stalePast = {
+    provider: "TVmaze",
+    status: "Ended",
+    seasons: [{ season: 1, episodeCount: 12, endDate: "2021-03-26" }],
+  };
+  const loaded13 = {
+    status: "ready",
+    items: Array.from({ length: 13 }, (_, idx) => ({
+      number: idx + 1,
+      type: "regular",
+      airDate: "2020-10-03",
+    })),
+  };
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      stalePast,
+      stalePast.seasons[0],
+      loaded13,
+      now2026Dec,
+    ),
+    { count: 13, provisional: false, label: "13" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      stalePast,
+      stalePast.seasons[0],
+      loaded13,
+      now2026Dec,
+    ),
+    "13",
+  );
+
+  const staleOngoing = {
+    provider: "TVmaze",
+    status: "Running",
+    seasons: [{ season: 1, episodeCount: 12, endDate: "2027-03-26" }],
+  };
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      staleOngoing,
+      staleOngoing.seasons[0],
+      loaded13,
+      now2026Dec,
+    ),
+    { count: 13, provisional: true, label: "13+" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      staleOngoing,
+      staleOngoing.seasons[0],
+      loaded13,
+      now2026Dec,
+    ),
+    "13+",
+  );
+
+  // E. Specials-only loaded items.
+  const specialsOnly = {
+    status: "ready",
+    items: [{ number: 0, type: "significant_special", airDate: "2020-10-01" }],
+  };
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      {
+        provider: "TVmaze",
+        status: "Running",
+        seasons: [{ season: 1, episodeCount: 0 }],
+      },
+      { season: 1, episodeCount: 0 },
+      specialsOnly,
+      now2026Dec,
+    ),
+    { count: 0, provisional: false, label: "" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      {
+        provider: "TVmaze",
+        status: "Running",
+        seasons: [{ season: 1, episodeCount: 0 }],
+      },
+      { season: 1, episodeCount: 0 },
+      specialsOnly,
+      now2026Dec,
+    ),
+    "1 special",
+  );
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      endedSeries,
+      endedSeries.seasons[0],
+      specialsOnly,
+      now2026Dec,
+    ),
+    { count: 0, provisional: true, label: "0/24" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      endedSeries,
+      endedSeries.seasons[0],
+      specialsOnly,
+      now2026Dec,
+    ),
+    "0 of 24 (+1 special)",
+  );
+
+  // F. Retained episode cards during active Refresh keep pill and summary consistent.
+  const retainedRefresh = {
+    status: "loading",
+    items: [
+      ...Array.from({ length: 13 }, (_, idx) => ({
+        number: idx + 1,
+        type: "regular",
+        airDate: "2020-10-03",
+      })),
+      { number: 0, type: "significant_special", airDate: "2020-12-01" },
+    ],
+  };
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      stalePast,
+      stalePast.seasons[0],
+      retainedRefresh,
+      now2026Dec,
+    ),
+    { count: 13, provisional: false, label: "13" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      stalePast,
+      stalePast.seasons[0],
+      retainedRefresh,
+      now2026Dec,
+    ),
+    "13 (+1 special)",
+  );
 });

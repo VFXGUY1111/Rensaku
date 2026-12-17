@@ -468,3 +468,326 @@ func TestShowSessionCacheEvictionExpiryAndAtomicSnapshots(t *testing.T) {
 		t.Fatal("stale people writeback succeeded despite InvalidateShow advancing scopeGen")
 	}
 }
+func TestServiceIsolatesCachesAndRateLimitsAcrossAniListAndTVmazeWithCollidingIDs(t *testing.T) {
+	var tvmaze429 atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/shows/42" {
+			if tvmaze429.Load() {
+				w.Header().Set("Retry-After", "12")
+				http.Error(w, "rate limit", http.StatusTooManyRequests)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":42,"name":"TVmaze Show 42","url":"https://www.tvmaze.com/shows/42","_embedded":{"seasons":[]}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"Media":{"id":42,"title":{"english":"AniList Show 42"}}}}`))
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.aniListURL = server.URL
+	svc.tvmazeURL = server.URL
+
+	al, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false)
+	if err != nil || al.Title != "AniList Show 42" {
+		t.Fatalf("AniList 42 = %+v, %v", al, err)
+	}
+	tv, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false)
+	if err != nil || tv.Title != "TVmaze Show 42" {
+		t.Fatalf("TVmaze 42 = %+v, %v", tv, err)
+	}
+
+	// Refreshing TVmaze 42 must NOT evict AniList 42, and TVmaze 429 must NOT block AniList.
+	tvmaze429.Store(true)
+	_, err = svc.LoadShowDetails(context.Background(), "TVmaze", "42", true)
+	var pe *ProviderError
+	if !errors.As(err, &pe) || pe.Code != ErrorRateLimited {
+		t.Fatalf("expected TVmaze 429 error, got %#v", err)
+	}
+	alAfter, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false)
+	if err != nil || alAfter.Title != "AniList Show 42" {
+		t.Fatalf("AniList cache/gate affected by TVmaze rate limit: %+v, %v", alAfter, err)
+	}
+}
+func TestSeasonCountsCacheIsolationForceRefreshAndStaleSidebarProtection(t *testing.T) {
+	firstStarted := make(chan struct{}, 1)
+	releaseFirst := make(chan struct{})
+	var epReq atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/shows/42/episodes":
+			n := epReq.Add(1)
+			if n == 1 {
+				firstStarted <- struct{}{}
+				<-releaseFirst
+				_, _ = w.Write([]byte(`[{"season":1,"number":1,"type":"regular","airdate":"2020-01-01"}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[
+				{"season":1,"number":1,"type":"regular","airdate":"2020-01-01"},
+				{"season":1,"number":2,"type":"regular","airdate":"2020-01-08"}
+			]`))
+		case "/shows/42/seasons":
+			_, _ = w.Write([]byte(`[{"number":1,"name":"Season 1","endDate":"2020-03-01"}]`))
+		case "/shows/42":
+			_, _ = w.Write([]byte(`{
+				"id": 42,
+				"name": "Ended Show 42",
+				"status": "Ended",
+				"_embedded": {
+					"seasons": [{"id": 1, "number": 1, "name": "Season 1", "endDate": "2020-03-01"}]
+				}
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tvmazeURL = server.URL
+
+	sidebarDone := make(chan []SeasonDetail, 1)
+	go func() {
+		d, err := svc.LoadSeasonDetails(context.Background(), "TVmaze", "42", "")
+		if err != nil {
+			t.Errorf("sidebar LoadSeasonDetails error: %v", err)
+		}
+		sidebarDone <- d
+	}()
+	<-firstStarted
+
+	fresh, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", true)
+	if err != nil || fresh.Seasons[0].EpisodeCount != 2 {
+		t.Fatalf("expected refreshed count=2, got %+v, %v", fresh.Seasons, err)
+	}
+
+	close(releaseFirst)
+	<-sidebarDone
+
+	cache, _, _ := svc.ensureShowStateFor("tvmaze")
+	rawSnap, ok := cache.Get("seasoncounts:tvmaze:42")
+	if !ok {
+		t.Fatal("expected seasoncounts:tvmaze:42 to remain cached")
+	}
+	snap := rawSnap.(tvmazeSeasonCountSnapshot)
+	if snap.Seasons[1].RegularCount != 2 {
+		t.Fatalf("stale sidebar response overwrote fresher seasoncounts! got %d, want 2", snap.Seasons[1].RegularCount)
+	}
+	if _, ok := cache.Get("seasoncounts:anilist:42"); ok {
+		t.Fatal("unexpected cross-provider seasoncounts entry")
+	}
+}
+
+func TestDoShowJSONGetAndGraphQLResponseValidation(t *testing.T) {
+	type sampleResp struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	}
+	type gqlResp struct {
+		Data struct {
+			Media struct {
+				ID int `json:"id"`
+			} `json:"Media"`
+		} `json:"data"`
+	}
+
+	boundaryName := strings.Repeat("a", 45)
+	boundaryJSON := "{\"id\":42,\"name\":\"" + boundaryName + "\"}" // 64 bytes
+	if len(boundaryJSON) != 64 {
+		t.Fatalf("test setup error: expected 64 bytes, got %d", len(boundaryJSON))
+	}
+	gqlBoundary := "{\"data\":{\"Media\":{\"id\":42}}}"
+	var gqlPadNeeded = 64 - len(gqlBoundary)
+	gqlBoundaryPadded := gqlBoundary + strings.Repeat(" ", gqlPadNeeded)
+
+	var mode string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch mode {
+		case "get-boundary":
+			_, _ = w.Write([]byte(boundaryJSON))
+		case "get-whitespace":
+			_, _ = w.Write([]byte("{\"id\":42,\"name\":\"ok\"}   \n\t "))
+		case "get-oversized-single":
+			_, _ = w.Write([]byte("{\"id\":42,\"name\":\"" + strings.Repeat("a", 46) + "\"}"))
+		case "get-oversized-padded":
+			_, _ = w.Write([]byte("{\"id\":42,\"name\":\"ok\"}" + strings.Repeat(" ", 256)))
+		case "get-oversized-huge":
+			_, _ = w.Write([]byte("{\"id\":42}" + strings.Repeat(" ", 262144)))
+		case "get-malformed":
+			_, _ = w.Write([]byte("{\"id\":42"))
+		case "get-empty":
+			_, _ = w.Write([]byte(""))
+		case "get-trailing-json":
+			_, _ = w.Write([]byte("{\"id\":42}{\"id\":99}"))
+		case "get-trailing-scalar":
+			_, _ = w.Write([]byte("{\"id\":42} null"))
+		case "get-trailing-garbage":
+			_, _ = w.Write([]byte("{\"id\":42} garbage"))
+		case "get-429":
+			w.Header().Set("Retry-After", "5")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte("rate limited"))
+		case "gql-boundary":
+			_, _ = w.Write([]byte(gqlBoundaryPadded))
+		case "gql-whitespace":
+			_, _ = w.Write([]byte(gqlBoundary + " \n\t "))
+		case "gql-oversized-padded":
+			_, _ = w.Write([]byte(gqlBoundary + strings.Repeat(" ", 128)))
+		case "gql-malformed":
+			_, _ = w.Write([]byte("{\"data\":"))
+		case "gql-trailing-json":
+			_, _ = w.Write([]byte(gqlBoundary + "{\"extra\":1}"))
+		case "gql-trailing-garbage":
+			_, _ = w.Write([]byte(gqlBoundary + " trailing"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.Client())
+	client.maxResponseBytes = 64
+
+	mode = "get-boundary"
+	var okGet sampleResp
+	if err := doShowJSONGet(context.Background(), client, server.URL, "TVmaze", "test", nil, &okGet); err != nil {
+		t.Fatalf("exact boundary JSON should succeed: %v", err)
+	}
+	if okGet.ID != 42 || okGet.Name != boundaryName {
+		t.Fatalf("unexpected decoded boundary struct: %+v", okGet)
+	}
+
+	mode = "get-whitespace"
+	var wsGet sampleResp
+	if err := doShowJSONGet(context.Background(), client, server.URL, "TVmaze", "test", nil, &wsGet); err != nil {
+		t.Fatalf("valid JSON with trailing whitespace should succeed: %v", err)
+	}
+	if wsGet.ID != 42 || wsGet.Name != "ok" {
+		t.Fatalf("unexpected whitespace struct: %+v", wsGet)
+	}
+
+	for _, badMode := range []string{
+		"get-oversized-single",
+		"get-oversized-padded",
+		"get-oversized-huge",
+		"get-malformed",
+		"get-empty",
+		"get-trailing-json",
+		"get-trailing-scalar",
+		"get-trailing-garbage",
+	} {
+		mode = badMode
+		var out sampleResp
+		err := doShowJSONGet(context.Background(), client, server.URL, "TVmaze", "test", nil, &out)
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("mode %s: expected ErrorBadResponse, got %#v", badMode, err)
+		}
+		if strings.HasPrefix(badMode, "get-oversized") && out.ID != 0 {
+			t.Fatalf("mode %s: oversized payload must fail before decoding, got ID=%d", badMode, out.ID)
+		}
+	}
+
+	gate := newShowRateGate()
+	mode = "get-429"
+	var rlOut sampleResp
+	err429 := doShowJSONGet(context.Background(), client, server.URL, "TVmaze", "test", gate, &rlOut)
+	var pe429 *ProviderError
+	if !errors.As(err429, &pe429) || pe429.Code != ErrorRateLimited {
+		t.Fatalf("expected ErrorRateLimited on 429, got %#v", err429)
+	}
+
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	errCancel := doShowJSONGet(cancelCtx, client, server.URL, "TVmaze", "test", nil, &rlOut)
+	if !errors.Is(errCancel, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", errCancel)
+	}
+
+	mode = "gql-boundary"
+	var okGQL gqlResp
+	if err := doShowGraphQL(context.Background(), client, server.URL, "AniList", "test", "q", nil, nil, &okGQL); err != nil || okGQL.Data.Media.ID != 42 {
+		t.Fatalf("gql boundary failed: err=%v out=%+v", err, okGQL)
+	}
+	mode = "gql-whitespace"
+	var wsGQL gqlResp
+	if err := doShowGraphQL(context.Background(), client, server.URL, "AniList", "test", "q", nil, nil, &wsGQL); err != nil || wsGQL.Data.Media.ID != 42 {
+		t.Fatalf("gql trailing whitespace failed: err=%v out=%+v", err, wsGQL)
+	}
+	for _, badGQL := range []string{
+		"gql-oversized-padded",
+		"gql-malformed",
+		"gql-trailing-json",
+		"gql-trailing-garbage",
+	} {
+		mode = badGQL
+		var out gqlResp
+		err := doShowGraphQL(context.Background(), client, server.URL, "AniList", "test", "q", nil, nil, &out)
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("gql mode %s: expected ErrorBadResponse, got %#v", badGQL, err)
+		}
+		if badGQL == "gql-oversized-padded" && out.Data.Media.ID != 0 {
+			t.Fatalf("gql oversized payload must fail before decoding, got ID=%d", out.Data.Media.ID)
+		}
+	}
+}
+func TestShowFlightGroupAttributesProviderAndOperationOnErrors(t *testing.T) {
+	fg := newShowFlightGroup()
+
+	_, panicErr := fg.DoFor(context.Background(), "tvmaze:ep:panic", "TVmaze", "show episodes", func(context.Context) (any, error) {
+		panic("boom episodes")
+	})
+	var pePanic *ProviderError
+	if !errors.As(panicErr, &pePanic) || pePanic.Provider != "TVmaze" || pePanic.Operation != "show episodes" || pePanic.Code != ErrorBadResponse {
+		t.Fatalf("expected TVmaze show episodes panic attribution, got %#v", panicErr)
+	}
+
+	_, nilErr := fg.DoFor(context.Background(), "tvmaze:art:empty", "TVmaze", "artwork fallback", func(context.Context) (any, error) {
+		return nil, nil
+	})
+	var peNil *ProviderError
+	if !errors.As(nilErr, &peNil) || peNil.Provider != "TVmaze" || peNil.Operation != "artwork fallback" || peNil.Code != ErrorUnavailable {
+		t.Fatalf("expected TVmaze artwork fallback nil-result attribution, got %#v", nilErr)
+	}
+
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	joined := make(chan struct{}, 1)
+	fg.onJoin = func(_ string, waiters int) {
+		if waiters == 2 {
+			joined <- struct{}{}
+		}
+	}
+	err1Ch := make(chan error, 1)
+	err2Ch := make(chan error, 1)
+	go func() {
+		_, err := fg.DoFor(context.Background(), "tvmaze:ep:shared-panic", "TVmaze", "show episodes", func(context.Context) (any, error) {
+			entered <- struct{}{}
+			<-release
+			panic("shared boom")
+		})
+		err1Ch <- err
+	}()
+	<-entered
+	go func() {
+		_, err := fg.DoFor(context.Background(), "tvmaze:ep:shared-panic", "TVmaze", "show episodes", func(context.Context) (any, error) {
+			return "unreachable", nil
+		})
+		err2Ch <- err
+	}()
+	<-joined
+	close(release)
+	for idx, gotErr := range []error{<-err1Ch, <-err2Ch} {
+		var pe *ProviderError
+		if !errors.As(gotErr, &pe) || pe.Provider != "TVmaze" || pe.Operation != "show episodes" {
+			t.Fatalf("waiter %d got unexpected attribution: %#v", idx, gotErr)
+		}
+	}
+}

@@ -84,15 +84,16 @@ func (c *showSessionCache) InvalidateShow(providerKey, canonicalID string) (uint
 	c.generations[scopeKey] = nextScopeGen
 
 	detailsKey := "details:" + scopeKey
-	for _, exact := range []string{detailsKey, "extras:" + scopeKey} {
+	for _, exact := range []string{detailsKey, "extras:" + scopeKey, "seasoncounts:" + scopeKey} {
 		delete(c.entries, exact)
 		c.removeOrderLocked(exact)
 	}
-	peoplePrefix := "people:" + scopeKey + ":"
-	for existingKey := range c.entries {
-		if strings.HasPrefix(existingKey, peoplePrefix) {
-			delete(c.entries, existingKey)
-			c.removeOrderLocked(existingKey)
+	for _, prefix := range []string{"people:" + scopeKey + ":", "people_all:" + scopeKey + ":", "episodes:" + scopeKey + ":"} {
+		for existingKey := range c.entries {
+			if strings.HasPrefix(existingKey, prefix) {
+				delete(c.entries, existingKey)
+				c.removeOrderLocked(existingKey)
+			}
 		}
 	}
 	return nextScopeGen, c.generations[detailsKey]
@@ -156,6 +157,22 @@ func (c *showSessionCache) SetIfGenerations(scopeKey string, expectedScopeGen ui
 	return true
 }
 
+// UpdateKeyIfScopeMatches stores value under key and advances key's generation
+// only while scopeKey remains at expectedScopeGen.
+func (c *showSessionCache) UpdateKeyIfScopeMatches(scopeKey string, expectedScopeGen uint64, key string, value any) bool {
+	if c == nil || value == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.generations[scopeKey] != expectedScopeGen {
+		return false
+	}
+	c.generations[key] = c.generations[key] + 1
+	c.setLocked(key, value)
+	return true
+}
+
 func (c *showSessionCache) setLocked(key string, value any) {
 	ttl := c.ttl
 	if ttl <= 0 {
@@ -211,6 +228,10 @@ func newShowFlightGroup() *showFlightGroup {
 }
 
 func (g *showFlightGroup) Do(ctx context.Context, key string, fn func(context.Context) (any, error)) (any, error) {
+	return g.DoFor(ctx, key, "", "", fn)
+}
+
+func (g *showFlightGroup) DoFor(ctx context.Context, key, provider, operation string, fn func(context.Context) (any, error)) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -254,16 +275,16 @@ func (g *showFlightGroup) Do(ctx context.Context, key string, fn func(context.Co
 					val = nil
 					err = &ProviderError{
 						Code:      ErrorBadResponse,
-						Provider:  "AniList",
-						Operation: "show details",
+						Provider:  provider,
+						Operation: operation,
 						Err:       fmt.Errorf("unexpected panic: %v", r),
 					}
 				} else if !completed && err == nil {
 					val = nil
 					err = &ProviderError{
 						Code:      ErrorUnavailable,
-						Provider:  "AniList",
-						Operation: "show details",
+						Provider:  provider,
+						Operation: operation,
 						Err:       fmt.Errorf("request terminated abnormally"),
 					}
 				}
@@ -291,8 +312,8 @@ func (g *showFlightGroup) Do(ctx context.Context, key string, fn func(context.Co
 		if call.err == nil && call.val == nil {
 			return nil, &ProviderError{
 				Code:      ErrorUnavailable,
-				Provider:  "AniList",
-				Operation: "show details",
+				Provider:  provider,
+				Operation: operation,
 				Err:       fmt.Errorf("empty flight result"),
 			}
 		}
@@ -320,9 +341,10 @@ func (g *showFlightGroup) Do(ctx context.Context, key string, fn func(context.Co
 // showRateGate respects rate-limit headers returned by AniList without
 // assuming a fixed request quota.
 type showRateGate struct {
-	mu           sync.Mutex
-	blockedUntil time.Time
-	now          func() time.Time
+	mu              sync.Mutex
+	blockedUntil    time.Time
+	now             func() time.Time
+	defaultCooldown time.Duration
 }
 
 func newShowRateGate() *showRateGate {
@@ -384,7 +406,11 @@ func (g *showRateGate) Observe(headers http.Header, statusCode int) int {
 	}
 
 	if statusCode == http.StatusTooManyRequests && until.IsZero() {
-		until = now.Add(30 * time.Second)
+		cooldown := g.defaultCooldown
+		if cooldown <= 0 {
+			cooldown = 30 * time.Second
+		}
+		until = now.Add(cooldown)
 	}
 	if until.After(g.blockedUntil) {
 		g.blockedUntil = until
@@ -397,6 +423,46 @@ func (g *showRateGate) Observe(headers http.Header, statusCode int) int {
 		return secs
 	}
 	return 0
+}
+
+func decodeBoundedJSONResponse(
+	ctx context.Context,
+	body io.Reader,
+	client *Client,
+	provider string,
+	operation string,
+	target any,
+) error {
+	limit := defaultMaxResponseBytes
+	if client != nil && client.maxResponseBytes > 0 {
+		limit = client.maxResponseBytes
+	}
+	readLimit := limit
+	if limit < math.MaxInt64 {
+		readLimit = limit + 1
+	}
+	limited, err := io.ReadAll(io.LimitReader(body, readLimit))
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("read response: %w", err)}
+	}
+	if limit < math.MaxInt64 && int64(len(limited)) > limit {
+		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("response exceeds %d byte limit", limit)}
+	}
+	dec := json.NewDecoder(bytes.NewReader(limited))
+	if err := dec.Decode(target); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("decode response: %w", err)}
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("unexpected trailing data in response")}
+	}
+	return nil
 }
 
 func doShowGraphQL(
@@ -483,15 +549,85 @@ func doShowGraphQL(
 		return &ProviderError{Code: code, Provider: provider, Operation: operation, Status: resp.StatusCode}
 	}
 
-	limit := client.maxResponseBytes
-	if limit <= 0 {
-		limit = defaultMaxResponseBytes
+	return decodeBoundedJSONResponse(ctx, resp.Body, client, provider, operation, target)
+}
+
+func doShowJSONGet(
+	ctx context.Context,
+	client *Client,
+	requestURL string,
+	provider string,
+	operation string,
+	gate *showRateGate,
+	target any,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, limit+1)).Decode(target); err != nil {
+	if err := gate.Check(provider, operation); err != nil {
+		return err
+	}
+	if client == nil {
+		client = NewClient(nil)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return fmt.Errorf("create %s request: %w", operation, err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", client.userAgent)
+
+	resp, err := client.httpClient.Do(req)
+	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("decode response: %w", err)}
+		return &ProviderError{Code: ErrorUnavailable, Provider: provider, Operation: operation, Err: err}
 	}
-	return nil
+	defer resp.Body.Close()
+
+	retrySecs := gate.Observe(resp.Header, resp.StatusCode)
+	if resp.StatusCode == http.StatusTooManyRequests {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		if retrySecs > 0 {
+			return &ProviderError{
+				Code:      ErrorRateLimited,
+				Provider:  provider,
+				Operation: operation,
+				Status:    resp.StatusCode,
+				Err:       fmt.Errorf("rate limit active; retry in %d seconds", retrySecs),
+			}
+		}
+		return &ProviderError{Code: ErrorRateLimited, Provider: provider, Operation: operation, Status: resp.StatusCode}
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return &ProviderError{
+			Code:      ErrorNoResults,
+			Provider:  provider,
+			Operation: operation,
+			Status:    resp.StatusCode,
+			Err:       fmt.Errorf("entry not found on %s", provider),
+		}
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return &ProviderError{
+			Code:      ErrorUnavailable,
+			Provider:  provider,
+			Operation: operation,
+			Status:    resp.StatusCode,
+			Err:       fmt.Errorf("%s API temporarily unavailable or blocked", provider),
+		}
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		code := ErrorBadResponse
+		if resp.StatusCode >= http.StatusInternalServerError {
+			code = ErrorUnavailable
+		}
+		return &ProviderError{Code: code, Provider: provider, Operation: operation, Status: resp.StatusCode}
+	}
+
+	return decodeBoundedJSONResponse(ctx, resp.Body, client, provider, operation, target)
 }

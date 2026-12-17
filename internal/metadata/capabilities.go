@@ -7,6 +7,9 @@ type Capabilities struct {
 	SeasonDetails      bool `json:"seasonDetails"`
 	EpisodeList        bool `json:"episodeList"`
 	EpisodeTitles      bool `json:"episodeTitles"`
+	ShowDetails        bool `json:"showDetails"`
+	ShowPeople         bool `json:"showPeople"`
+	ShowEpisodes       bool `json:"showEpisodes"`
 	RequiresCredential bool `json:"requiresCredential"`
 }
 

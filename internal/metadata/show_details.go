@@ -60,7 +60,65 @@ type ShowDetails struct {
 	FeaturedCharacters []ShowPerson           `json:"featuredCharacters"`
 	Related            []ShowRelated          `json:"related"`
 	Recommendations    []ShowRecommendation   `json:"recommendations"`
-	URL                string                 `json:"url"`
+
+	ScoreScale  int                 `json:"scoreScale,omitempty"`
+	Networks    []string            `json:"networks"`
+	Schedule    string              `json:"schedule,omitempty"`
+	ExternalIDs map[string]string   `json:"externalIds,omitempty"`
+	Seasons     []ShowSeasonSummary `json:"seasons"`
+	Attribution *ShowAttribution    `json:"attribution,omitempty"`
+	URL         string              `json:"url"`
+}
+
+type ShowProviderSection struct {
+	Supported bool   `json:"supported"`
+	Provider  string `json:"provider,omitempty"`
+	Note      string `json:"note,omitempty"`
+}
+
+type ShowAttribution struct {
+	PrimaryProvider string                         `json:"primaryProvider"`
+	PrimaryID       string                         `json:"primaryId"`
+	PrimaryURL      string                         `json:"primaryUrl,omitempty"`
+	SeriesModel     string                         `json:"seriesModel"`
+	LicenseNote     string                         `json:"licenseNote,omitempty"`
+	Sections        map[string]ShowProviderSection `json:"sections"`
+}
+
+type ShowSeasonSummary struct {
+	ID                      string `json:"id,omitempty"`
+	Season                  int    `json:"season"`
+	Name                    string `json:"name,omitempty"`
+	EpisodeCount            int    `json:"episodeCount,omitempty"`
+	EpisodeCountProvisional bool   `json:"episodeCountProvisional,omitempty"`
+	PremiereDate            string `json:"premiereDate,omitempty"`
+	EndDate                 string `json:"endDate,omitempty"`
+	Poster                  string `json:"poster,omitempty"`
+	Summary                 string `json:"summary,omitempty"`
+	Network                 string `json:"network,omitempty"`
+}
+
+type ShowEpisode struct {
+	ID        string  `json:"id,omitempty"`
+	Season    int     `json:"season"`
+	Number    int     `json:"number"`
+	Type      string  `json:"type,omitempty"`
+	Title     string  `json:"title"`
+	Summary   string  `json:"summary,omitempty"`
+	Thumbnail string  `json:"thumbnail,omitempty"`
+	AirDate   string  `json:"airDate,omitempty"`
+	AiringAt  int64   `json:"airingAt,omitempty"`
+	Duration  int     `json:"duration,omitempty"`
+	Score     float64 `json:"score,omitempty"`
+	URL       string  `json:"url,omitempty"`
+	Provider  string  `json:"provider"`
+}
+
+type ShowEpisodes struct {
+	Provider string        `json:"provider"`
+	ID       string        `json:"id"`
+	Season   int           `json:"season"`
+	Episodes []ShowEpisode `json:"episodes"`
 }
 
 type ShowRelated struct {
@@ -682,7 +740,24 @@ func (p *AniList) loadShowDetailsWithGate(ctx context.Context, id string, gate *
 		FeaturedCharacters: featuredChars,
 		Related:            related,
 		Recommendations:    recs,
+		ScoreScale:         100,
+		Networks:           []string{},
+		Seasons:            []ShowSeasonSummary{},
 		URL:                fmt.Sprintf("https://anilist.co/anime/%d", number),
+		Attribution: &ShowAttribution{
+			PrimaryProvider: p.Name(),
+			PrimaryID:       strconv.Itoa(number),
+			PrimaryURL:      fmt.Sprintf("https://anilist.co/anime/%d", number),
+			SeriesModel:     "release",
+			Sections: map[string]ShowProviderSection{
+				"overview":   {Supported: true, Provider: p.Name()},
+				"episodes":   {Supported: true, Provider: p.Name()},
+				"characters": {Supported: true, Provider: p.Name()},
+				"staff":      {Supported: true, Provider: p.Name()},
+				"related":    {Supported: true, Provider: p.Name()},
+				"statistics": {Supported: true, Provider: p.Name()},
+			},
+		},
 	}
 	return result, nil
 }
@@ -691,21 +766,37 @@ func (p *AniList) loadShowDetailsWithGate(ctx context.Context, id string, gate *
 // When forceRefresh is true, only this anime's cached details and people pages
 // are invalidated before fetching fresh data.
 func (s *Service) LoadShowDetails(ctx context.Context, providerName, id string, forceRefresh bool) (ShowDetails, error) {
-	if !strings.EqualFold(strings.TrimSpace(providerName), "AniList") {
+	providerKey := normalizeProviderName(providerName)
+	var canonicalID string
+	var displayProvider string
+
+	switch providerKey {
+	case "anilist":
+		number, err := strconv.Atoi(strings.TrimSpace(id))
+		if err != nil || number <= 0 {
+			return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "AniList", Operation: "show details", Err: fmt.Errorf("invalid AniList ID")}
+		}
+		canonicalID = strconv.Itoa(number)
+		displayProvider = "AniList"
+	case "tvmaze":
+		number, err := strconv.Atoi(strings.TrimSpace(id))
+		if err != nil || number <= 0 {
+			return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show details", Err: fmt.Errorf("invalid TVmaze show ID")}
+		}
+		canonicalID = strconv.Itoa(number)
+		displayProvider = "TVmaze"
+	default:
 		return ShowDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show details"}
 	}
-	number, err := strconv.Atoi(strings.TrimSpace(id))
-	if err != nil || number <= 0 {
-		return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "AniList", Operation: "show details", Err: fmt.Errorf("invalid AniList ID")}
-	}
-	canonicalID := strconv.Itoa(number)
-	cache, gate, flights := s.ensureShowDetailsState()
-	scopeKey := "anilist:" + canonicalID
+
+	cache, gate, flights := s.ensureShowStateFor(providerKey)
+	scopeKey := providerKey + ":" + canonicalID
 	cacheKey := "details:" + scopeKey
+	countsKey := "seasoncounts:" + scopeKey
 
 	var scopeGen, keyGen uint64
 	if forceRefresh {
-		scopeGen, keyGen = cache.InvalidateShow("anilist", canonicalID)
+		scopeGen, keyGen = cache.InvalidateShow(providerKey, canonicalID)
 	} else {
 		var cached any
 		var ok bool
@@ -716,18 +807,99 @@ func (s *Service) LoadShowDetails(ctx context.Context, providerName, id string, 
 	}
 	flightKey := fmt.Sprintf("%s@a%d.k%d", cacheKey, scopeGen, keyGen)
 
-	raw, err := flights.Do(ctx, flightKey, func(callCtx context.Context) (any, error) {
-		res, err := s.newAniListAdapter().loadShowDetailsWithGate(callCtx, canonicalID, gate)
-		if err != nil {
-			return ShowDetails{}, err
+	raw, err := flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
+		var res ShowDetails
+		var err error
+		if providerKey == "tvmaze" {
+			var cachedCounts *tvmazeSeasonCountSnapshot
+			if !forceRefresh {
+				if rawCounts, ok, cScopeGen, _ := cache.LookupOrSnapshot(scopeKey, countsKey); ok && cScopeGen == scopeGen {
+					if snap, castOK := rawCounts.(tvmazeSeasonCountSnapshot); castOK {
+						cachedCounts = &snap
+					}
+				}
+			}
+			var updatedCounts *tvmazeSeasonCountSnapshot
+			var backfilledEpisodes []tvmazeBackfilledSeasonEpisodes
+			res, updatedCounts, backfilledEpisodes, err = s.newTVmazeAdapter().loadShowDetailsWithCounts(callCtx, canonicalID, gate, cachedCounts)
+			if err != nil {
+				return ShowDetails{}, err
+			}
+			if updatedCounts != nil {
+				cache.UpdateKeyIfScopeMatches(scopeKey, scopeGen, countsKey, *updatedCounts)
+			}
+			for _, epBatch := range backfilledEpisodes {
+				epCacheKey := fmt.Sprintf("episodes:%s:s%d:%s", scopeKey, epBatch.Season, epBatch.SeasonID)
+				cache.UpdateKeyIfScopeMatches(scopeKey, scopeGen, epCacheKey, epBatch.Episodes)
+			}
+		} else {
+			res, err = s.newAniListAdapter().loadShowDetailsWithGate(callCtx, canonicalID, gate)
+			if err != nil {
+				return ShowDetails{}, err
+			}
 		}
 		cache.SetIfGenerations(scopeKey, scopeGen, cacheKey, keyGen, res)
 		return res, nil
 	})
 	if err != nil {
+		if pe, ok := err.(*ProviderError); ok && pe.Provider == "" {
+			pe.Provider = displayProvider
+		}
 		return ShowDetails{}, err
 	}
 	return raw.(ShowDetails), nil
+}
+
+func (s *Service) LoadShowEpisodes(ctx context.Context, providerName, id, seasonID string, season int, forceRefresh bool) (ShowEpisodes, error) {
+	providerKey := normalizeProviderName(providerName)
+	if providerKey != "tvmaze" {
+		return ShowEpisodes{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show episodes"}
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || number <= 0 {
+		return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid TVmaze show ID")}
+	}
+	canonicalID := strconv.Itoa(number)
+	cleanSeasonID := strings.TrimSpace(seasonID)
+	if cleanSeasonID != "" {
+		sNum, sErr := strconv.Atoi(cleanSeasonID)
+		if sErr != nil || sNum <= 0 {
+			return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid TVmaze season ID")}
+		}
+		cleanSeasonID = strconv.Itoa(sNum)
+	} else if season < 0 {
+		return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid season number")}
+	}
+
+	cache, gate, flights := s.ensureShowStateFor("tvmaze")
+	scopeKey := "tvmaze:" + canonicalID
+	cacheKey := fmt.Sprintf("episodes:%s:s%d:%s", scopeKey, season, cleanSeasonID)
+
+	var scopeGen, keyGen uint64
+	if forceRefresh {
+		scopeGen, keyGen = cache.InvalidateKeyAndSnapshot(scopeKey, cacheKey)
+	} else {
+		var cached any
+		var ok bool
+		cached, ok, scopeGen, keyGen = cache.LookupOrSnapshot(scopeKey, cacheKey)
+		if ok {
+			return cached.(ShowEpisodes), nil
+		}
+	}
+	flightKey := fmt.Sprintf("%s@a%d.k%d", cacheKey, scopeGen, keyGen)
+
+	raw, err := flights.DoFor(ctx, flightKey, "TVmaze", "show episodes", func(callCtx context.Context) (any, error) {
+		res, err := s.newTVmazeAdapter().loadSeasonEpisodesWithGate(callCtx, canonicalID, cleanSeasonID, season, gate)
+		if err != nil {
+			return ShowEpisodes{}, err
+		}
+		cache.SetIfGenerations(scopeKey, scopeGen, cacheKey, keyGen, res)
+		return res, nil
+	})
+	if err != nil {
+		return ShowEpisodes{}, err
+	}
+	return raw.(ShowEpisodes), nil
 }
 
 // cleanShowDetailsDescription preserves readable paragraphs without multi-blank-line gaps.

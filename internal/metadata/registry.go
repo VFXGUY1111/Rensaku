@@ -46,6 +46,9 @@ func Descriptors() []ProviderDescriptor {
 				SeasonDetails: true,
 				EpisodeList:   true,
 				EpisodeTitles: true,
+				ShowDetails:   true,
+				ShowPeople:    true,
+				ShowEpisodes:  true,
 			},
 		},
 		{
@@ -88,7 +91,7 @@ func Descriptors() []ProviderDescriptor {
 		{
 			Name:         "AniList",
 			Description:  "Anime search and metadata",
-			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true},
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, ShowDetails: true, ShowPeople: true},
 		},
 		{
 			Name:         "Kitsu",
