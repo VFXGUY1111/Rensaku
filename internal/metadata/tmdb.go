@@ -191,7 +191,7 @@ func (p *TMDB) getJSON(ctx context.Context, path, operation string, credentials 
 	if err != nil {
 		return err
 	}
-	err = p.client.DoJSON(ctx, http.MethodGet, requestURL, p.Name()+" "+operation, headers, target)
+	err = p.client.DoJSONGetWithRetry(ctx, requestURL, p.Name()+" "+operation, headers, target, tmdbMaxGetAttempts)
 	if providerError, ok := err.(*ProviderError); ok {
 		providerError.Provider = p.Name()
 		providerError.Err = sanitizeMetadataRequestError(providerError.Err)
@@ -386,6 +386,7 @@ func (p *TMDB) loadShowDetailsWithGate(ctx context.Context, id string, credentia
 	if err := doShowJSONGetWithOptions(ctx, p.client, requestURL, p.Name(), "show details", gate, &raw, showJSONRequestOptions{
 		Headers:                    headers,
 		Treat401And403AsCredential: true,
+		MaxAttempts:                tmdbMaxGetAttempts,
 	}); err != nil {
 		return ShowDetails{}, err
 	}
@@ -718,6 +719,7 @@ func (p *TMDB) loadSeasonEpisodesWithGate(ctx context.Context, showID string, se
 	if err := doShowJSONGetWithOptions(ctx, p.client, requestURL, p.Name(), "show episodes", gate, &raw, showJSONRequestOptions{
 		Headers:                    headers,
 		Treat401And403AsCredential: true,
+		MaxAttempts:                tmdbMaxGetAttempts,
 	}); err != nil {
 		return ShowEpisodes{}, err
 	}
@@ -812,6 +814,7 @@ func (p *TMDB) loadShowPeopleWithGate(
 	if err := doShowJSONGetWithOptions(ctx, p.client, requestURL, p.Name(), "show people", gate, &raw, showJSONRequestOptions{
 		Headers:                    headers,
 		Treat401And403AsCredential: true,
+		MaxAttempts:                tmdbMaxGetAttempts,
 	}); err != nil {
 		return nil, err
 	}
