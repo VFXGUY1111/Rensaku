@@ -94,7 +94,7 @@ func TestShowPeopleServiceCachingIsolationAndForceRefresh(t *testing.T) {
 		t.Fatalf("expected staff cache untouched; calls=%d err=%v", calls.Load(), err)
 	}
 	// Unsupported provider rejected without network call.
-	_, err = svc.LoadShowPeople(context.Background(), "TheMovieDB", "42", "characters", 1, false)
+	_, err = svc.LoadShowPeople(context.Background(), "TheTVDB", "42", "characters", 1, false)
 	var pe *ProviderError
 	if !errors.As(err, &pe) || pe.Code != ErrorUnsupported || calls.Load() != 4 {
 		t.Fatalf("expected ErrorUnsupported without HTTP call; calls=%d err=%#v", calls.Load(), err)
@@ -324,5 +324,136 @@ func TestTVmazePeopleCachingInvalidationEmptyAndConcurrentSingleflight(t *testin
 
 	if e1 != nil || e2 != nil || castCalls.Load() != callsBeforeSF+1 || len(r1.People) != 24 || len(r2.People) != 24 {
 		t.Fatalf("singleflight failed: e1=%v e2=%v calls=%d/%d len1=%d len2=%d", e1, e2, castCalls.Load(), callsBeforeSF+1, len(r1.People), len(r2.People))
+	}
+}
+func TestTMDBPeopleCachingPaginationInvalidationEmptyAndSingleflight(t *testing.T) {
+	var creditsCalls atomic.Int32
+	var emptyMode atomic.Bool
+	var slowCredits atomic.Bool
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/1396":
+			_, _ = w.Write([]byte(`{"id":1396,"name":"Breaking Bad","type":"Scripted","status":"Ended","genres":[{"name":"Drama"}],"seasons":[]}`))
+		case "/tv/1396/aggregate_credits":
+			n := creditsCalls.Add(1)
+			if slowCredits.Load() {
+				entered <- struct{}{}
+				<-release
+			}
+			if emptyMode.Load() {
+				_, _ = w.Write([]byte(`{"cast":[],"crew":[]}`))
+				return
+			}
+			var castParts []string
+			for i := 1; i <= 30; i++ {
+				castParts = append(castParts, fmt.Sprintf(`{"id":%d,"name":"Actor %d v%d","order":%d,"total_episode_count":62,"roles":[{"character":"Role %d"}]}`, i, i, n, i, i))
+			}
+			_, _ = fmt.Fprintf(w, `{"cast":[%s],"crew":[{"id":900,"name":"Vince Gilligan v%d","department":"Production","jobs":[{"job":"Executive Producer"},{"job":"Creator"}]}]}`, strings.Join(castParts, ","), n)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+	tok := "eyJ.valid.token"
+
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "1396", tok, false); err != nil {
+		t.Fatal(err)
+	}
+
+	p1, err := svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "characters", 1, tok, false)
+	if err != nil || len(p1.People) != 24 || !p1.HasNextPage || p1.Total != 30 {
+		t.Fatalf("unexpected TMDB cast page 1: %+v (%v)", p1, err)
+	}
+	if p1.People[0].VoiceActors[0].PerformerLabel != "Performer" {
+		t.Fatalf("live-action TMDB show must use Performer label, got %q", p1.People[0].VoiceActors[0].PerformerLabel)
+	}
+	p2, err := svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "characters", 2, tok, false)
+	if err != nil || len(p2.People) != 6 || p2.HasNextPage || creditsCalls.Load() != 1 {
+		t.Fatalf("expected TMDB cast page 2 cache hit; len=%d hasNext=%t calls=%d err=%v", len(p2.People), p2.HasNextPage, creditsCalls.Load(), err)
+	}
+
+	// Crew stays independent from cast.
+	crew1, err := svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "staff", 1, tok, false)
+	if err != nil || len(crew1.People) != 2 || creditsCalls.Load() != 2 {
+		t.Fatalf("unexpected TMDB crew: %+v calls=%d (%v)", crew1, creditsCalls.Load(), err)
+	}
+
+	// Page 101 rejected without HTTP call.
+	_, err101 := svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "characters", 101, tok, false)
+	var pe *ProviderError
+	if !errors.As(err101, &pe) || pe.Code != ErrorBadResponse || creditsCalls.Load() != 2 {
+		t.Fatalf("expected page 101 ErrorBadResponse without HTTP; calls=%d err=%#v", creditsCalls.Load(), err101)
+	}
+
+	// Force Refresh refreshes cast only; crew stays cached.
+	p1Fresh, err := svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "characters", 1, tok, true)
+	if err != nil || creditsCalls.Load() != 3 || !strings.Contains(p1Fresh.People[0].VoiceActors[0].Name, "v3") {
+		t.Fatalf("expected cast refresh v3; calls=%d first=%+v err=%v", creditsCalls.Load(), p1Fresh.People[0], err)
+	}
+	crewCached, err := svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "staff", 1, tok, false)
+	if err != nil || creditsCalls.Load() != 3 || !strings.Contains(crewCached.People[0].Name, "v2") {
+		t.Fatalf("expected crew untouched after cast refresh; calls=%d crew=%+v err=%v", creditsCalls.Load(), crewCached.People, err)
+	}
+
+	// Empty cast/crew & show-level invalidation.
+	emptyMode.Store(true)
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "1396", tok, true); err != nil {
+		t.Fatal(err)
+	}
+	emptyCast, err := svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "characters", 1, tok, false)
+	if err != nil || len(emptyCast.People) != 0 || emptyCast.HasNextPage || emptyCast.Total != 0 {
+		t.Fatalf("expected empty cast after show refresh, got %+v (%v)", emptyCast, err)
+	}
+
+	// Concurrent singleflight deduplication.
+	emptyMode.Store(false)
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "1396", tok, true); err != nil {
+		t.Fatal(err)
+	}
+	_, _, flights := svc.ensureShowStateFor("themoviedb")
+	joined := make(chan struct{}, 1)
+	flights.onJoin = func(_ string, waiters int) {
+		if waiters == 2 {
+			joined <- struct{}{}
+		}
+	}
+	defer func() { flights.onJoin = nil }()
+
+	beforeSF := creditsCalls.Load()
+	slowCredits.Store(true)
+	var wg sync.WaitGroup
+	var r1, r2 ShowPeople
+	var e1, e2 error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		r1, e1 = svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "characters", 1, tok, false)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for TMDB singleflight cast request")
+	}
+	go func() {
+		defer wg.Done()
+		r2, e2 = svc.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "1396", "characters", 1, tok, false)
+	}()
+	select {
+	case <-joined:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for second TMDB singleflight waiter")
+	}
+	close(release)
+	wg.Wait()
+
+	if e1 != nil || e2 != nil || creditsCalls.Load() != beforeSF+1 || len(r1.People) != 24 || len(r2.People) != 24 {
+		t.Fatalf("TMDB singleflight failed: e1=%v e2=%v calls=%d/%d len1=%d len2=%d", e1, e2, creditsCalls.Load(), beforeSF+1, len(r1.People), len(r2.People))
 	}
 }

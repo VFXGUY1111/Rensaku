@@ -1423,19 +1423,19 @@ func classifyAniDBUDPError(err error) (string, string) {
 	return "error", message
 }
 
-// LoadShowPeople retrieves one page of AniList characters or staff without mutating app state.
+// LoadShowPeople retrieves one page of provider cast/characters or crew/staff without mutating app state.
 func (a *App) LoadShowPeople(providerName, id, kind string, page int, forceRefresh bool) (metadata.ShowPeople, error) {
-	return a.metadata.LoadShowPeople(a.metadataContext(), providerName, id, kind, page, forceRefresh)
+	return a.metadata.LoadShowPeopleWithCredential(a.metadataContext(), providerName, id, kind, page, a.metadataCredential(providerName), forceRefresh)
 }
 
-// LoadShowDetails reads one verified AniList media profile without changing selection state.
+// LoadShowDetails reads one provider show profile without changing selection state.
 func (a *App) LoadShowDetails(providerName, id string, forceRefresh bool) (metadata.ShowDetails, error) {
-	return a.metadata.LoadShowDetails(a.metadataContext(), providerName, id, forceRefresh)
+	return a.metadata.LoadShowDetailsWithCredential(a.metadataContext(), providerName, id, a.metadataCredential(providerName), forceRefresh)
 }
 
 // LoadShowEpisodes lazily retrieves episodes for one season without mutating app state.
 func (a *App) LoadShowEpisodes(providerName, id, seasonID string, season int, forceRefresh bool) (metadata.ShowEpisodes, error) {
-	return a.metadata.LoadShowEpisodes(a.metadataContext(), providerName, id, seasonID, season, forceRefresh)
+	return a.metadata.LoadShowEpisodesWithCredential(a.metadataContext(), providerName, id, seasonID, season, a.metadataCredential(providerName), forceRefresh)
 }
 
 // LoadArtworkDataURL loads a validated TVmaze artwork data URL fallback when WebView2 fails or stalls.

@@ -80,7 +80,7 @@ export function formatShowEnumLabel(value) {
   if (upper === "TV_SHORT") return "TV Short";
   return upper
     .toLowerCase()
-    .split("_")
+    .split(/[\s_]+/)
     .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
@@ -772,6 +772,26 @@ export function safeShowPortraitUrl(raw) {
   return safe;
 }
 
+function isFinalizedShowStatus(status) {
+  const clean = String(status || "")
+    .trim()
+    .toLowerCase();
+  return clean === "ended" || clean === "canceled";
+}
+
+function isOngoingShowStatus(status) {
+  const clean = String(status || "")
+    .trim()
+    .toLowerCase();
+  return (
+    clean === "running" ||
+    clean === "returning series" ||
+    clean === "in production" ||
+    clean === "planned" ||
+    clean === "pilot"
+  );
+}
+
 export function resolveEpisodesTabCount(details) {
   const total = Number(details?.episodes || 0);
   if (Number.isFinite(total) && total > 0) {
@@ -782,7 +802,7 @@ export function resolveEpisodesTabCount(details) {
     .trim()
     .toLowerCase();
   if (
-    status === "ended" &&
+    isFinalizedShowStatus(status) &&
     seasons.length > 0 &&
     seasons.every(
       (s) => Number(s?.episodeCount || 0) > 0 && !s?.episodeCountProvisional,
@@ -866,7 +886,10 @@ export function showSectionSupported(details, sectionKey) {
 export function showPeopleLabels(details) {
   const provider = String(details?.provider || "AniList").trim();
   const isAniList = provider.toLowerCase() === "anilist";
-  const isAnimation = /anim/i.test(String(details?.format || ""));
+  const genres = Array.isArray(details?.genres) ? details.genres : [];
+  const isAnimation =
+    /anim/i.test(String(details?.format || "")) ||
+    genres.some((g) => /anim/i.test(String(g || "")));
   if (isAniList) {
     return {
       charactersTab: "Characters",
@@ -1309,6 +1332,29 @@ function isFinalListedSeasonEntry(details, seasonSummary) {
   );
 }
 
+function isRegularEpisodeEntry(ep) {
+  if (Number(ep?.number || 0) <= 0) return false;
+  const epType = String(ep?.type || "")
+    .trim()
+    .toLowerCase();
+  if (!epType) return true;
+  if (epType === "special" || epType.endsWith("_special")) return false;
+  return (
+    epType === "regular" ||
+    epType === "standard" ||
+    epType === "finale" ||
+    epType === "mid_season" ||
+    epType === "mid-season"
+  );
+}
+
+function hasUndatedRegularEpisodes(cachedEpisodes = []) {
+  const list = Array.isArray(cachedEpisodes) ? cachedEpisodes : [];
+  return list.some(
+    (ep) => isRegularEpisodeEntry(ep) && !String(ep?.airDate || "").trim(),
+  );
+}
+
 function isTrustworthySeasonOrderTotal(
   details,
   seasonSummary,
@@ -1322,9 +1368,15 @@ function isTrustworthySeasonOrderTotal(
   const status = String(details?.status || "")
     .trim()
     .toLowerCase();
-  if (status === "ended") return true;
+  const provider = String(details?.provider || "")
+    .trim()
+    .toLowerCase();
+  if (status === "ended" && provider === "tvmaze") return true;
+  if (isFinalizedShowStatus(status)) {
+    return !hasUndatedRegularEpisodes(cachedEpisodes);
+  }
   const isFinalSeason = isFinalListedSeasonEntry(details, seasonSummary);
-  if (status === "running" && isFinalSeason) return false;
+  if (isOngoingShowStatus(status) && isFinalSeason) return false;
   if (
     details?.nextAiring &&
     Number(details.nextAiring.episode) > 0 &&
@@ -1332,14 +1384,7 @@ function isTrustworthySeasonOrderTotal(
   ) {
     return false;
   }
-  const list = Array.isArray(cachedEpisodes) ? cachedEpisodes : [];
-  const hasUndatedRegular = list.some(
-    (ep) =>
-      Number(ep?.number || 0) > 0 &&
-      (!ep?.type || String(ep.type).trim().toLowerCase() === "regular") &&
-      !String(ep?.airDate || "").trim(),
-  );
-  if (hasUndatedRegular) return false;
+  if (hasUndatedRegularEpisodes(cachedEpisodes)) return false;
   const endDate = String(seasonSummary?.endDate || "").trim();
   if (endDate) {
     return isPastCalendarDay(endDate, nowMs);
@@ -1356,7 +1401,14 @@ export function isTVmazeSeasonComplete(
   const status = String(details?.status || "")
     .trim()
     .toLowerCase();
-  if (status === "ended") return true;
+  const provider = String(details?.provider || "")
+    .trim()
+    .toLowerCase();
+  if (status === "ended" && provider === "tvmaze") return true;
+  if (isFinalizedShowStatus(status)) {
+    if (seasonSummary?.episodeCountProvisional) return false;
+    return !hasUndatedRegularEpisodes(cachedEpisodes);
+  }
   if (
     isTrustworthySeasonOrderTotal(details, seasonSummary, cachedEpisodes, nowMs)
   ) {
@@ -1366,7 +1418,7 @@ export function isTVmazeSeasonComplete(
     return false;
   }
   const isFinalSeason = isFinalListedSeasonEntry(details, seasonSummary);
-  if (status === "running" && isFinalSeason) {
+  if (isOngoingShowStatus(status) && isFinalSeason) {
     return false;
   }
   if (
@@ -1376,14 +1428,7 @@ export function isTVmazeSeasonComplete(
   ) {
     return false;
   }
-  const list = Array.isArray(cachedEpisodes) ? cachedEpisodes : [];
-  const hasUndatedRegular = list.some(
-    (ep) =>
-      Number(ep?.number || 0) > 0 &&
-      (!ep?.type || String(ep.type).trim().toLowerCase() === "regular") &&
-      !String(ep?.airDate || "").trim(),
-  );
-  return !hasUndatedRegular;
+  return !hasUndatedRegularEpisodes(cachedEpisodes);
 }
 
 function resolveSeasonCountComparison(
@@ -1611,6 +1656,7 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
     .trim()
     .toLowerCase();
   if (!providerName) return false;
+  let supported = false;
   const list = Array.isArray(providers) ? providers : [];
   if (list.length > 0) {
     const matched = list.find(
@@ -1619,7 +1665,19 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
           .trim()
           .toLowerCase() === providerName,
     );
-    return Boolean(matched?.supportsShowDetails);
+    supported = Boolean(matched?.supportsShowDetails);
+  } else {
+    supported =
+      providerName === "anilist" ||
+      providerName === "tvmaze" ||
+      providerName === "themoviedb";
   }
-  return providerName === "anilist" || providerName === "tvmaze";
+  if (!supported) return false;
+  if (providerName === "themoviedb") {
+    const mediaType = String(selectedHit?.mediaType || "")
+      .trim()
+      .toLowerCase();
+    return mediaType === "tv" || mediaType === "tv series";
+  }
+  return true;
 }

@@ -2,6 +2,9 @@ package metadata
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -17,6 +20,8 @@ type Service struct {
 	showFlights      *showFlightGroup
 	aniListURL       string
 	tvmazeURL        string
+	tmdbURL          string
+	tmdbCredDigest   string
 	artworkMu        sync.Mutex
 	artworkCache     *artworkSessionCache
 	artworkSem       chan struct{}
@@ -109,7 +114,7 @@ func (s *Service) ensureShowStateFor(providerName string) (*showSessionCache, *s
 	gate := s.showGates[key]
 	if gate == nil {
 		gate = newShowRateGate()
-		if key == "tvmaze" {
+		if key == "tvmaze" || key == "themoviedb" {
 			gate.defaultCooldown = 10 * time.Second
 		}
 		s.showGates[key] = gate
@@ -136,6 +141,117 @@ func (s *Service) newTVmazeAdapter() *TVmaze {
 		return newTVmazeWithBaseURL(s.client, s.tvmazeURL)
 	}
 	return NewTVmaze(s.client)
+}
+
+func (s *Service) newTMDBAdapter() *TMDB {
+	if strings.TrimSpace(s.tmdbURL) != "" {
+		return newTMDBWithBaseURL(s.client, s.tmdbURL)
+	}
+	return NewTMDB(s.client)
+}
+
+type tmdbPreparedCall struct {
+	creds         Credentials
+	cache         *showSessionCache
+	gate          *showRateGate
+	flights       *showFlightGroup
+	cached        any
+	hit           bool
+	providerEpoch uint64
+	scopeGen      uint64
+	keyGen        uint64
+	hasDetails    bool
+	details       ShowDetails
+}
+
+func (s *Service) prepareTMDBShowCall(
+	legacyCredential string,
+	operation string,
+	canonicalID string,
+	scopeKey string,
+	cacheKey string,
+	forceRefresh bool,
+	invalidateWholeShow bool,
+) (tmdbPreparedCall, error) {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+
+	if s.showCache == nil {
+		s.showCache = newShowSessionCache()
+	}
+	if s.showGates == nil {
+		s.showGates = make(map[string]*showRateGate)
+	}
+	gate := s.showGates["themoviedb"]
+	if gate == nil {
+		gate = newShowRateGate()
+		gate.defaultCooldown = 10 * time.Second
+		s.showGates["themoviedb"] = gate
+	}
+	if s.showFlights == nil {
+		s.showFlights = newShowFlightGroup()
+	}
+
+	trimmed := strings.TrimSpace(legacyCredential)
+	creds := CredentialsFromLegacy("TheMovieDB", trimmed)
+	if strings.TrimSpace(creds.AccessToken) == "" && strings.TrimSpace(creds.APIKey) == "" {
+		if s.tmdbCredDigest != "" {
+			s.showCache.InvalidateProvider("themoviedb")
+			s.tmdbCredDigest = ""
+		}
+		return tmdbPreparedCall{}, &ProviderError{
+			Code:      ErrorMissingCredentials,
+			Provider:  "TheMovieDB",
+			Operation: operation,
+			Err:       fmt.Errorf("API key or access token is required"),
+		}
+	}
+
+	sum := sha256.Sum256([]byte(trimmed))
+	digest := hex.EncodeToString(sum[:])
+	if s.tmdbCredDigest != "" && s.tmdbCredDigest != digest {
+		s.showCache.InvalidateProvider("themoviedb")
+	}
+	s.tmdbCredDigest = digest
+
+	var cached any
+	var hit bool
+	var providerEpoch, scopeGen, keyGen uint64
+	if forceRefresh {
+		if invalidateWholeShow {
+			scopeGen, keyGen = s.showCache.InvalidateShow("themoviedb", canonicalID)
+		} else {
+			scopeGen, keyGen = s.showCache.InvalidateKeyAndSnapshot(scopeKey, cacheKey)
+		}
+		providerEpoch = s.showCache.ProviderEpoch("themoviedb")
+	} else {
+		cached, hit, providerEpoch, scopeGen, keyGen = s.showCache.LookupOrSnapshotWithProviderEpoch("themoviedb", scopeKey, cacheKey)
+	}
+
+	var hasDetails bool
+	var details ShowDetails
+	if !hit && cacheKey != "details:"+scopeKey {
+		if rawDet, detOK, detEpoch, detScopeGen, _ := s.showCache.LookupOrSnapshotWithProviderEpoch("themoviedb", scopeKey, "details:"+scopeKey); detOK && detEpoch == providerEpoch && detScopeGen == scopeGen {
+			if det, castOK := rawDet.(ShowDetails); castOK {
+				hasDetails = true
+				details = det
+			}
+		}
+	}
+
+	return tmdbPreparedCall{
+		creds:         creds,
+		cache:         s.showCache,
+		gate:          gate,
+		flights:       s.showFlights,
+		cached:        cached,
+		hit:           hit,
+		providerEpoch: providerEpoch,
+		scopeGen:      scopeGen,
+		keyGen:        keyGen,
+		hasDetails:    hasDetails,
+		details:       details,
+	}, nil
 }
 
 func (s *Service) ensureArtworkState() (*artworkSessionCache, chan struct{}, *showFlightGroup, *http.Client) {

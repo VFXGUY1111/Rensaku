@@ -246,7 +246,10 @@ export function showSectionSupported(
   sectionKey: string,
 ): boolean;
 export function showPeopleLabels(
-  details: { provider?: string; format?: string } | null | undefined,
+  details:
+    | { provider?: string; format?: string; genres?: string[] }
+    | null
+    | undefined,
 ): {
   charactersTab: string;
   staffTab: string;
@@ -450,7 +453,7 @@ export function resolveNativeEpisodesDisplayState(options?: {
   showEmpty: boolean;
 };
 export function isShowDetailsSupportedForHit(
-  selectedHit: { provider?: string } | null | undefined,
+  selectedHit: { provider?: string; mediaType?: string } | null | undefined,
   providers?: Array<{
     value?: string;
     name?: string;

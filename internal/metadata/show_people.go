@@ -159,22 +159,61 @@ func (p *AniList) loadShowPeopleWithGate(ctx context.Context, id, kind string, p
 }
 
 func (s *Service) LoadShowPeople(ctx context.Context, providerName, id, kind string, page int, forceRefresh bool) (ShowPeople, error) {
+	return s.LoadShowPeopleWithCredential(ctx, providerName, id, kind, page, "", forceRefresh)
+}
+
+func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName, id, kind string, page int, legacyCredential string, forceRefresh bool) (ShowPeople, error) {
 	providerKey := normalizeProviderName(providerName)
-	if providerKey != "anilist" && providerKey != "tvmaze" {
+	if providerKey != "anilist" && providerKey != "tvmaze" && providerKey != "themoviedb" {
 		return ShowPeople{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show people"}
 	}
 	displayProvider := "AniList"
-	if providerKey == "tvmaze" {
+	switch providerKey {
+	case "tvmaze":
 		displayProvider = "TVmaze"
+	case "themoviedb":
+		displayProvider = "TheMovieDB"
 	}
 	number, err := strconv.Atoi(strings.TrimSpace(id))
 	if err != nil || number <= 0 || page < 1 || page > 100 || (kind != "characters" && kind != "staff") {
 		return ShowPeople{}, &ProviderError{Code: ErrorBadResponse, Provider: displayProvider, Operation: "show people", Err: fmt.Errorf("invalid Show Details people request")}
 	}
 	canonicalID := strconv.Itoa(number)
-	cache, gate, flights := s.ensureShowStateFor(providerKey)
 	scopeKey := providerKey + ":" + canonicalID
 
+	if providerKey == "themoviedb" {
+		rawCacheKey := fmt.Sprintf("people_all:%s:%s", scopeKey, kind)
+		prep, prepErr := s.prepareTMDBShowCall(legacyCredential, "show people", canonicalID, scopeKey, rawCacheKey, forceRefresh, false)
+		if prepErr != nil {
+			return ShowPeople{}, prepErr
+		}
+		var allPeople []ShowPerson
+		if prep.hit {
+			allPeople = prep.cached.([]ShowPerson)
+		} else {
+			isAnimation := false
+			hasKnownAnimation := prep.hasDetails
+			if prep.hasDetails {
+				isAnimation = isTMDBShowDetailsAnimation(prep.details)
+			}
+			flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", rawCacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+			raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show people", func(callCtx context.Context) (any, error) {
+				items, err := s.newTMDBAdapter().loadShowPeopleWithGate(callCtx, canonicalID, kind, isAnimation, hasKnownAnimation, prep.creds, prep.gate)
+				if err != nil {
+					return nil, err
+				}
+				prep.cache.SetIfGenerationsAndEpoch("themoviedb", prep.providerEpoch, scopeKey, prep.scopeGen, rawCacheKey, prep.keyGen, items)
+				return items, nil
+			})
+			if err != nil {
+				return ShowPeople{}, err
+			}
+			allPeople = raw.([]ShowPerson)
+		}
+		return sliceShowPeoplePage(displayProvider, canonicalID, kind, page, 24, allPeople), nil
+	}
+
+	cache, gate, flights := s.ensureShowStateFor(providerKey)
 	if providerKey == "tvmaze" {
 		rawCacheKey := fmt.Sprintf("people_all:%s:%s", scopeKey, kind)
 		var scopeGen, keyGen uint64
