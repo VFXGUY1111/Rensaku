@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -1044,6 +1046,161 @@ func TestTMDBCredentialRotationConcurrencyDoesNotJoinOldFlightOrPoisonNewCache(t
 		_ = err
 		if calls.Load() != 2 {
 			t.Fatalf("expected stale writeback rejected so re-entering key performs fresh call 2, got calls=%d", calls.Load())
+		}
+	})
+}
+
+func TestShowJSONGetTMDBRetryRateGateSingleflightAndIsolation(t *testing.T) {
+	t.Run("rechecks showRateGate on every attempt and stops retrying if gate becomes blocked", func(t *testing.T) {
+		var attempts atomic.Int32
+		var delays []time.Duration
+		gate := newShowRateGate()
+		gate.now = func() time.Time { return time.Unix(1000, 0) }
+
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				attempts.Add(1)
+				return nil, &url.Error{Op: "Get", URL: r.URL.String(), Err: syscall.ECONNRESET}
+			}),
+		})
+
+		err := doShowJSONGetWithOptions(context.Background(), client, "https://api.themoviedb.org/3/tv/95479?api_key=mysecret", "TheMovieDB", "show details", gate, &map[string]any{}, showJSONRequestOptions{
+			Treat401And403AsCredential: true,
+			MaxAttempts:                tmdbMaxGetAttempts,
+			RetryWait: func(_ context.Context, d time.Duration) error {
+				delays = append(delays, d)
+				// Simulate a sibling caller observing a 429 Retry-After during backoff.
+				gate.Observe(http.Header{"Retry-After": []string{"12"}}, http.StatusTooManyRequests)
+				return nil
+			},
+		})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorRateLimited {
+			t.Fatalf("expected attempt 2 blocked by rate gate with ErrorRateLimited, got %#v", err)
+		}
+		if attempts.Load() != 1 || len(delays) != 1 {
+			t.Fatalf("expected 1 network attempt before gate block; attempts=%d delays=%d", attempts.Load(), len(delays))
+		}
+	})
+
+	t.Run("recovers mid-stream read drop via ShowDetails singleflight and isolates TVmaze/AniList", func(t *testing.T) {
+		var tmdbCalls atomic.Int32
+		var tvmazeCalls atomic.Int32
+		var anilistCalls atomic.Int32
+		var failedBodyCloses atomic.Int32
+
+		svc := NewService(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "api.tvmaze.com" {
+					tvmazeCalls.Add(1)
+					return nil, &url.Error{Op: "Get", URL: r.URL.String(), Err: syscall.ECONNRESET}
+				}
+				if r.URL.Host == "graphql.anilist.co" {
+					anilistCalls.Add(1)
+					return nil, &url.Error{Op: "Post", URL: r.URL.String(), Err: syscall.ECONNRESET}
+				}
+				n := tmdbCalls.Add(1)
+				if n == 1 {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body: &testErrBody{
+							data:     []byte(`{"id":95479,`),
+							readErr:  io.ErrUnexpectedEOF,
+							closeCnt: &failedBodyCloses,
+						},
+					}, nil
+				}
+				if n == 2 {
+					if !r.Close {
+						t.Errorf("expected retry attempt 2 to set req.Close=true")
+					}
+					return nil, &url.Error{Op: "Get", URL: r.URL.String(), Err: io.EOF}
+				}
+				if !r.Close {
+					t.Errorf("expected retry attempt 3 to set req.Close=true")
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"id":95479,"name":"JUJUTSU KAISEN","status":"Returning Series","seasons":[]}`)),
+				}, nil
+			}),
+		})
+
+		// Concurrent callers share one singleflight execution and recover cleanly within 3 attempts.
+		var wg sync.WaitGroup
+		var res1, res2 ShowDetails
+		var err1, err2 error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			res1, err1 = svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "95479", "eyJ.valid.token", false)
+		}()
+		go func() {
+			defer wg.Done()
+			res2, err2 = svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "95479", "eyJ.valid.token", false)
+		}()
+		wg.Wait()
+
+		if err1 != nil || err2 != nil || res1.Title != "JUJUTSU KAISEN" || res2.Title != "JUJUTSU KAISEN" {
+			t.Fatalf("expected coalesced TMDB recovery, got res1=%+v (%v) res2=%+v (%v)", res1, err1, res2, err2)
+		}
+		if tmdbCalls.Load() != 3 || failedBodyCloses.Load() != 1 {
+			t.Fatalf("expected 3 TMDB attempts across singleflight and 1 closed failed body, got calls=%d closes=%d", tmdbCalls.Load(), failedBodyCloses.Load())
+		}
+
+		// TVmaze & AniList remain single-attempt only.
+		if _, err := svc.LoadShowDetails(context.Background(), "TVmaze", "1", false); err == nil || tvmazeCalls.Load() != 1 {
+			t.Fatalf("expected TVmaze single-attempt only; calls=%d err=%v", tvmazeCalls.Load(), err)
+		}
+		if _, err := svc.LoadShowDetails(context.Background(), "AniList", "1", false); err == nil || anilistCalls.Load() != 1 {
+			t.Fatalf("expected AniList single-attempt only; calls=%d err=%v", anilistCalls.Load(), err)
+		}
+	})
+
+	t.Run("doShowJSONGetWithOptions never retries 401/403/429/malformed JSON and aborts on context cancel", func(t *testing.T) {
+		gate := newShowRateGate()
+		var calls atomic.Int32
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls.Add(1)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"id":`)),
+				}, nil
+			}),
+		})
+		err := doShowJSONGetWithOptions(context.Background(), client, "https://api.themoviedb.org/3/tv/1", "TheMovieDB", "show details", gate, &map[string]any{}, showJSONRequestOptions{
+			MaxAttempts: tmdbMaxGetAttempts,
+			RetryWait: func(context.Context, time.Duration) error {
+				t.Fatal("malformed JSON must never enter retry wait")
+				return nil
+			},
+		})
+		if err == nil || calls.Load() != 1 {
+			t.Fatalf("expected single attempt on malformed JSON, got calls=%d err=%v", calls.Load(), err)
+		}
+
+		// Context cancel during real backoff sleep aborts cleanly.
+		ctx, cancel := context.WithCancel(context.Background())
+		var cancelCalls atomic.Int32
+		cancelClient := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				cancelCalls.Add(1)
+				go func() {
+					time.Sleep(15 * time.Millisecond)
+					cancel()
+				}()
+				return nil, &url.Error{Op: "Get", URL: r.URL.String(), Err: io.EOF}
+			}),
+		})
+		errCancel := doShowJSONGetWithOptions(ctx, cancelClient, "https://api.themoviedb.org/3/tv/1", "TheMovieDB", "show details", gate, &map[string]any{}, showJSONRequestOptions{
+			MaxAttempts: tmdbMaxGetAttempts,
+		})
+		if !errors.Is(errCancel, context.Canceled) || cancelCalls.Load() != 1 {
+			t.Fatalf("expected context.Canceled after 1 attempt, got calls=%d err=%v", cancelCalls.Load(), errCancel)
 		}
 	})
 }

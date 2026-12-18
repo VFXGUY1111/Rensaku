@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestTMDBCapabilitiesAndMissingCredential(t *testing.T) {
@@ -416,4 +420,314 @@ func TestSanitizeMetadataRequestErrorFullChainSafety(t *testing.T) {
 	if !errors.As(sanPE, &gotPE) || gotPE.Code != ErrorUnavailable || gotPE.Status != 502 || !errors.Is(sanPE, context.DeadlineExceeded) {
 		t.Fatalf("expected preserved ProviderError metadata and DeadlineExceeded, got %#v", gotPE)
 	}
+}
+
+type testRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn testRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return fn(r)
+}
+
+type testErrBody struct {
+	data     []byte
+	offset   int
+	readErr  error
+	closeCnt *atomic.Int32
+}
+
+func (b *testErrBody) Read(p []byte) (int, error) {
+	if b.offset < len(b.data) {
+		n := copy(p, b.data[b.offset:])
+		b.offset += n
+		return n, nil
+	}
+	if b.readErr != nil {
+		return 0, b.readErr
+	}
+	return 0, io.EOF
+}
+
+func (b *testErrBody) Close() error {
+	if b.closeCnt != nil {
+		b.closeCnt.Add(1)
+	}
+	return nil
+}
+
+func TestTMDBBoundedTransientGETRetries(t *testing.T) {
+	t.Run("recovers after two wsarecv drops with exact 250ms and 750ms backoff and fresh connections", func(t *testing.T) {
+		var attempts atomic.Int32
+		var closes []bool
+		var recordedDelays []time.Duration
+
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				n := attempts.Add(1)
+				closes = append(closes, r.Close)
+				if n <= 2 {
+					return nil, &url.Error{
+						Op:  "Get",
+						URL: r.URL.String(),
+						Err: fmt.Errorf("read tcp 127.0.0.1:50000->13.224.245.44:443: wsarecv: An existing connection was forcibly closed by the remote host"),
+					}
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"results":[{"id":95479,"media_type":"tv","name":"JUJUTSU KAISEN","first_air_date":"2020-10-03"}]}`)),
+				}, nil
+			}),
+		})
+		client.retryWait = func(_ context.Context, d time.Duration) error {
+			recordedDelays = append(recordedDelays, d)
+			return nil
+		}
+
+		p := NewTMDB(client)
+		hits, err := p.Search(context.Background(), "Jujutsu Kaisen", Credentials{APIKey: "secret-v3"})
+		if err != nil || len(hits) != 1 || hits[0].ID != "95479" {
+			t.Fatalf("expected recovery after 2 drops, got hits=%+v err=%v", hits, err)
+		}
+		if attempts.Load() != 3 {
+			t.Fatalf("expected 3 attempts, got %d", attempts.Load())
+		}
+		if len(closes) != 3 || closes[0] || !closes[1] || !closes[2] {
+			t.Fatalf("expected request.Close=false on attempt 1 and true on retries, got %v", closes)
+		}
+		if len(recordedDelays) != 2 || recordedDelays[0] != 250*time.Millisecond || recordedDelays[1] != 750*time.Millisecond {
+			t.Fatalf("expected exact [250ms, 750ms] backoff, got %v", recordedDelays)
+		}
+	})
+
+	t.Run("retries mid-body socket reset and closes failed response bodies before next attempt", func(t *testing.T) {
+		var attempts atomic.Int32
+		var bodyCloses atomic.Int32
+
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				n := attempts.Add(1)
+				if n == 1 {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body: &testErrBody{
+							data:     []byte(`{"seasons":[`),
+							readErr:  syscall.ECONNRESET,
+							closeCnt: &bodyCloses,
+						},
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"seasons":[{"season_number":1,"episode_count":24,"name":"Season 1"}]}`)),
+				}, nil
+			}),
+		})
+		client.retryWait = func(context.Context, time.Duration) error { return nil }
+
+		p := NewTMDB(client)
+		seasons, err := p.LoadSeasonDetails(context.Background(), "95479", Credentials{AccessToken: "tok"})
+		if err != nil || len(seasons) != 1 || seasons[0].Episodes != 24 {
+			t.Fatalf("expected season details recovery, got seasons=%+v err=%v", seasons, err)
+		}
+		if attempts.Load() != 2 || bodyCloses.Load() != 1 {
+			t.Fatalf("expected 2 attempts and failed body closed once; attempts=%d closes=%d", attempts.Load(), bodyCloses.Load())
+		}
+	})
+
+	t.Run("fails after 3 attempts and redacts v3 api_key", func(t *testing.T) {
+		secretKey := "tmdb-secret-v3-retry-fail"
+		var attempts atomic.Int32
+
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				attempts.Add(1)
+				return nil, &url.Error{Op: "Get", URL: r.URL.String(), Err: io.EOF}
+			}),
+		})
+		client.retryWait = func(context.Context, time.Duration) error { return nil }
+
+		p := NewTMDB(client)
+		err := p.Validate(context.Background(), Credentials{APIKey: secretKey})
+		if err == nil || attempts.Load() != 3 {
+			t.Fatalf("expected failure after 3 attempts, attempts=%d err=%v", attempts.Load(), err)
+		}
+		if strings.Contains(err.Error(), secretKey) || !strings.Contains(err.Error(), "REDACTED") {
+			t.Fatalf("expected redacted v3 api_key in final retry error, got %v", err)
+		}
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorUnavailable {
+			t.Fatalf("expected ErrorUnavailable, got %#v", err)
+		}
+	})
+
+	t.Run("never retries HTTP errors, malformed JSON, oversized body, or caller cancellation", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			status int
+			body   string
+			limit  int64
+		}{
+			{name: "401 unauthorized", status: http.StatusUnauthorized, body: `{"status_message":"invalid"}`},
+			{name: "403 forbidden", status: http.StatusForbidden, body: `{"status_message":"forbidden"}`},
+			{name: "404 not found", status: http.StatusNotFound, body: `{"status_message":"not found"}`},
+			{name: "429 rate limited", status: http.StatusTooManyRequests, body: `{"status_message":"slow down"}`},
+			{name: "502 bad gateway", status: http.StatusBadGateway, body: `bad gateway`},
+			{name: "malformed JSON", status: http.StatusOK, body: `{"episodes":[`},
+			{name: "oversized JSON", status: http.StatusOK, body: `{"episodes":"` + strings.Repeat("x", 64) + `"}`, limit: 16},
+		} {
+			var attempts atomic.Int32
+			client := NewClient(&http.Client{
+				Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					attempts.Add(1)
+					return &http.Response{
+						StatusCode: tc.status,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+					}, nil
+				}),
+			})
+			if tc.limit > 0 {
+				client.maxResponseBytes = tc.limit
+			}
+			client.retryWait = func(context.Context, time.Duration) error {
+				t.Fatalf("%s unexpectedly entered backoff sleep", tc.name)
+				return nil
+			}
+			p := NewTMDB(client)
+			_, err := p.LoadEpisodes(context.Background(), "95479", 1, Credentials{AccessToken: "tok"})
+			if err == nil || attempts.Load() != 1 {
+				t.Fatalf("%s: expected 1 attempt failure, got attempts=%d err=%v", tc.name, attempts.Load(), err)
+			}
+		}
+
+		// Caller cancellation aborts real backoff immediately without reaching attempt 2.
+		ctx, cancel := context.WithCancel(context.Background())
+		var cancelAttempts atomic.Int32
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				cancelAttempts.Add(1)
+				go func() {
+					time.Sleep(15 * time.Millisecond)
+					cancel()
+				}()
+				return nil, &url.Error{Op: "Get", URL: r.URL.String(), Err: syscall.ECONNRESET}
+			}),
+		})
+		start := time.Now()
+		_, err := NewTMDB(client).Search(ctx, "Test", Credentials{AccessToken: "tok"})
+		elapsed := time.Since(start)
+		if !errors.Is(err, context.Canceled) || cancelAttempts.Load() != 1 || elapsed >= 200*time.Millisecond {
+			t.Fatalf("expected fast abort on cancel; attempts=%d elapsed=%v err=%v", cancelAttempts.Load(), elapsed, err)
+		}
+	})
+
+	t.Run("non-TMDB providers using Client.DoJSONBody remain strictly single-attempt", func(t *testing.T) {
+		var attempts atomic.Int32
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				attempts.Add(1)
+				return nil, &url.Error{Op: "Get", URL: r.URL.String(), Err: syscall.ECONNRESET}
+			}),
+		})
+		var out map[string]any
+		err := client.DoJSON(context.Background(), http.MethodGet, "https://api.tvmaze.com/shows/1", "TVmaze test", nil, &out)
+		if err == nil || attempts.Load() != 1 {
+			t.Fatalf("expected non-TMDB DoJSON to execute 1 attempt only; attempts=%d err=%v", attempts.Load(), err)
+		}
+	})
+}
+
+func TestTMDBClientTrailingJSONValidation(t *testing.T) {
+	t.Run("accepts valid JSON with trailing whitespace", func(t *testing.T) {
+		var attempts atomic.Int32
+		client := NewClient(&http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				attempts.Add(1)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader("{\"results\":[{\"id\":95479,\"media_type\":\"tv\",\"name\":\"JUJUTSU KAISEN\",\"first_air_date\":\"2020-10-03\"}]}  \n\t  ")),
+				}, nil
+			}),
+		})
+		hits, err := NewTMDB(client).Search(context.Background(), "Jujutsu Kaisen", Credentials{AccessToken: "tok"})
+		if err != nil || len(hits) != 1 || attempts.Load() != 1 {
+			t.Fatalf("expected trailing whitespace accepted in 1 attempt; hits=%+v attempts=%d err=%v", hits, attempts.Load(), err)
+		}
+	})
+
+	t.Run("rejects consecutive JSON values and malformed trailing content as ErrorBadResponse without retrying", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{name: "consecutive JSON objects", body: `{"results":[{"id":95479,"media_type":"tv","name":"JJK"}]}{"extra":true}`},
+			{name: "consecutive primitive", body: `{"results":[{"id":95479,"media_type":"tv","name":"JJK"}]} 123`},
+			{name: "malformed trailing garbage", body: `{"results":[{"id":95479,"media_type":"tv","name":"JJK"}]}garbage`},
+		} {
+			var tmdbAttempts atomic.Int32
+			tmdbClient := NewClient(&http.Client{
+				Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					tmdbAttempts.Add(1)
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+					}, nil
+				}),
+			})
+			tmdbClient.retryWait = func(context.Context, time.Duration) error {
+				t.Fatalf("%s: malformed trailing JSON must never enter backoff", tc.name)
+				return nil
+			}
+			_, err := NewTMDB(tmdbClient).Search(context.Background(), "JJK", Credentials{APIKey: "secret-trailing-v3"})
+			var pe *ProviderError
+			if !errors.As(err, &pe) || pe.Code != ErrorBadResponse || tmdbAttempts.Load() != 1 {
+				t.Fatalf("%s (TMDB): expected ErrorBadResponse in 1 attempt, got attempts=%d err=%#v", tc.name, tmdbAttempts.Load(), err)
+			}
+			if strings.Contains(err.Error(), "secret-trailing-v3") {
+				t.Fatalf("%s: leaked v3 key in ErrorBadResponse: %v", tc.name, err)
+			}
+
+			// Non-TMDB DoJSONBody behavior also enforces clean single-value JSON decoding.
+			var otherAttempts atomic.Int32
+			otherClient := NewClient(&http.Client{
+				Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					otherAttempts.Add(1)
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+					}, nil
+				}),
+			})
+			var out map[string]any
+			otherErr := otherClient.DoJSON(context.Background(), http.MethodGet, "https://api.tvmaze.com/shows/1", "TVmaze trailing test", nil, &out)
+			if !errors.As(otherErr, &pe) || pe.Code != ErrorBadResponse || otherAttempts.Load() != 1 {
+				t.Fatalf("%s (non-TMDB): expected ErrorBadResponse in 1 attempt, got attempts=%d err=%#v", tc.name, otherAttempts.Load(), otherErr)
+			}
+		}
+	})
+
+	t.Run("preserves 8 MiB response limit and existing non-TMDB single-object responses", func(t *testing.T) {
+		c := NewClient(nil)
+		if c.maxResponseBytes != 8<<20 {
+			t.Fatalf("expected 8 MiB maxResponseBytes, got %d", c.maxResponseBytes)
+		}
+		var out map[string]any
+		c.httpClient = &http.Client{
+			Transport: testRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"ok":true}` + "\n")),
+				}, nil
+			}),
+		}
+		if err := c.DoJSON(context.Background(), http.MethodGet, "https://api.tvmaze.com/shows/1", "TVmaze ok", nil, &out); err != nil {
+			t.Fatalf("expected valid non-TMDB response with trailing newline to pass, got %v", err)
+		}
+	})
 }

@@ -1,11 +1,16 @@
 package metadata
 
 import (
+	"context"
 	"errors"
 	"html"
+	"io"
+	"net"
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
+	"time"
 )
 
 var (
@@ -127,4 +132,90 @@ func sanitizeMetadataRequestError(err error) error {
 		return &redactedError{msg: cleanMsg, err: nil}
 	}
 	return err
+}
+
+const tmdbMaxGetAttempts = 3
+
+var tmdbTransientRetryDelays = []time.Duration{
+	250 * time.Millisecond,
+	750 * time.Millisecond,
+}
+
+func retryDelayForAttempt(attempt int) time.Duration {
+	if attempt < 1 || len(tmdbTransientRetryDelays) == 0 {
+		return 0
+	}
+	idx := attempt - 1
+	if idx >= len(tmdbTransientRetryDelays) {
+		idx = len(tmdbTransientRetryDelays) - 1
+	}
+	return tmdbTransientRetryDelays[idx]
+}
+
+func waitRetryBackoff(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		if ctx != nil {
+			return ctx.Err()
+		}
+		return nil
+	}
+	if ctx == nil {
+		time.Sleep(delay)
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func isRetryableTransientNetworkError(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	var pe *ProviderError
+	if errors.As(err, &pe) && pe != nil {
+		if pe.Code != ErrorUnavailable || pe.Status > 0 {
+			return false
+		}
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	if errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr != nil && netErr.Timeout() {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"forcibly closed by the remote host",
+		"connection reset by peer",
+		"connection aborted",
+		"use of closed network connection",
+		"tls handshake timeout",
+		"http2: server sent goaway",
+		"broken pipe",
+		"unexpected eof",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
 }

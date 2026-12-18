@@ -38,6 +38,14 @@ func (s *Service) ProviderDescriptors() []ProviderDescriptor {
 	return Descriptors()
 }
 
+func (s *Service) Validate(ctx context.Context, providerName, legacyCredential string) error {
+	provider, err := Resolve(providerName, s.client)
+	if err != nil {
+		return err
+	}
+	return provider.Validate(ctx, CredentialsFromLegacy(providerName, legacyCredential))
+}
+
 func (s *Service) Search(ctx context.Context, providerName, query, legacyCredential string) ([]SearchHit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {

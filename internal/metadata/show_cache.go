@@ -533,6 +533,18 @@ func decodeBoundedJSONResponse(
 	operation string,
 	target any,
 ) error {
+	_, err := decodeBoundedJSONResponseAttempt(ctx, body, client, provider, operation, target)
+	return err
+}
+
+func decodeBoundedJSONResponseAttempt(
+	ctx context.Context,
+	body io.Reader,
+	client *Client,
+	provider string,
+	operation string,
+	target any,
+) (bool, error) {
 	limit := defaultMaxResponseBytes
 	if client != nil && client.maxResponseBytes > 0 {
 		limit = client.maxResponseBytes
@@ -544,25 +556,30 @@ func decodeBoundedJSONResponse(
 	limited, err := io.ReadAll(io.LimitReader(body, readLimit))
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
+			return false, ctxErr
 		}
-		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("read response: %w", sanitizeMetadataRequestError(err))}
+		retryable := isRetryableTransientNetworkError(ctx, err)
+		code := ErrorBadResponse
+		if retryable {
+			code = ErrorUnavailable
+		}
+		return retryable, &ProviderError{Code: code, Provider: provider, Operation: operation, Err: fmt.Errorf("read response: %w", sanitizeMetadataRequestError(err))}
 	}
 	if limit < math.MaxInt64 && int64(len(limited)) > limit {
-		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("response exceeds %d byte limit", limit)}
+		return false, &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("response exceeds %d byte limit", limit)}
 	}
 	dec := json.NewDecoder(bytes.NewReader(limited))
 	if err := dec.Decode(target); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
+			return false, ctxErr
 		}
-		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("decode response: %w", err)}
+		return false, &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("decode response: %w", err)}
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
-		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("unexpected trailing data in response")}
+		return false, &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("unexpected trailing data in response")}
 	}
-	return nil
+	return false, nil
 }
 
 func doShowGraphQL(
@@ -655,6 +672,8 @@ func doShowGraphQL(
 type showJSONRequestOptions struct {
 	Headers                    http.Header
 	Treat401And403AsCredential bool
+	MaxAttempts                int
+	RetryWait                  func(context.Context, time.Duration) error
 }
 
 func doShowJSONGet(
@@ -679,21 +698,58 @@ func doShowJSONGetWithOptions(
 	target any,
 	opts showJSONRequestOptions,
 ) error {
+	attempts := opts.MaxAttempts
+	if attempts < 1 {
+		attempts = 1
+	}
+	waitFn := opts.RetryWait
+	if waitFn == nil {
+		waitFn = waitRetryBackoff
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
+		retryable, err := doShowJSONGetAttempt(ctx, client, requestURL, provider, operation, gate, target, opts, attempt > 1)
+		if err == nil {
+			return nil
+		}
+		if !retryable || attempt >= attempts || opts.MaxAttempts <= 1 {
+			return err
+		}
+		if waitErr := waitFn(ctx, retryDelayForAttempt(attempt)); waitErr != nil {
+			return waitErr
+		}
+	}
+	return nil
+}
+
+func doShowJSONGetAttempt(
+	ctx context.Context,
+	client *Client,
+	requestURL string,
+	provider string,
+	operation string,
+	gate *showRateGate,
+	target any,
+	opts showJSONRequestOptions,
+	closeConn bool,
+) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if err := gate.Check(provider, operation); err != nil {
-		return err
+		return false, err
 	}
 	if client == nil {
 		client = NewClient(nil)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
-		return fmt.Errorf("create %s request: %w", operation, sanitizeMetadataRequestError(err))
+		return false, fmt.Errorf("create %s request: %w", operation, sanitizeMetadataRequestError(err))
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", client.userAgent)
+	if closeConn {
+		req.Close = true
+	}
 	for name, values := range opts.Headers {
 		req.Header.Del(name)
 		for _, value := range values {
@@ -704,9 +760,10 @@ func doShowJSONGetWithOptions(
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
+			return false, ctxErr
 		}
-		return &ProviderError{Code: ErrorUnavailable, Provider: provider, Operation: operation, Err: sanitizeMetadataRequestError(err)}
+		retryable := isRetryableTransientNetworkError(ctx, err)
+		return retryable, &ProviderError{Code: ErrorUnavailable, Provider: provider, Operation: operation, Err: sanitizeMetadataRequestError(err)}
 	}
 	defer resp.Body.Close()
 
@@ -714,7 +771,7 @@ func doShowJSONGetWithOptions(
 	if resp.StatusCode == http.StatusTooManyRequests {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		if retrySecs > 0 {
-			return &ProviderError{
+			return false, &ProviderError{
 				Code:      ErrorRateLimited,
 				Provider:  provider,
 				Operation: operation,
@@ -722,11 +779,11 @@ func doShowJSONGetWithOptions(
 				Err:       fmt.Errorf("rate limit active; retry in %d seconds", retrySecs),
 			}
 		}
-		return &ProviderError{Code: ErrorRateLimited, Provider: provider, Operation: operation, Status: resp.StatusCode}
+		return false, &ProviderError{Code: ErrorRateLimited, Provider: provider, Operation: operation, Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return &ProviderError{
+		return false, &ProviderError{
 			Code:      ErrorNoResults,
 			Provider:  provider,
 			Operation: operation,
@@ -737,7 +794,7 @@ func doShowJSONGetWithOptions(
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		if opts.Treat401And403AsCredential {
-			return &ProviderError{
+			return false, &ProviderError{
 				Code:      ErrorInvalidCredentials,
 				Provider:  provider,
 				Operation: operation,
@@ -746,7 +803,7 @@ func doShowJSONGetWithOptions(
 			}
 		}
 		if resp.StatusCode == http.StatusForbidden {
-			return &ProviderError{
+			return false, &ProviderError{
 				Code:      ErrorUnavailable,
 				Provider:  provider,
 				Operation: operation,
@@ -754,7 +811,7 @@ func doShowJSONGetWithOptions(
 				Err:       fmt.Errorf("%s API temporarily unavailable or blocked", provider),
 			}
 		}
-		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Status: resp.StatusCode}
+		return false, &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Status: resp.StatusCode}
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -762,8 +819,8 @@ func doShowJSONGetWithOptions(
 		if resp.StatusCode >= http.StatusInternalServerError {
 			code = ErrorUnavailable
 		}
-		return &ProviderError{Code: code, Provider: provider, Operation: operation, Status: resp.StatusCode}
+		return false, &ProviderError{Code: code, Provider: provider, Operation: operation, Status: resp.StatusCode}
 	}
 
-	return decodeBoundedJSONResponse(ctx, resp.Body, client, provider, operation, target)
+	return decodeBoundedJSONResponseAttempt(ctx, resp.Body, client, provider, operation, target)
 }

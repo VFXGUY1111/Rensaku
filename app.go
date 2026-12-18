@@ -2484,33 +2484,31 @@ func (a *App) ValidateProvider(
 
 	switch provider {
 	case "tmdb":
-		endpoint :=
-			"https://api.themoviedb.org/3/authentication"
-
-		if strings.HasPrefix(key, "eyJ") ||
-			strings.Count(key, ".") == 2 {
-			request, err = http.NewRequest(
-				http.MethodGet,
-				endpoint,
-				nil,
-			)
-
-			if err == nil {
-				request.Header.Set(
-					"Authorization",
-					"Bearer "+key,
-				)
-			}
-		} else {
-			request, err = http.NewRequest(
-				http.MethodGet,
-				endpoint+
-					"?api_key="+
-					url.QueryEscape(key),
-				nil,
-			)
+		meta := a.metadata
+		if meta == nil {
+			meta = metadata.NewService(a.client)
 		}
-
+		if valErr := meta.Validate(a.metadataContext(), "TheMovieDB", key); valErr != nil {
+			var pe *metadata.ProviderError
+			if errors.As(valErr, &pe) && pe.Status > 0 {
+				return ValidationResult{
+					OK: false,
+					Message: fmt.Sprintf(
+						"Rejected (HTTP %d)",
+						pe.Status,
+					),
+				}
+			}
+			return ValidationResult{
+				OK: false,
+				Message: "Connection failed: " +
+					valErr.Error(),
+			}
+		}
+		return ValidationResult{
+			OK:      true,
+			Message: "Credential is valid",
+		}
 	case "tvdb":
 		requestData, marshalErr :=
 			json.Marshal(
