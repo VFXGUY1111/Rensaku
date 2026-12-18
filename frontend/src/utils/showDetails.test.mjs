@@ -1704,3 +1704,350 @@ test("TVmaze pill and summary counts distinguish verified, provisional, partial,
     "13 (+1 special)",
   );
 });
+test("TheMovieDB Show Details eligibility excludes Movie hits and isolates provider keys", () => {
+  const providerOptions = [
+    { value: "TVmaze", supportsShowDetails: true },
+    { value: "AniList", supportsShowDetails: true },
+    { value: "TheMovieDB", supportsShowDetails: true },
+    { value: "Kitsu", supportsShowDetails: false },
+  ];
+
+  // TMDB TV hits are eligible; TMDB Movie or missing mediaType hits are ineligible regardless of dropdown.
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TheMovieDB", id: "1396", mediaType: "TV" },
+      providerOptions,
+    ),
+    true,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TheMovieDB", id: "550", mediaType: "Movie" },
+      providerOptions,
+    ),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TheMovieDB", id: "550" },
+      providerOptions,
+    ),
+    false,
+  );
+  // Fallback (no providers list) also denies TMDB Movie hits.
+  assert.equal(
+    isShowDetailsSupportedForHit({
+      provider: "TheMovieDB",
+      id: "550",
+      mediaType: "Movie",
+    }),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit({
+      provider: "TheMovieDB",
+      id: "1396",
+      mediaType: "TV",
+    }),
+    true,
+  );
+  // AniList Movies remain supported as before.
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "AniList", id: "120377", mediaType: "MOVIE" },
+      providerOptions,
+    ),
+    true,
+  );
+
+  // Composite cache keys remain distinct across AniList, TVmaze, and TheMovieDB for colliding ID 42.
+  const keys = new Set([
+    showEntryKey("AniList", "42"),
+    showEntryKey("TVmaze", "42"),
+    showEntryKey("TheMovieDB", "42"),
+  ]);
+  assert.equal(keys.size, 3);
+});
+
+test("TMDB Returning Series, Canceled, and Animation Voice Cast count and label semantics", () => {
+  const now2026Dec = Date.UTC(2026, 11, 17);
+
+  // 1. Finalized Canceled show with 10 regular episodes must show 10 (not 10+).
+  const canceledShow = {
+    provider: "TheMovieDB",
+    status: "Canceled",
+    episodes: 0,
+    seasons: [
+      {
+        season: 1,
+        episodeCount: 10,
+        episodeCountProvisional: false,
+        premiereDate: "2022-01-10",
+      },
+    ],
+  };
+  assert.equal(resolveEpisodesTabCount(canceledShow), 10);
+  assert.equal(
+    formatSeasonOverviewEpisodeLabel(
+      canceledShow.seasons[0],
+      canceledShow,
+      now2026Dec,
+    ),
+    "10 eps",
+  );
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      canceledShow,
+      canceledShow.seasons[0],
+      undefined,
+      now2026Dec,
+    ),
+    { count: 10, provisional: false, label: "10" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      canceledShow,
+      canceledShow.seasons[0],
+      {
+        status: "ready",
+        items: Array.from({ length: 10 }, (_, i) => ({
+          number: i + 1,
+          type: "regular",
+          airDate: "2022-01-10",
+        })),
+      },
+      now2026Dec,
+    ),
+    "10",
+  );
+
+  // 2. Canceled show with provisional season or undated loaded episode stays provisional (does not assume complete).
+  const canceledIncomplete = {
+    provider: "TheMovieDB",
+    status: "Canceled",
+    seasons: [{ season: 1, episodeCount: 10, episodeCountProvisional: true }],
+  };
+  assert.equal(resolveEpisodesTabCount(canceledIncomplete), 0);
+  assert.equal(
+    formatSeasonOverviewEpisodeLabel(
+      canceledIncomplete.seasons[0],
+      canceledIncomplete,
+      now2026Dec,
+    ),
+    "10+ eps",
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      canceledShow,
+      canceledShow.seasons[0],
+      {
+        status: "ready",
+        items: Array.from({ length: 10 }, (_, i) => ({
+          number: i + 1,
+          type: "regular",
+          airDate: i === 9 ? "" : "2022-01-10",
+        })),
+      },
+      now2026Dec,
+    ),
+    "10+",
+  );
+
+  // 3. Returning Series final season stays provisional while completed Season 1 stays verified.
+  const returningShow = {
+    provider: "TheMovieDB",
+    status: "Returning Series",
+    episodes: 0,
+    seasons: [
+      {
+        season: 1,
+        episodeCount: 24,
+        episodeCountProvisional: false,
+        premiereDate: "2020-10-03",
+      },
+      {
+        season: 2,
+        episodeCount: 12,
+        episodeCountProvisional: true,
+        premiereDate: "2026-01-09",
+      },
+    ],
+  };
+  assert.equal(resolveEpisodesTabCount(returningShow), 0);
+  assert.equal(formatShowEnumLabel("Returning Series"), "Returning Series");
+  assert.equal(
+    formatSeasonOverviewEpisodeLabel(
+      returningShow.seasons[0],
+      returningShow,
+      now2026Dec,
+    ),
+    "24 eps",
+  );
+  assert.equal(
+    formatSeasonOverviewEpisodeLabel(
+      returningShow.seasons[1],
+      returningShow,
+      now2026Dec,
+    ),
+    "12+ eps",
+  );
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      returningShow,
+      returningShow.seasons[1],
+      undefined,
+      now2026Dec,
+    ),
+    { count: 12, provisional: true, label: "12+" },
+  );
+
+  // 4. TMDB animation with format="Scripted" and genres=["Animation"] uses Voice Cast; live-action uses Performer.
+  assert.equal(
+    showPeopleLabels({
+      provider: "TheMovieDB",
+      format: "Scripted",
+      genres: ["Animation", "Action & Adventure"],
+    }).defaultPerformer,
+    "Voice Cast",
+  );
+  assert.equal(
+    showPeopleLabels({
+      provider: "TheMovieDB",
+      format: "Scripted",
+      genres: ["Drama", "Crime"],
+    }).defaultPerformer,
+    "Performer",
+  );
+});
+test("TMDB episode_type values standard, finale, and mid_season mark undated seasons provisional while keeping specials and dated completed seasons accurate", () => {
+  const now2026Dec = Date.UTC(2026, 11, 17);
+  const tmdbOngoing = {
+    provider: "TheMovieDB",
+    status: "Returning Series",
+    seasons: [
+      {
+        season: 1,
+        episodeCount: 3,
+        episodeCountProvisional: false,
+        premiereDate: "2024-01-10",
+      },
+      {
+        season: 2,
+        episodeCount: 3,
+        episodeCountProvisional: false,
+        premiereDate: "2026-01-10",
+      },
+    ],
+  };
+  const tmdbCanceled = {
+    provider: "TheMovieDB",
+    status: "Canceled",
+    seasons: [
+      {
+        season: 1,
+        episodeCount: 3,
+        episodeCountProvisional: false,
+        premiereDate: "2024-01-10",
+      },
+    ],
+  };
+
+  for (const epType of ["standard", "finale", "mid_season"]) {
+    const undatedState = {
+      status: "ready",
+      items: [
+        { number: 1, type: "standard", airDate: "2024-01-10" },
+        { number: 2, type: epType, airDate: "" },
+        { number: 3, type: "standard", airDate: "2024-01-24" },
+      ],
+    };
+    assert.deepEqual(
+      resolveSeasonPillBadge(
+        tmdbOngoing,
+        tmdbOngoing.seasons[0],
+        undatedState,
+        now2026Dec,
+      ),
+      { count: 3, provisional: true, label: "3+" },
+      `ongoing ${epType} pill`,
+    );
+    assert.equal(
+      resolveSeasonSummaryEpisodeText(
+        tmdbOngoing,
+        tmdbOngoing.seasons[0],
+        undatedState,
+        now2026Dec,
+      ),
+      "3+",
+      `ongoing ${epType} summary`,
+    );
+    assert.deepEqual(
+      resolveSeasonPillBadge(
+        tmdbCanceled,
+        tmdbCanceled.seasons[0],
+        undatedState,
+        now2026Dec,
+      ),
+      { count: 3, provisional: true, label: "3+" },
+      `canceled undated ${epType} pill`,
+    );
+    assert.equal(
+      resolveSeasonSummaryEpisodeText(
+        tmdbCanceled,
+        tmdbCanceled.seasons[0],
+        undatedState,
+        now2026Dec,
+      ),
+      "3+",
+      `canceled undated ${epType} summary`,
+    );
+  }
+
+  // All regular episodes dated + an undated special remains finalized (3) on Canceled/Ended and Returning S1.
+  const datedWithSpecial = {
+    status: "ready",
+    items: [
+      { number: 1, type: "standard", airDate: "2024-01-10" },
+      { number: 2, type: "mid_season", airDate: "2024-01-17" },
+      { number: 3, type: "finale", airDate: "2024-01-24" },
+      { number: 0, type: "significant_special", airDate: "" },
+    ],
+  };
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      tmdbCanceled,
+      tmdbCanceled.seasons[0],
+      datedWithSpecial,
+      now2026Dec,
+    ),
+    { count: 3, provisional: false, label: "3" },
+  );
+  assert.equal(
+    resolveSeasonSummaryEpisodeText(
+      tmdbCanceled,
+      tmdbCanceled.seasons[0],
+      datedWithSpecial,
+      now2026Dec,
+    ),
+    "3 (+1 special)",
+  );
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      tmdbOngoing,
+      tmdbOngoing.seasons[0],
+      datedWithSpecial,
+      now2026Dec,
+    ),
+    { count: 3, provisional: false, label: "3" },
+  );
+  // Active final season on Returning Series stays provisional even when all regular episodes are dated.
+  assert.deepEqual(
+    resolveSeasonPillBadge(
+      tmdbOngoing,
+      tmdbOngoing.seasons[1],
+      datedWithSpecial,
+      now2026Dec,
+    ),
+    { count: 3, provisional: true, label: "3+" },
+  );
+});

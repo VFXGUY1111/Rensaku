@@ -579,7 +579,7 @@ export function ShowDetailsOverviewTab({
               {details.nativeTitle ? (
                 <div className="flex flex-col gap-0.5">
                   <dt className="text-[10.5px] text-[var(--muted)]">
-                    Japanese / Native
+                    {isAniList ? "Japanese / Native" : "Original / Native"}
                   </dt>
                   <dd className="font-[550] text-[var(--text)]">
                     {details.nativeTitle}

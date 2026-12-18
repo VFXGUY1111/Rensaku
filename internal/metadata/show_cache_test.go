@@ -791,3 +791,259 @@ func TestShowFlightGroupAttributesProviderAndOperationOnErrors(t *testing.T) {
 		}
 	}
 }
+func TestTheMovieDBCacheIsolationCredentialRotationAndRateLimit(t *testing.T) {
+	var tmdb429 atomic.Bool
+	var tmdbCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/42":
+			n := tmdbCalls.Add(1)
+			if tmdb429.Load() {
+				http.Error(w, "rate limited", http.StatusTooManyRequests)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"id":42,"name":"TMDB Show 42 v%d","status":"Ended","first_air_date":"2020-01-01","last_air_date":"2020-03-01","seasons":[{"id":1,"season_number":1,"name":"S1","episode_count":10,"air_date":"2020-01-01"}]}`, n)
+		case "/shows/42":
+			_, _ = w.Write([]byte(`{"id":42,"name":"TVmaze Show 42","url":"https://www.tvmaze.com/shows/42","_embedded":{"seasons":[]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"data":{"Media":{"id":42,"title":{"english":"AniList Show 42"}}}}`))
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.aniListURL = server.URL
+	svc.tvmazeURL = server.URL
+	svc.tmdbURL = server.URL
+
+	al, err := svc.LoadShowDetailsWithCredential(context.Background(), "AniList", "42", "", false)
+	if err != nil || al.Title != "AniList Show 42" {
+		t.Fatalf("AniList 42 = %+v, %v", al, err)
+	}
+	tv, err := svc.LoadShowDetailsWithCredential(context.Background(), "TVmaze", "42", "", false)
+	if err != nil || tv.Title != "TVmaze Show 42" {
+		t.Fatalf("TVmaze 42 = %+v, %v", tv, err)
+	}
+	tm1, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "42", "key-one", false)
+	if err != nil || tm1.Title != "TMDB Show 42 v1" || tm1.Episodes != 10 {
+		t.Fatalf("TMDB 42 = %+v, %v", tm1, err)
+	}
+
+	// Clearing TMDB credential MUST NOT return cached entry!
+	_, missingErr := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "42", "", false)
+	var pe *ProviderError
+	if !errors.As(missingErr, &pe) || pe.Code != ErrorMissingCredentials {
+		t.Fatalf("expected ErrorMissingCredentials when key removed despite warm cache, got %#v", missingErr)
+	}
+
+	// Rotating credential invalidates stale TMDB cache without disturbing AniList or TVmaze.
+	tm2, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "42", "key-two", false)
+	if err != nil || tm2.Title != "TMDB Show 42 v2" {
+		t.Fatalf("expected credential rotation to re-fetch v2, got %+v (%v)", tm2, err)
+	}
+	if al2, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false); err != nil || al2.Title != "AniList Show 42" {
+		t.Fatalf("AniList cache broken by TMDB rotation: %+v (%v)", al2, err)
+	}
+
+	// TMDB 429 activates TMDB rate gate without blocking TVmaze or AniList.
+	tmdb429.Store(true)
+	_, err429 := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "42", "key-two", true)
+	if !errors.As(err429, &pe) || pe.Code != ErrorRateLimited {
+		t.Fatalf("expected TMDB ErrorRateLimited, got %#v", err429)
+	}
+	callsAt429 := tmdbCalls.Load()
+	_, errGate := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "43", "key-two", false)
+	if !errors.As(errGate, &pe) || pe.Code != ErrorRateLimited || tmdbCalls.Load() != callsAt429 {
+		t.Fatalf("expected TMDB local gate block; calls=%d/%d err=%#v", tmdbCalls.Load(), callsAt429, errGate)
+	}
+	if tv2, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", true); err != nil || tv2.Title != "TVmaze Show 42" {
+		t.Fatalf("TVmaze affected by TMDB 429 gate: %+v (%v)", tv2, err)
+	}
+}
+
+func TestTMDBCredentialRotationConcurrencyDoesNotJoinOldFlightOrPoisonNewCache(t *testing.T) {
+	t.Run("cold-cache rotation isolates flights and blocks stale writeback across details, episodes, and people", func(t *testing.T) {
+		oldDetailsStarted := make(chan struct{}, 1)
+		releaseOldDetails := make(chan struct{})
+		oldEpStarted := make(chan struct{}, 1)
+		releaseOldEp := make(chan struct{})
+		oldPeopleStarted := make(chan struct{}, 1)
+		releaseOldPeople := make(chan struct{})
+
+		var detCalls, epCalls, pplCalls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			key := r.URL.Query().Get("api_key")
+			switch r.URL.Path {
+			case "/tv/42":
+				detCalls.Add(1)
+				if key == "key-old" {
+					oldDetailsStarted <- struct{}{}
+					<-releaseOldDetails
+					_, _ = w.Write([]byte(`{"id":42,"name":"Stale Old Details","status":"Ended","first_air_date":"2020-01-01","seasons":[{"id":1,"season_number":1,"episode_count":1,"air_date":"2020-01-01"}]}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"id":42,"name":"Fresh New Details","status":"Ended","first_air_date":"2020-01-01","seasons":[{"id":1,"season_number":1,"episode_count":1,"air_date":"2020-01-01"}]}`))
+			case "/tv/42/season/1":
+				epCalls.Add(1)
+				if key == "key-old" {
+					oldEpStarted <- struct{}{}
+					<-releaseOldEp
+					_, _ = w.Write([]byte(`{"episodes":[{"id":1,"season_number":1,"episode_number":1,"name":"Stale Old Ep"}]}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"episodes":[{"id":1,"season_number":1,"episode_number":1,"name":"Fresh New Ep"}]}`))
+			case "/tv/42/aggregate_credits":
+				pplCalls.Add(1)
+				if key == "key-old" {
+					oldPeopleStarted <- struct{}{}
+					<-releaseOldPeople
+					_, _ = w.Write([]byte(`{"cast":[{"id":1,"name":"Old Actor","order":1,"total_episode_count":1,"roles":[{"character":"Old Char"}]}],"crew":[]}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"cast":[{"id":2,"name":"New Actor","order":1,"total_episode_count":1,"roles":[{"character":"New Char"}]}],"crew":[]}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.tmdbURL = server.URL
+		_, _, flights := svc.ensureShowStateFor("themoviedb")
+		flights.onJoin = func(flightKey string, waiters int) {
+			if waiters > 1 {
+				t.Errorf("unexpected singleflight join across rotated credentials on %s (waiters=%d)", flightKey, waiters)
+			}
+		}
+		defer func() { flights.onJoin = nil }()
+
+		// 1. Cold-cache ShowDetails: key-old starts in flight before any key exists in generations map.
+		oldDetDone := make(chan ShowDetails, 1)
+		go func() {
+			res, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "42", "key-old", false)
+			if err != nil {
+				t.Errorf("old details failed: %v", err)
+			}
+			oldDetDone <- res
+		}()
+		select {
+		case <-oldDetailsStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for key-old details")
+		}
+
+		// Rotate to key-new while key-old is still in flight -> must NOT join key-old's flight.
+		newDet, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "42", "key-new", false)
+		if err != nil || newDet.Title != "Fresh New Details" || detCalls.Load() != 2 {
+			t.Fatalf("expected independent fresh key-new details; got=%+v calls=%d err=%v", newDet, detCalls.Load(), err)
+		}
+		close(releaseOldDetails)
+		if gotOld := <-oldDetDone; gotOld.Title != "Stale Old Details" {
+			t.Fatalf("unexpected old caller result: %+v", gotOld)
+		}
+		cachedDet, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "42", "key-new", false)
+		if err != nil || cachedDet.Title != "Fresh New Details" || detCalls.Load() != 2 {
+			t.Fatalf("stale key-old overwrote new cache or missed cache! got=%+v calls=%d err=%v", cachedDet, detCalls.Load(), err)
+		}
+
+		// 2. Cold-cache ShowEpisodes rotation race (new service for true cold cache).
+		svcEp := NewService(server.Client())
+		svcEp.tmdbURL = server.URL
+		oldEpDone := make(chan ShowEpisodes, 1)
+		go func() {
+			res, err := svcEp.LoadShowEpisodesWithCredential(context.Background(), "TheMovieDB", "42", "", 1, "key-old", false)
+			if err != nil {
+				t.Errorf("old ep failed: %v", err)
+			}
+			oldEpDone <- res
+		}()
+		select {
+		case <-oldEpStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for key-old episodes")
+		}
+		newEp, err := svcEp.LoadShowEpisodesWithCredential(context.Background(), "TheMovieDB", "42", "", 1, "key-new", false)
+		if err != nil || len(newEp.Episodes) != 1 || newEp.Episodes[0].Title != "Fresh New Ep" || epCalls.Load() != 2 {
+			t.Fatalf("expected fresh key-new ep; got=%+v calls=%d err=%v", newEp, epCalls.Load(), err)
+		}
+		close(releaseOldEp)
+		<-oldEpDone
+		cachedEp, err := svcEp.LoadShowEpisodesWithCredential(context.Background(), "TheMovieDB", "42", "", 1, "key-new", false)
+		if err != nil || cachedEp.Episodes[0].Title != "Fresh New Ep" || epCalls.Load() != 2 {
+			t.Fatalf("stale key-old overwrote episode cache! got=%+v calls=%d err=%v", cachedEp, epCalls.Load(), err)
+		}
+
+		// 3. Cold-cache ShowPeople rotation race.
+		svcPpl := NewService(server.Client())
+		svcPpl.tmdbURL = server.URL
+		oldPplDone := make(chan ShowPeople, 1)
+		go func() {
+			res, err := svcPpl.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "42", "characters", 1, "key-old", false)
+			if err != nil {
+				t.Errorf("old people failed: %v", err)
+			}
+			oldPplDone <- res
+		}()
+		select {
+		case <-oldPeopleStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for key-old people")
+		}
+		newPpl, err := svcPpl.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "42", "characters", 1, "key-new", false)
+		if err != nil || len(newPpl.People) != 1 || newPpl.People[0].Name != "New Char" || pplCalls.Load() != 2 {
+			t.Fatalf("expected fresh key-new people; got=%+v calls=%d err=%v", newPpl, pplCalls.Load(), err)
+		}
+		close(releaseOldPeople)
+		<-oldPplDone
+		cachedPpl, err := svcPpl.LoadShowPeopleWithCredential(context.Background(), "TheMovieDB", "42", "characters", 1, "key-new", false)
+		if err != nil || cachedPpl.People[0].Name != "New Char" || pplCalls.Load() != 2 {
+			t.Fatalf("stale key-old overwrote people cache! got=%+v calls=%d err=%v", cachedPpl, pplCalls.Load(), err)
+		}
+	})
+
+	t.Run("clearing credential while in-flight prevents stale writeback when old key returns", func(t *testing.T) {
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			started <- struct{}{}
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":99,"name":"Stale After Clear","status":"Ended","seasons":[]}`))
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.tmdbURL = server.URL
+
+		done := make(chan struct{}, 1)
+		go func() {
+			_, _ = svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "99", "key-old", false)
+			done <- struct{}{}
+		}()
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for key-old flight")
+		}
+
+		// Clear credential while in-flight.
+		_, missErr := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "99", "", false)
+		var pe *ProviderError
+		if !errors.As(missErr, &pe) || pe.Code != ErrorMissingCredentials {
+			t.Fatalf("expected ErrorMissingCredentials, got %#v", missErr)
+		}
+		close(release)
+		<-done
+
+		// Re-entering key-old must NOT read stale writeback from pre-clear flight.
+		_, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "99", "key-old", false)
+		_ = err
+		if calls.Load() != 2 {
+			t.Fatalf("expected stale writeback rejected so re-entering key performs fresh call 2, got calls=%d", calls.Load())
+		}
+	})
+}

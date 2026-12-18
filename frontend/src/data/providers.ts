@@ -174,6 +174,7 @@ export const providers: Provider[] = [
   },
   {
     name: "TheMovieDB",
+    supportsShowDetails: true,
     category: "Movie and television provider",
     domain: "themoviedb.org",
     brandColor: "#01b4e4",

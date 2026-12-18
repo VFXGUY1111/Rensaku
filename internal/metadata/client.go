@@ -46,7 +46,7 @@ func (c *Client) DoJSONBody(ctx context.Context, method, requestURL, operation s
 
 	request, err := http.NewRequestWithContext(ctx, method, requestURL, requestBody)
 	if err != nil {
-		return fmt.Errorf("create %s request: %w", operation, err)
+		return fmt.Errorf("create %s request: %w", operation, sanitizeMetadataRequestError(err))
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", c.userAgent)
@@ -65,7 +65,7 @@ func (c *Client) DoJSONBody(ctx context.Context, method, requestURL, operation s
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return &ProviderError{Code: ErrorUnavailable, Operation: operation, Err: err}
+		return &ProviderError{Code: ErrorUnavailable, Operation: operation, Err: sanitizeMetadataRequestError(err)}
 	}
 	defer response.Body.Close()
 

@@ -57,6 +57,10 @@ export function ShowDetailsSourcesTab({ details }: Props) {
 
   const providerName = details.provider || "AniList";
   const isAniList = providerName.toLowerCase() === "anilist";
+  const isTMDB = providerName.toLowerCase() === "themoviedb";
+  const hasEndorsementInLicenseNote = /endorsed/i.test(
+    details.attribution?.licenseNote || "",
+  );
   const hasExternalLinks =
     linkGroups.official.length > 0 || streamingAndCommunity.length > 0;
   const showExternalSection = isAniList || hasExternalLinks;
@@ -250,9 +254,26 @@ export function ShowDetailsSourcesTab({ details }: Props) {
         }
       >
         <section className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-            Data Attribution
-          </h3>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+              Data Attribution
+            </h3>
+            {isTMDB ? (
+              <button
+                type="button"
+                onClick={() => BrowserOpenURL("https://www.themoviedb.org")}
+                title="Open TheMovieDB"
+                aria-label="Open TheMovieDB"
+                className="inline-flex shrink-0 items-center rounded border border-transparent bg-transparent p-0.5 opacity-90 hover:opacity-100"
+              >
+                <img
+                  src="/provider-logos/tmdb_short.svg"
+                  alt="TMDB"
+                  className="h-4 w-auto"
+                />
+              </button>
+            ) : null}
+          </div>
           <p className="text-[12.5px] leading-[1.55] text-[var(--secondary)]">
             Metadata shown in this window is provided by{" "}
             <strong className="text-[var(--text)]">{providerName}</strong> (ID{" "}
@@ -269,6 +290,18 @@ export function ShowDetailsSourcesTab({ details }: Props) {
                 · IMDb <code>{details.externalIds.imdb}</code>
               </>
             ) : null}
+            {details.externalIds?.thetvdb ? (
+              <>
+                {" "}
+                · TheTVDB <code>{details.externalIds.thetvdb}</code>
+              </>
+            ) : null}
+            {details.externalIds?.wikidata ? (
+              <>
+                {" "}
+                · Wikidata <code>{details.externalIds.wikidata}</code>
+              </>
+            ) : null}
             ).
           </p>
           {attribution?.licenseNote ? (
@@ -276,10 +309,13 @@ export function ShowDetailsSourcesTab({ details }: Props) {
               {attribution.licenseNote}
             </p>
           ) : null}
-          <p className="text-[11.5px] leading-[1.5] text-[var(--muted)]">
-            Rensaku is an independent open-source project and is not affiliated
-            with or endorsed by {providerName} or any metadata provider.
-          </p>
+          {!hasEndorsementInLicenseNote ? (
+            <p className="text-[11.5px] leading-[1.5] text-[var(--muted)]">
+              Rensaku is an independent open-source project and is not
+              affiliated with or endorsed by {providerName} or any metadata
+              provider.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2 pt-1">
             {providerUrl ? (
               <button
@@ -289,6 +325,16 @@ export function ShowDetailsSourcesTab({ details }: Props) {
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 View {providerName} entry
+              </button>
+            ) : null}
+            {isTMDB ? (
+              <button
+                type="button"
+                onClick={() => BrowserOpenURL("https://www.themoviedb.org")}
+                className="sd-chip-btn"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                TheMovieDB
               </button>
             ) : null}
             {malUrl ? (

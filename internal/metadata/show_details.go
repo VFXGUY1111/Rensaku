@@ -766,6 +766,10 @@ func (p *AniList) loadShowDetailsWithGate(ctx context.Context, id string, gate *
 // When forceRefresh is true, only this anime's cached details and people pages
 // are invalidated before fetching fresh data.
 func (s *Service) LoadShowDetails(ctx context.Context, providerName, id string, forceRefresh bool) (ShowDetails, error) {
+	return s.LoadShowDetailsWithCredential(ctx, providerName, id, "", forceRefresh)
+}
+
+func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerName, id, legacyCredential string, forceRefresh bool) (ShowDetails, error) {
 	providerKey := normalizeProviderName(providerName)
 	var canonicalID string
 	var displayProvider string
@@ -785,15 +789,48 @@ func (s *Service) LoadShowDetails(ctx context.Context, providerName, id string, 
 		}
 		canonicalID = strconv.Itoa(number)
 		displayProvider = "TVmaze"
+	case "themoviedb":
+		number, err := strconv.Atoi(strings.TrimSpace(id))
+		if err != nil || number <= 0 {
+			return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "TheMovieDB", Operation: "show details", Err: fmt.Errorf("invalid TheMovieDB TV series ID")}
+		}
+		canonicalID = strconv.Itoa(number)
+		displayProvider = "TheMovieDB"
 	default:
 		return ShowDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show details"}
 	}
 
-	cache, gate, flights := s.ensureShowStateFor(providerKey)
 	scopeKey := providerKey + ":" + canonicalID
 	cacheKey := "details:" + scopeKey
 	countsKey := "seasoncounts:" + scopeKey
 
+	if providerKey == "themoviedb" {
+		prep, prepErr := s.prepareTMDBShowCall(legacyCredential, "show details", canonicalID, scopeKey, cacheKey, forceRefresh, true)
+		if prepErr != nil {
+			return ShowDetails{}, prepErr
+		}
+		if prep.hit {
+			return prep.cached.(ShowDetails), nil
+		}
+		flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", cacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
+			res, err := s.newTMDBAdapter().loadShowDetailsWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+			if err != nil {
+				return ShowDetails{}, err
+			}
+			prep.cache.SetIfGenerationsAndEpoch("themoviedb", prep.providerEpoch, scopeKey, prep.scopeGen, cacheKey, prep.keyGen, res)
+			return res, nil
+		})
+		if err != nil {
+			if pe, ok := err.(*ProviderError); ok && pe.Provider == "" {
+				pe.Provider = displayProvider
+			}
+			return ShowDetails{}, err
+		}
+		return raw.(ShowDetails), nil
+	}
+
+	cache, gate, flights := s.ensureShowStateFor(providerKey)
 	var scopeGen, keyGen uint64
 	if forceRefresh {
 		scopeGen, keyGen = cache.InvalidateShow(providerKey, canonicalID)
@@ -851,28 +888,65 @@ func (s *Service) LoadShowDetails(ctx context.Context, providerName, id string, 
 }
 
 func (s *Service) LoadShowEpisodes(ctx context.Context, providerName, id, seasonID string, season int, forceRefresh bool) (ShowEpisodes, error) {
+	return s.LoadShowEpisodesWithCredential(ctx, providerName, id, seasonID, season, "", forceRefresh)
+}
+
+func (s *Service) LoadShowEpisodesWithCredential(ctx context.Context, providerName, id, seasonID string, season int, legacyCredential string, forceRefresh bool) (ShowEpisodes, error) {
 	providerKey := normalizeProviderName(providerName)
-	if providerKey != "tvmaze" {
+	if providerKey != "tvmaze" && providerKey != "themoviedb" {
 		return ShowEpisodes{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show episodes"}
+	}
+	displayProvider := "TVmaze"
+	if providerKey == "themoviedb" {
+		displayProvider = "TheMovieDB"
 	}
 	number, err := strconv.Atoi(strings.TrimSpace(id))
 	if err != nil || number <= 0 {
-		return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid TVmaze show ID")}
+		return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: displayProvider, Operation: "show episodes", Err: fmt.Errorf("invalid %s show ID", displayProvider)}
 	}
 	canonicalID := strconv.Itoa(number)
+
 	cleanSeasonID := strings.TrimSpace(seasonID)
-	if cleanSeasonID != "" {
-		sNum, sErr := strconv.Atoi(cleanSeasonID)
-		if sErr != nil || sNum <= 0 {
-			return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid TVmaze season ID")}
+	if providerKey == "tvmaze" {
+		if cleanSeasonID != "" {
+			sNum, sErr := strconv.Atoi(cleanSeasonID)
+			if sErr != nil || sNum <= 0 {
+				return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid TVmaze season ID")}
+			}
+			cleanSeasonID = strconv.Itoa(sNum)
+		} else if season < 0 {
+			return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid season number")}
 		}
-		cleanSeasonID = strconv.Itoa(sNum)
 	} else if season < 0 {
-		return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TVmaze", Operation: "show episodes", Err: fmt.Errorf("invalid season number")}
+		return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TheMovieDB", Operation: "show episodes", Err: fmt.Errorf("invalid season number")}
 	}
 
-	cache, gate, flights := s.ensureShowStateFor("tvmaze")
-	scopeKey := "tvmaze:" + canonicalID
+	scopeKey := providerKey + ":" + canonicalID
+	if providerKey == "themoviedb" {
+		cacheKey := fmt.Sprintf("episodes:%s:s%d", scopeKey, season)
+		prep, prepErr := s.prepareTMDBShowCall(legacyCredential, "show episodes", canonicalID, scopeKey, cacheKey, forceRefresh, false)
+		if prepErr != nil {
+			return ShowEpisodes{}, prepErr
+		}
+		if prep.hit {
+			return prep.cached.(ShowEpisodes), nil
+		}
+		flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", cacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show episodes", func(callCtx context.Context) (any, error) {
+			res, err := s.newTMDBAdapter().loadSeasonEpisodesWithGate(callCtx, canonicalID, season, prep.creds, prep.gate)
+			if err != nil {
+				return ShowEpisodes{}, err
+			}
+			prep.cache.SetIfGenerationsAndEpoch("themoviedb", prep.providerEpoch, scopeKey, prep.scopeGen, cacheKey, prep.keyGen, res)
+			return res, nil
+		})
+		if err != nil {
+			return ShowEpisodes{}, err
+		}
+		return raw.(ShowEpisodes), nil
+	}
+
+	cache, gate, flights := s.ensureShowStateFor(providerKey)
 	cacheKey := fmt.Sprintf("episodes:%s:s%d:%s", scopeKey, season, cleanSeasonID)
 
 	var scopeGen, keyGen uint64

@@ -185,7 +185,7 @@ func TestShowDetailsRejectsInvalidMismatchedAndUnsupportedProviders(t *testing.T
 
 	svc := NewService(server.Client())
 	svc.aniListURL = server.URL
-	for _, provider := range []string{"MyAnimeList", "TheMovieDB", "Kitsu", ""} {
+	for _, provider := range []string{"MyAnimeList", "TheTVDB", "Kitsu", ""} {
 		_, err := svc.LoadShowDetails(context.Background(), provider, "42", false)
 		var pe *ProviderError
 		if !errors.As(err, &pe) || pe.Code != ErrorUnsupported {
@@ -792,5 +792,82 @@ func TestTVmazeMissingSeasonIDUsesShowEpisodesFallback(t *testing.T) {
 	}
 	if !sawFallback || !sawDirectS2 {
 		t.Fatalf("expected both /shows/900/episodes?specials=1 and /seasons/202/episodes, got %v", hitPaths)
+	}
+}
+func TestTMDBCanceledSeasonlessSpecialsAndInvalidSeasonID(t *testing.T) {
+	var hitSeason0 bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/700":
+			// Finalized Canceled show with 1 regular season (10 eps) and Season 0 Specials (excluded).
+			_, _ = w.Write([]byte(`{
+				"id": 700,
+				"name": "Canceled Show",
+				"status": "Canceled",
+				"in_production": false,
+				"first_air_date": "2022-01-10",
+				"last_air_date": "2022-03-14",
+				"seasons": [
+					{"id": 70, "season_number": 0, "name": "Specials", "episode_count": 2, "air_date": "2022-04-01"},
+					{"id": 71, "season_number": 1, "name": "Season 1", "episode_count": 10, "air_date": "2022-01-10"}
+				]
+			}`))
+		case "/tv/701":
+			// Planned / Specials-only show with zero regular seasons.
+			_, _ = w.Write([]byte(`{
+				"id": 701,
+				"name": "Planned Specials Show",
+				"status": "Planned",
+				"in_production": true,
+				"seasons": [
+					{"id": 72, "season_number": 0, "name": "Specials", "episode_count": 1}
+				]
+			}`))
+		case "/tv/701/season/0":
+			hitSeason0 = true
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+	tok := "eyJ.valid.token"
+
+	canceled, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "700", tok, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(canceled.Seasons) != 1 || canceled.Seasons[0].Season != 1 || canceled.Seasons[0].EpisodeCountProvisional || canceled.Episodes != 10 {
+		t.Fatalf("expected finalized canceled total=10 excluding Season 0, got episodes=%d seasons=%+v", canceled.Episodes, canceled.Seasons)
+	}
+
+	planned, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "701", tok, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(planned.Seasons) != 0 || planned.Episodes != 0 {
+		t.Fatalf("expected 0 regular seasons on specials-only planned show, got %+v", planned.Seasons)
+	}
+
+	eps0, err := svc.LoadShowEpisodesWithCredential(context.Background(), "TheMovieDB", "701", "", 0, tok, false)
+	if err != nil || len(eps0.Episodes) != 0 || hitSeason0 {
+		t.Fatalf("expected season==0 to return empty without /season/0 request; err=%v eps=%+v hitSeason0=%t", err, eps0, hitSeason0)
+	}
+
+	for _, badID := range []string{"", "movie:700", "abc", "0", "-1"} {
+		_, badErr := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", badID, tok, false)
+		var pe *ProviderError
+		if !errors.As(badErr, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("ID %q expected ErrorBadResponse, got %#v", badID, badErr)
+		}
+	}
+	_, negSeasonErr := svc.LoadShowEpisodesWithCredential(context.Background(), "TheMovieDB", "700", "", -1, tok, false)
+	var pe *ProviderError
+	if !errors.As(negSeasonErr, &pe) || pe.Code != ErrorBadResponse {
+		t.Fatalf("expected negative season ErrorBadResponse, got %#v", negSeasonErr)
 	}
 }

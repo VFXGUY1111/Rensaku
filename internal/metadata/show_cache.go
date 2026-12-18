@@ -28,22 +28,24 @@ type showSessionEntry struct {
 // showSessionCache keeps a bounded, in-memory-only session cache so navigating
 // tabs or Related items avoids duplicate AniList requests without disk hoarding.
 type showSessionCache struct {
-	mu          sync.Mutex
-	ttl         time.Duration
-	maxEntries  int
-	now         func() time.Time
-	entries     map[string]showSessionEntry
-	order       []string
-	generations map[string]uint64
+	mu             sync.Mutex
+	ttl            time.Duration
+	maxEntries     int
+	now            func() time.Time
+	entries        map[string]showSessionEntry
+	order          []string
+	generations    map[string]uint64
+	providerEpochs map[string]uint64
 }
 
 func newShowSessionCache() *showSessionCache {
 	return &showSessionCache{
-		ttl:         showDetailsSessionTTL,
-		maxEntries:  showDetailsMaxCacheEntries,
-		now:         time.Now,
-		entries:     make(map[string]showSessionEntry),
-		generations: make(map[string]uint64),
+		ttl:            showDetailsSessionTTL,
+		maxEntries:     showDetailsMaxCacheEntries,
+		now:            time.Now,
+		entries:        make(map[string]showSessionEntry),
+		generations:    make(map[string]uint64),
+		providerEpochs: make(map[string]uint64),
 	}
 }
 
@@ -114,6 +116,87 @@ func (c *showSessionCache) InvalidateKeyAndSnapshot(scopeKey, cacheKey string) (
 	return c.generations[scopeKey], nextKeyGen
 }
 
+// InvalidateProvider evicts every cached entry and advances every scope and key
+// generation belonging to providerKey (used on credential change/rotation).
+func (c *showSessionCache) ProviderEpoch(providerKey string) uint64 {
+	if c == nil || strings.TrimSpace(providerKey) == "" {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.providerEpochs == nil {
+		return 0
+	}
+	return c.providerEpochs[providerKey]
+}
+
+func (c *showSessionCache) LookupOrSnapshotWithProviderEpoch(providerKey, scopeKey, cacheKey string) (any, bool, uint64, uint64, uint64) {
+	if c == nil {
+		return nil, false, 0, 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var provEpoch uint64
+	if c.providerEpochs != nil {
+		provEpoch = c.providerEpochs[providerKey]
+	}
+	scopeGen := c.generations[scopeKey]
+	keyGen := c.generations[cacheKey]
+	entry, ok := c.entries[cacheKey]
+	if !ok {
+		return nil, false, provEpoch, scopeGen, keyGen
+	}
+	if !c.now().Before(entry.expiresAt) {
+		delete(c.entries, cacheKey)
+		c.removeOrderLocked(cacheKey)
+		return nil, false, provEpoch, scopeGen, keyGen
+	}
+	c.touchOrderLocked(cacheKey)
+	return entry.value, true, provEpoch, scopeGen, keyGen
+}
+
+// InvalidateProvider evicts every cached entry, advances the provider-wide epoch,
+// and advances every scope and key generation belonging to providerKey.
+func (c *showSessionCache) InvalidateProvider(providerKey string) {
+	if c == nil || strings.TrimSpace(providerKey) == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.providerEpochs == nil {
+		c.providerEpochs = make(map[string]uint64)
+	}
+	c.providerEpochs[providerKey] = c.providerEpochs[providerKey] + 1
+	scopePrefix := providerKey + ":"
+	for scopeKey := range c.generations {
+		if strings.HasPrefix(scopeKey, scopePrefix) {
+			c.generations[scopeKey] = c.generations[scopeKey] + 1
+		}
+	}
+	keyPrefixes := []string{
+		"details:" + scopePrefix,
+		"extras:" + scopePrefix,
+		"seasoncounts:" + scopePrefix,
+		"episodes:" + scopePrefix,
+		"people:" + scopePrefix,
+		"people_all:" + scopePrefix,
+	}
+	for existingKey := range c.entries {
+		matched := false
+		for _, pfx := range keyPrefixes {
+			if strings.HasPrefix(existingKey, pfx) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			c.generations[existingKey] = c.generations[existingKey] + 1
+			delete(c.entries, existingKey)
+			c.removeOrderLocked(existingKey)
+		}
+	}
+}
+
 func (c *showSessionCache) Get(key string) (any, bool) {
 	if c == nil {
 		return nil, false
@@ -151,6 +234,23 @@ func (c *showSessionCache) SetIfGenerations(scopeKey string, expectedScopeGen ui
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.generations[scopeKey] != expectedScopeGen || c.generations[key] != expectedKeyGen {
+		return false
+	}
+	c.setLocked(key, value)
+	return true
+}
+
+func (c *showSessionCache) SetIfGenerationsAndEpoch(providerKey string, expectedProviderEpoch uint64, scopeKey string, expectedScopeGen uint64, key string, expectedKeyGen uint64, value any) bool {
+	if c == nil || value == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var currentEpoch uint64
+	if c.providerEpochs != nil {
+		currentEpoch = c.providerEpochs[providerKey]
+	}
+	if currentEpoch != expectedProviderEpoch || c.generations[scopeKey] != expectedScopeGen || c.generations[key] != expectedKeyGen {
 		return false
 	}
 	c.setLocked(key, value)
@@ -446,7 +546,7 @@ func decodeBoundedJSONResponse(
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("read response: %w", err)}
+		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("read response: %w", sanitizeMetadataRequestError(err))}
 	}
 	if limit < math.MaxInt64 && int64(len(limited)) > limit {
 		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Err: fmt.Errorf("response exceeds %d byte limit", limit)}
@@ -552,6 +652,11 @@ func doShowGraphQL(
 	return decodeBoundedJSONResponse(ctx, resp.Body, client, provider, operation, target)
 }
 
+type showJSONRequestOptions struct {
+	Headers                    http.Header
+	Treat401And403AsCredential bool
+}
+
 func doShowJSONGet(
 	ctx context.Context,
 	client *Client,
@@ -560,6 +665,19 @@ func doShowJSONGet(
 	operation string,
 	gate *showRateGate,
 	target any,
+) error {
+	return doShowJSONGetWithOptions(ctx, client, requestURL, provider, operation, gate, target, showJSONRequestOptions{})
+}
+
+func doShowJSONGetWithOptions(
+	ctx context.Context,
+	client *Client,
+	requestURL string,
+	provider string,
+	operation string,
+	gate *showRateGate,
+	target any,
+	opts showJSONRequestOptions,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -572,17 +690,23 @@ func doShowJSONGet(
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
-		return fmt.Errorf("create %s request: %w", operation, err)
+		return fmt.Errorf("create %s request: %w", operation, sanitizeMetadataRequestError(err))
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", client.userAgent)
+	for name, values := range opts.Headers {
+		req.Header.Del(name)
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		return &ProviderError{Code: ErrorUnavailable, Provider: provider, Operation: operation, Err: err}
+		return &ProviderError{Code: ErrorUnavailable, Provider: provider, Operation: operation, Err: sanitizeMetadataRequestError(err)}
 	}
 	defer resp.Body.Close()
 
@@ -610,15 +734,27 @@ func doShowJSONGet(
 			Err:       fmt.Errorf("entry not found on %s", provider),
 		}
 	}
-	if resp.StatusCode == http.StatusForbidden {
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return &ProviderError{
-			Code:      ErrorUnavailable,
-			Provider:  provider,
-			Operation: operation,
-			Status:    resp.StatusCode,
-			Err:       fmt.Errorf("%s API temporarily unavailable or blocked", provider),
+		if opts.Treat401And403AsCredential {
+			return &ProviderError{
+				Code:      ErrorInvalidCredentials,
+				Provider:  provider,
+				Operation: operation,
+				Status:    resp.StatusCode,
+				Err:       fmt.Errorf("%s rejected the configured credential", provider),
+			}
 		}
+		if resp.StatusCode == http.StatusForbidden {
+			return &ProviderError{
+				Code:      ErrorUnavailable,
+				Provider:  provider,
+				Operation: operation,
+				Status:    resp.StatusCode,
+				Err:       fmt.Errorf("%s API temporarily unavailable or blocked", provider),
+			}
+		}
+		return &ProviderError{Code: ErrorBadResponse, Provider: provider, Operation: operation, Status: resp.StatusCode}
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
