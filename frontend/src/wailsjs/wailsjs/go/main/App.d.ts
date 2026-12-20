@@ -33,15 +33,25 @@ export function InspectLibraryOrganizationPlan(arg1:string,arg2:Array<main.Organ
 
 export function LoadArtworkDataURL(arg1:string):Promise<string>;
 
+export function LoadEpisodeGroupCatalog(arg1:string,arg2:string):Promise<metadata.EpisodeGroupCatalog>;
+
+export function LoadEpisodeGroups(arg1:string,arg2:string):Promise<Array<metadata.EpisodeGroupSummary>>;
+
 export function LoadEpisodes(arg1:string,arg2:string,arg3:number):Promise<Array<metadata.EpisodeInfo>>;
 
+export function LoadEpisodesWithEpisodeGroup(arg1:string,arg2:string,arg3:number,arg4:string):Promise<Array<metadata.EpisodeInfo>>;
+
 export function LoadSeasonDetails(arg1:string,arg2:string):Promise<Array<metadata.SeasonDetail>>;
+
+export function LoadSeasonDetailsWithEpisodeGroup(arg1:string,arg2:string,arg3:string):Promise<Array<metadata.SeasonDetail>>;
 
 export function LoadSeasons(arg1:string,arg2:string):Promise<Array<number>>;
 
 export function LoadSettings():Promise<main.Settings>;
 
 export function LoadShowDetails(arg1:string,arg2:string,arg3:boolean):Promise<metadata.ShowDetails>;
+
+export function LoadShowEpisodeGroup(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<metadata.ShowEpisodeGroupDetails>;
 
 export function LoadShowEpisodes(arg1:string,arg2:string,arg3:string,arg4:number,arg5:boolean):Promise<metadata.ShowEpisodes>;
 

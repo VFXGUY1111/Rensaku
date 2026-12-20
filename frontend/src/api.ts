@@ -38,8 +38,22 @@ export const api = {
   stopFolderWatch: () => app()?.StopFolderWatch(),
   search: (p: string, q: string, k: string) => app()?.SearchMetadata(p, q, k),
   episodes: (p: string, id: string, s: number) => app()?.LoadEpisodes(p, id, s),
+  episodesWithGroup: (
+    p: string,
+    id: string,
+    s: number,
+    episodeGroupId: string,
+  ) => app()?.LoadEpisodesWithEpisodeGroup(p, id, s, episodeGroupId),
   seasons: (p: string, id: string) => app()?.LoadSeasons(p, id),
   seasonDetails: (p: string, id: string) => app()?.LoadSeasonDetails(p, id),
+  episodeGroupCatalog: (
+    p: string,
+    id: string,
+  ): Promise<metadata.EpisodeGroupCatalog> =>
+    app()?.LoadEpisodeGroupCatalog(p, id),
+  episodeGroups: (p: string, id: string) => app()?.LoadEpisodeGroups(p, id),
+  seasonDetailsWithGroup: (p: string, id: string, episodeGroupId: string) =>
+    app()?.LoadSeasonDetailsWithEpisodeGroup(p, id, episodeGroupId),
   showDetails: (
     p: string,
     id: string,
@@ -62,6 +76,13 @@ export const api = {
     forceRefresh = false,
   ): Promise<metadata.ShowEpisodes> =>
     app()?.LoadShowEpisodes(p, id, seasonId, season, forceRefresh),
+  showEpisodeGroup: (
+    p: string,
+    id: string,
+    groupId: string,
+    forceRefresh = false,
+  ): Promise<metadata.ShowEpisodeGroupDetails> =>
+    app()?.LoadShowEpisodeGroup(p, id, groupId, forceRefresh),
   loadArtworkDataURL: (url: string): Promise<string> =>
     app()?.LoadArtworkDataURL?.(url),
   preview: (r: any, t: string, s: number, f: number, p: string, q: boolean) =>

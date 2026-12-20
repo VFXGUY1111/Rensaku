@@ -295,6 +295,17 @@ export function deriveSeriesAbsoluteEpisode(
     return null;
   }
   if (selectedSeason < 1900) {
+    const sorted = (Array.isArray(seasonDetails) ? seasonDetails : [])
+      .filter((item) => Number(item?.season) > 0)
+      .sort((a, b) => Number(a.season) - Number(b.season));
+    const selectedItem = sorted.find(
+      (item) => Number(item.season) === selectedSeason,
+    );
+    if (selectedItem?.absoluteVerified === false) return null;
+    for (const item of sorted) {
+      if (Number(item.season) >= selectedSeason) break;
+      if (item?.absoluteVerified === false) return null;
+    }
     return deriveAbsoluteEpisode(selectedSeason, localEpisode, seasonDetails);
   }
   const regular = new Map();

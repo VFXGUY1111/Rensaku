@@ -9,6 +9,13 @@ function footerStatusTone(message: string): FooterStatusTone {
   const normalized = message.trim().toLowerCase();
 
   if (
+    normalized.startsWith("loaded ") &&
+    normalized.includes("returned no titles")
+  ) {
+    return "warning";
+  }
+
+  if (
     normalized.includes("failed") ||
     normalized.includes("error") ||
     normalized.includes("could not") ||
@@ -23,7 +30,10 @@ function footerStatusTone(message: string): FooterStatusTone {
     normalized.includes("not configured") ||
     normalized.includes("no matching") ||
     normalized.includes("nothing to") ||
-    normalized.includes("episode range invalid")
+    normalized.includes("episode range invalid") ||
+    normalized.includes("numbering mismatch") ||
+    normalized.includes("verify story arc numbering") ||
+    normalized.includes("episode titles not applied")
   ) {
     return "warning";
   }
@@ -33,7 +43,10 @@ function footerStatusTone(message: string): FooterStatusTone {
     normalized.includes("undone") ||
     normalized.includes("settings saved") ||
     normalized.includes("credential is valid") ||
-    (normalized.startsWith("loaded ") && normalized.includes("episode titles"))
+    (normalized.startsWith("loaded ") &&
+      normalized.includes("titles") &&
+      !normalized.includes("returned no titles") &&
+      !normalized.includes("not applied"))
   ) {
     return "success";
   }
@@ -61,11 +74,14 @@ export function AppFooter({ status, onDetails }: AppFooterProps) {
           className="block size-2 min-w-2 flex-none rounded-full bg-current"
           aria-hidden="true"
         />
-        <span className="overflow-hidden text-ellipsis">{status}</span>
+        <span className="min-w-0 truncate" title={status}>
+          {status}
+        </span>
         {onDetails ? (
           <button
             type="button"
-            className="ml-1! h-auto! min-h-0! appearance-none! rounded-none! border-0! bg-transparent! p-0! text-[10.5px]! font-[600]! text-[var(--secondary)]! underline! decoration-current/60! underline-offset-2! shadow-none! outline-none! hover:bg-transparent! hover:text-[var(--text)]! focus-visible:rounded-[2px]! focus-visible:outline-1! focus-visible:outline-offset-2! focus-visible:outline-[var(--accent)]!"
+            className="ml-1! h-auto! min-h-0! flex-none! shrink-0! appearance-none! whitespace-nowrap! rounded-none! border-0! bg-transparent! p-0! text-[10.5px]! font-[600]! text-[var(--secondary)]! underline! decoration-current/60! underline-offset-2! shadow-none! outline-none! hover:bg-transparent! hover:text-[var(--text)]! focus-visible:rounded-[2px]! focus-visible:outline-1! focus-visible:outline-offset-2! focus-visible:outline-[var(--accent)]!"
+            aria-label={`More details: ${status}`}
             onClick={onDetails}
           >
             More details

@@ -15,6 +15,7 @@ type Props = {
   applyingHit?: Hit | null;
   supportsShowDetails?: boolean;
   focusedSeason?: number;
+  focusedEpisodeGroupId?: string;
   onChange: (id: string) => void;
 };
 const OPEN_DELAY = 300;
@@ -60,6 +61,7 @@ export function SelectedMetadataPreview({
   applyingHit = null,
   supportsShowDetails: supportsShowDetailsProp,
   focusedSeason = 0,
+  focusedEpisodeGroupId = "",
   onChange,
   disabled = false,
 }: Props) {
@@ -315,6 +317,7 @@ export function SelectedMetadataPreview({
             id={selectedHit.id}
             title={selectedHit.title}
             focusedSeason={focusedSeason}
+            focusedEpisodeGroupId={focusedEpisodeGroupId}
           />
         </>
       ) : null}

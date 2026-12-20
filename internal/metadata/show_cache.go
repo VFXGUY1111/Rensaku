@@ -86,11 +86,11 @@ func (c *showSessionCache) InvalidateShow(providerKey, canonicalID string) (uint
 	c.generations[scopeKey] = nextScopeGen
 
 	detailsKey := "details:" + scopeKey
-	for _, exact := range []string{detailsKey, "extras:" + scopeKey, "seasoncounts:" + scopeKey} {
+	for _, exact := range []string{detailsKey, "extras:" + scopeKey, "seasoncounts:" + scopeKey, "epgroups:" + scopeKey} {
 		delete(c.entries, exact)
 		c.removeOrderLocked(exact)
 	}
-	for _, prefix := range []string{"people:" + scopeKey + ":", "people_all:" + scopeKey + ":", "episodes:" + scopeKey + ":"} {
+	for _, prefix := range []string{"people:" + scopeKey + ":", "people_all:" + scopeKey + ":", "episodes:" + scopeKey + ":", "epgroup:" + scopeKey + ":"} {
 		for existingKey := range c.entries {
 			if strings.HasPrefix(existingKey, prefix) {
 				delete(c.entries, existingKey)
@@ -177,6 +177,8 @@ func (c *showSessionCache) InvalidateProvider(providerKey string) {
 		"details:" + scopePrefix,
 		"extras:" + scopePrefix,
 		"seasoncounts:" + scopePrefix,
+		"epgroups:" + scopePrefix,
+		"epgroup:" + scopePrefix,
 		"episodes:" + scopePrefix,
 		"people:" + scopePrefix,
 		"people_all:" + scopePrefix,

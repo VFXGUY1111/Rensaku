@@ -25,6 +25,7 @@ type Props = {
   importedMetadata: Hit | null;
   selected: Hit | null;
   selectedSeason: number;
+  selectedUnitLabel?: "Season" | "Part";
   verification?: SeasonVerificationResult | null;
   onUseImportedSeason: () => void | Promise<void>;
   showChooseAnother?: boolean;
@@ -44,6 +45,7 @@ export function MetadataMismatchDialog({
   importedMetadata,
   selected,
   selectedSeason,
+  selectedUnitLabel = "Season",
   verification = null,
   onUseImportedSeason,
   showChooseAnother = true,
@@ -56,13 +58,16 @@ export function MetadataMismatchDialog({
   const previousOpenRef = useRef(false);
   const frozenShowChooseAnotherRef = useRef(showChooseAnother);
   const frozenFocusOnlyRef = useRef(focusOnly);
+  const frozenSelectedUnitLabelRef = useRef(selectedUnitLabel);
   if (open && !previousOpenRef.current) {
     frozenShowChooseAnotherRef.current = showChooseAnother;
     frozenFocusOnlyRef.current = focusOnly;
+    frozenSelectedUnitLabelRef.current = selectedUnitLabel;
   }
   previousOpenRef.current = open;
   const stableShowChooseAnother = frozenShowChooseAnotherRef.current;
   const stableFocusOnly = frozenFocusOnlyRef.current;
+  const stableSelectedUnitLabel = frozenSelectedUnitLabelRef.current;
 
   async function runAction(
     actionName: "imported" | "continue" | "choose",
@@ -183,8 +188,8 @@ export function MetadataMismatchDialog({
                     {selected.year ? ` · ${selected.year}` : ""}
                   </span>
                   <span>
-                    {selected.mediaType || selected.contentType || "Series"} ·
-                    Season {selectedSeason}
+                    {selected.mediaType || selected.contentType || "Series"} ·{" "}
+                    {stableSelectedUnitLabel} {selectedSeason}
                   </span>
                   {selected.episodeCount ? (
                     <span className="mt-auto pt-1">
@@ -208,9 +213,10 @@ export function MetadataMismatchDialog({
                 ? `Seasons ${displaySeasons[0].season} and ${displaySeasons[1].season}`
                 : `Seasons ${displaySeasons.map((item) => item.season).join(", ")}`
               : `Season ${imported.season}`}
-            , but the selected metadata represents Season {selectedSeason}.
+            , but the selected metadata represents {stableSelectedUnitLabel}{" "}
+            {selectedSeason}.
             {stableFocusOnly
-              ? ` Focusing Season ${selectedSeason} only views provider details; imported files and episode-title loading will not change.`
+              ? ` Focusing ${stableSelectedUnitLabel} ${selectedSeason} only views provider details; imported files and episode-title loading will not change.`
               : ""}
             {episodeRangeConflict ? (
               <div>
@@ -268,9 +274,14 @@ export function MetadataMismatchDialog({
                   Applying...
                 </>
               ) : stableFocusOnly ? (
-                <>Focus Season {selectedSeason}</>
+                <>
+                  Focus {stableSelectedUnitLabel} {selectedSeason}
+                </>
               ) : (
-                <>Continue with Season {selectedSeason} anyway</>
+                <>
+                  Continue with {stableSelectedUnitLabel} {selectedSeason}{" "}
+                  anyway
+                </>
               )}
             </button>
             <button

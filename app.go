@@ -166,6 +166,8 @@ type ScanResult struct {
 type SearchHit = metadata.SearchHit
 type EpisodeInfo = metadata.EpisodeInfo
 type SeasonDetail = metadata.SeasonDetail
+type EpisodeGroupSummary = metadata.EpisodeGroupSummary
+type EpisodeGroupCatalog = metadata.EpisodeGroupCatalog
 
 type SourceStatus struct {
 	Name        string `json:"name"`
@@ -1449,6 +1451,27 @@ func (a *App) LoadSeasonDetails(providerName, id string) ([]SeasonDetail, error)
 
 func (a *App) LoadSeasons(providerName, id string) ([]int, error) {
 	return a.metadata.LoadSeasons(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
+}
+
+func (a *App) LoadEpisodeGroupCatalog(providerName, id string) (EpisodeGroupCatalog, error) {
+	return a.metadata.LoadEpisodeGroupCatalog(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
+}
+
+func (a *App) LoadEpisodeGroups(providerName, id string) ([]EpisodeGroupSummary, error) {
+	return a.metadata.LoadEpisodeGroups(a.metadataContext(), providerName, id, a.metadataCredential(providerName))
+}
+
+func (a *App) LoadSeasonDetailsWithEpisodeGroup(providerName, id, episodeGroupID string) ([]SeasonDetail, error) {
+	return a.metadata.LoadSeasonDetailsWithEpisodeGroup(a.metadataContext(), providerName, id, episodeGroupID, a.metadataCredential(providerName))
+}
+
+func (a *App) LoadEpisodesWithEpisodeGroup(providerName, id string, season int, episodeGroupID string) ([]EpisodeInfo, error) {
+	return a.metadata.LoadEpisodesWithEpisodeGroup(a.metadataContext(), providerName, id, season, episodeGroupID, a.metadataCredential(providerName))
+}
+
+// LoadShowEpisodeGroup reads one TMDB Episode Group structure and its episodes without mutating app state.
+func (a *App) LoadShowEpisodeGroup(providerName, id, groupID string, forceRefresh bool) (metadata.ShowEpisodeGroupDetails, error) {
+	return a.metadata.LoadShowEpisodeGroupWithCredential(a.metadataContext(), providerName, id, groupID, a.metadataCredential(providerName), forceRefresh)
 }
 
 func sanitize(v string) string {

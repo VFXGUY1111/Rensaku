@@ -18,16 +18,36 @@ export type Hit = {
 };
 
 export type SeasonDetail = {
+  id?: string;
   season: number;
   name?: string;
   title?: string;
   mediaType?: string;
   episodes: number;
+  episodeCountProvisional?: boolean;
+  absoluteVerified?: boolean;
   year?: string;
   premiered?: string;
   ended?: string;
   poster?: string;
   summary?: string;
+};
+
+export type EpisodeGroupSummary = {
+  id: string;
+  name: string;
+  description?: string;
+  type: number;
+  typeLabel: string;
+  groupCount: number;
+  episodeCount: number;
+  network?: string;
+};
+
+export type EpisodeGroupCatalog = {
+  originalSeasons: SeasonDetail[];
+  originalSpecialsCount?: number;
+  groups: EpisodeGroupSummary[];
 };
 
 export function releaseSummary(hit: Hit) {

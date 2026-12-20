@@ -21,6 +21,7 @@ type SidebarMetadataControlsProps = {
   searchResult: string;
   selectedHit: Hit | null;
   focusedSeason?: number;
+  focusedEpisodeGroupId?: string;
   applyingHit: Hit | null;
   loadingTitles: boolean;
   loadingElapsedSeconds: number;
@@ -51,6 +52,7 @@ export function SidebarMetadataControls({
   searchResult,
   selectedHit,
   focusedSeason = 0,
+  focusedEpisodeGroupId = "",
   applyingHit,
   loadingTitles,
   loadingElapsedSeconds,
@@ -136,6 +138,7 @@ export function SidebarMetadataControls({
           providers,
         )}
         focusedSeason={focusedSeason}
+        focusedEpisodeGroupId={focusedEpisodeGroupId}
         onChange={onSelectedMetadataChange}
       />
       <div className="flex w-full min-w-0 items-stretch gap-[7px]">
