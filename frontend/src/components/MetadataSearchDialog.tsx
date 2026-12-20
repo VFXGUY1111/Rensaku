@@ -1,5 +1,13 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, Grid2X2, List, LoaderCircle, Search, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Grid2X2,
+  List,
+  LoaderCircle,
+  Search,
+  X,
+} from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
@@ -234,21 +242,27 @@ export function MetadataSearchDialog({
                       : `${filteredHits.length} matching ${filteredHits.length === 1 ? "title" : "titles"}`}
               </span>
               <div className="flex! shrink-0! items-center! gap-2!">
-                <select
-                  className="h-[34px]! min-w-[126px]! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! px-2! text-[11.5px]! text-[var(--text)]! focus:border-[var(--accent)]! focus:outline-none!"
-                  aria-label="Filter results by media type"
-                  value={mediaFilter}
-                  disabled={searching || applying}
-                  onChange={(event) =>
-                    setMediaFilter(event.target.value as MediaFilter)
-                  }
-                >
-                  {mediaFilterOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative! shrink-0!">
+                  <select
+                    className="peer h-[34px]! min-w-[126px]! appearance-none! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! py-0! pr-9! pl-3! text-[11.5px]! text-[var(--text)]! focus:border-[var(--accent)]! focus:outline-none! disabled:cursor-not-allowed! disabled:opacity-55!"
+                    aria-label="Filter results by media type"
+                    value={mediaFilter}
+                    disabled={searching || applying}
+                    onChange={(event) =>
+                      setMediaFilter(event.target.value as MediaFilter)
+                    }
+                  >
+                    {mediaFilterOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none! absolute! top-1/2! right-2.5! h-3.5! w-3.5! -translate-y-1/2! text-[var(--muted)]! peer-disabled:opacity-55!"
+                  />
+                </div>
                 <div
                   className="inline-flex! shrink-0! items-center! gap-1! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! p-[3px]!"
                   role="group"
