@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -483,4 +485,355 @@ func TestKitsuSidebarTitlePreferenceUnchangedAndShowDetailsUsesEnglishUS(t *test
 	if len(page.Episodes) != 1 || page.Episodes[0].Title != "Stray Dog Strut" {
 		t.Fatalf("expected Show Details en_us title 'Stray Dog Strut', got %+v", page.Episodes)
 	}
+}
+
+func TestKitsuProvisionalMissingEpisodeCountStatusRules(t *testing.T) {
+	cases := []struct {
+		name            string
+		body            string
+		wantErr         bool
+		wantSeason      int
+		wantEpisodes    int
+		wantProvisional bool
+	}{
+		{
+			name:            "current airing with null episodeCount allowed provisionally",
+			body:            `{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"One Piece","status":"current","episodeCount":null,"startDate":"1999-10-20"}}}`,
+			wantSeason:      1,
+			wantEpisodes:    0,
+			wantProvisional: true,
+		},
+		{
+			name:            "CURRENT sequel with zero episodeCount preserves season number",
+			body:            `{"data":{"id":"22","type":"anime","attributes":{"canonicalTitle":"Show Season 2","titles":{"en":"Show Season 2"},"status":" CURRENT ","episodeCount":0}}}`,
+			wantSeason:      2,
+			wantEpisodes:    0,
+			wantProvisional: true,
+		},
+		{
+			name:            "current airing with negative episodeCount clamps to zero provisional",
+			body:            `{"data":{"id":"23","type":"anime","attributes":{"canonicalTitle":"Negative Count","status":"current","episodeCount":-5}}}`,
+			wantSeason:      1,
+			wantEpisodes:    0,
+			wantProvisional: true,
+		},
+		{
+			name:            "current airing with positive episodeCount stays confirmed",
+			body:            `{"data":{"id":"24","type":"anime","attributes":{"canonicalTitle":"Confirmed Airing","status":"current","episodeCount":12}}}`,
+			wantSeason:      1,
+			wantEpisodes:    12,
+			wantProvisional: false,
+		},
+		{
+			name:    "upcoming with null episodeCount rejected",
+			body:    `{"data":{"id":"30","type":"anime","attributes":{"canonicalTitle":"Future Show","status":"upcoming","episodeCount":null}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "tba with zero episodeCount rejected",
+			body:    `{"data":{"id":"31","type":"anime","attributes":{"canonicalTitle":"TBA Show","status":"tba","episodeCount":0}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "unreleased with zero episodeCount rejected",
+			body:    `{"data":{"id":"32","type":"anime","attributes":{"canonicalTitle":"Unreleased Show","status":"unreleased","episodeCount":0}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "finished with zero episodeCount rejected",
+			body:    `{"data":{"id":"33","type":"anime","attributes":{"canonicalTitle":"Finished Missing","status":"finished","episodeCount":0}}}`,
+			wantErr: true,
+		},
+		{
+			name:    "missing status with zero episodeCount rejected",
+			body:    `{"data":{"id":"34","type":"anime","attributes":{"canonicalTitle":"Unknown Status","episodeCount":0}}}`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/vnd.api+json")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+
+			provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+			seasons, seasonsErr := provider.LoadSeasons(context.Background(), "12", Credentials{})
+			details, detailsErr := provider.LoadSeasonDetails(context.Background(), "12", Credentials{})
+
+			if tc.wantErr {
+				var pe *ProviderError
+				if !errors.As(seasonsErr, &pe) || pe.Code != ErrorNoSeasons {
+					t.Fatalf("LoadSeasons() error = %#v, want ErrorNoSeasons", seasonsErr)
+				}
+				pe = nil
+				if !errors.As(detailsErr, &pe) || pe.Code != ErrorNoSeasons {
+					t.Fatalf("LoadSeasonDetails() error = %#v, want ErrorNoSeasons", detailsErr)
+				}
+				return
+			}
+			if seasonsErr != nil || len(seasons) != 1 || seasons[0] != tc.wantSeason {
+				t.Fatalf("LoadSeasons() = %v, %v; want [%d]", seasons, seasonsErr, tc.wantSeason)
+			}
+			if detailsErr != nil || len(details) != 1 {
+				t.Fatalf("LoadSeasonDetails() = %+v, %v", details, detailsErr)
+			}
+			got := details[0]
+			if got.Season != tc.wantSeason || got.Episodes != tc.wantEpisodes || got.EpisodeCountProvisional != tc.wantProvisional {
+				t.Fatalf("LoadSeasonDetails()[0] = %+v, want season=%d episodes=%d provisional=%v", got, tc.wantSeason, tc.wantEpisodes, tc.wantProvisional)
+			}
+		})
+	}
+}
+
+func writeKitsuEpisodeRange(w http.ResponseWriter, start, count, total int, nextLink string) {
+	var b strings.Builder
+	b.WriteString(`{"data":[`)
+	for i := 0; i < count; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		num := start + i
+		_, _ = fmt.Fprintf(&b, `{"id":"e%d","attributes":{"number":%d,"canonicalTitle":"Ep %d"}}`, num, num, num)
+	}
+	b.WriteString(`]`)
+	if total > 0 {
+		_, _ = fmt.Fprintf(&b, `,"meta":{"count":%d}`, total)
+	}
+	if nextLink != "" {
+		_, _ = fmt.Fprintf(&b, `,"links":{"next":%q}`, nextLink)
+	} else {
+		b.WriteString(`,"links":{"next":null}`)
+	}
+	b.WriteByte('}')
+	_, _ = w.Write([]byte(b.String()))
+}
+
+func TestKitsuLoadEpisodesProvisionalHardeningAndValidation(t *testing.T) {
+	t.Run("ignores malicious links.next and uses deterministic offsets", func(t *testing.T) {
+		var seenOffsets []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"Ongoing","status":"current","episodeCount":null}}}`))
+				return
+			}
+			if r.URL.Query().Get("sort") != "number" || r.URL.Query().Get("page[limit]") != "20" {
+				t.Errorf("unexpected query: %s", r.URL.RawQuery)
+			}
+			off := r.URL.Query().Get("page[offset]")
+			seenOffsets = append(seenOffsets, off)
+			switch off {
+			case "0":
+				writeKitsuEpisodeRange(w, 1, 20, 21, "https://evil.example/ssrf")
+			case "20":
+				writeKitsuEpisodeRange(w, 21, 1, 21, "https://evil.example/ssrf")
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		eps, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		if err != nil {
+			t.Fatalf("LoadEpisodes() error = %v", err)
+		}
+		if len(eps) != 21 || eps[0].Number != 1 || eps[20].Number != 21 {
+			t.Fatalf("LoadEpisodes() len=%d first=%+v last=%+v", len(eps), eps[0], eps[len(eps)-1])
+		}
+		if strings.Join(seenOffsets, ",") != "0,20" {
+			t.Fatalf("offsets = %v, want [0 20]", seenOffsets)
+		}
+	})
+
+	t.Run("short page stops without following malicious links.next", func(t *testing.T) {
+		epCalls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"Short Ongoing","status":"current","episodeCount":0}}}`))
+				return
+			}
+			epCalls++
+			writeKitsuEpisodeRange(w, 1, 3, 0, "https://evil.example/ssrf")
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		eps, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		if err != nil || len(eps) != 3 || epCalls != 1 {
+			t.Fatalf("LoadEpisodes() len=%d epCalls=%d err=%v", len(eps), epCalls, err)
+		}
+	})
+
+	t.Run("missing titles returns ErrorTitlesUnavailable", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"Untitled","status":"current","episodeCount":0}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"e1","attributes":{"number":1,"canonicalTitle":""}}],"meta":{"count":1},"links":{"next":null}}`))
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		_, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorTitlesUnavailable {
+			t.Fatalf("expected ErrorTitlesUnavailable, got %#v", err)
+		}
+	})
+
+	t.Run("numbering gap returns ErrorBadResponse", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"Gap","status":"current","episodeCount":0}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"e1","attributes":{"number":1,"canonicalTitle":"One"}},{"id":"e3","attributes":{"number":3,"canonicalTitle":"Three"}}],"meta":{"count":2},"links":{"next":null}}`))
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		_, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse || !strings.Contains(pe.Error(), "incomplete") {
+			t.Fatalf("expected incomplete ErrorBadResponse, got %#v", err)
+		}
+	})
+
+	t.Run("duplicate episode returns ErrorBadResponse", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"Dup","status":"current","episodeCount":0}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"e1","attributes":{"number":1,"canonicalTitle":"One"}},{"id":"e1b","attributes":{"number":1,"canonicalTitle":"One Again"}}],"meta":{"count":2},"links":{"next":null}}`))
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		_, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse || !strings.Contains(pe.Error(), "duplicate") {
+			t.Fatalf("expected duplicate ErrorBadResponse, got %#v", err)
+		}
+	})
+
+	t.Run("exact 100 pages (2000 episodes) succeeds", func(t *testing.T) {
+		epCalls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"Exact2000","status":"current","episodeCount":0}}}`))
+				return
+			}
+			epCalls++
+			off, _ := strconv.Atoi(r.URL.Query().Get("page[offset]"))
+			writeKitsuEpisodeRange(w, off+1, 20, 2000, "")
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		eps, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		if err != nil || len(eps) != 2000 || epCalls != 100 {
+			t.Fatalf("LoadEpisodes() len=%d epCalls=%d err=%v", len(eps), epCalls, err)
+		}
+	})
+
+	t.Run("exceeding 100 pages via meta.count returns explicit error", func(t *testing.T) {
+		epCalls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"TooLong","status":"current","episodeCount":0}}}`))
+				return
+			}
+			epCalls++
+			off, _ := strconv.Atoi(r.URL.Query().Get("page[offset]"))
+			writeKitsuEpisodeRange(w, off+1, 20, 2001, "")
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		_, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse || !strings.Contains(pe.Error(), "100-page limit") || epCalls != 100 {
+			t.Fatalf("expected 100-page limit ErrorBadResponse after 100 calls, got epCalls=%d err=%#v", epCalls, err)
+		}
+	})
+
+	t.Run("exceeding 100 pages via links.next returns explicit error without following link", func(t *testing.T) {
+		epCalls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"TooLongLink","status":"current","episodeCount":0}}}`))
+				return
+			}
+			epCalls++
+			off, _ := strconv.Atoi(r.URL.Query().Get("page[offset]"))
+			writeKitsuEpisodeRange(w, off+1, 20, 0, "https://evil.example/more")
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		_, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse || !strings.Contains(pe.Error(), "100-page limit") || epCalls != 100 {
+			t.Fatalf("expected 100-page limit ErrorBadResponse after 100 calls, got epCalls=%d err=%#v", epCalls, err)
+		}
+	})
+
+	t.Run("short page below meta.count returns incomplete ErrorBadResponse", func(t *testing.T) {
+		epCalls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"ShortMeta","status":"current","episodeCount":0}}}`))
+				return
+			}
+			epCalls++
+			writeKitsuEpisodeRange(w, 1, 3, 21, "")
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		_, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse || !strings.Contains(pe.Error(), "incomplete") || !strings.Contains(pe.Error(), "3 of 21") || epCalls != 1 {
+			t.Fatalf("expected incomplete 3 of 21 ErrorBadResponse after 1 call, got epCalls=%d err=%#v", epCalls, err)
+		}
+	})
+
+	t.Run("empty page below meta.count returns incomplete ErrorBadResponse", func(t *testing.T) {
+		epCalls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			if r.URL.Path == "/anime/12" {
+				_, _ = w.Write([]byte(`{"data":{"id":"12","type":"anime","attributes":{"canonicalTitle":"EmptyTail","status":"current","episodeCount":0}}}`))
+				return
+			}
+			epCalls++
+			if r.URL.Query().Get("page[offset]") == "0" {
+				writeKitsuEpisodeRange(w, 1, 20, 21, "")
+				return
+			}
+			writeKitsuEpisodeRange(w, 21, 0, 21, "")
+		}))
+		defer server.Close()
+
+		provider := newKitsuWithBaseURL(NewClient(server.Client()), server.URL)
+		_, err := provider.LoadEpisodes(context.Background(), "12", 1, Credentials{})
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse || !strings.Contains(pe.Error(), "incomplete") || !strings.Contains(pe.Error(), "20 of 21") || epCalls != 2 {
+			t.Fatalf("expected incomplete 20 of 21 ErrorBadResponse after 2 calls, got epCalls=%d err=%#v", epCalls, err)
+		}
+	})
 }

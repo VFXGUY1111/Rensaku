@@ -248,7 +248,11 @@ export function SeasonSelect({
                 <small className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[11px]! leading-[14px]! text-[var(--muted)]!">
                   {secondaryLine(
                     selected,
-                    `${selected.episodes || "?"} eps`,
+                    selected.episodes > 0
+                      ? `${selected.episodes} eps`
+                      : selected.episodeCountProvisional
+                        ? "Ongoing"
+                        : "Count TBD",
                     selected.year || "Year TBD",
                   )}
                 </small>
@@ -355,7 +359,11 @@ export function SeasonSelect({
                           {richItem
                             ? secondaryLine(
                                 item,
-                                `${item.episodes} episodes`,
+                                item.episodes > 0
+                                  ? `${item.episodes} episodes`
+                                  : item.episodeCountProvisional
+                                    ? "Ongoing · Episodes TBD"
+                                    : "Episode count unavailable",
                                 item.year,
                               )
                             : partLabelMode === "part"

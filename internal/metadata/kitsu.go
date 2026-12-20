@@ -75,12 +75,26 @@ func (p *Kitsu) Search(ctx context.Context, query string, _ Credentials) ([]Sear
 	return result, nil
 }
 
+func kitsuAllowsProvisionalMissingEpisodeCount(attributes kitsuAttributes) bool {
+	return attributes.EpisodeCount <= 0 && strings.EqualFold(strings.TrimSpace(attributes.Status), "current")
+}
+
+func kitsuHasMoreEpisodePages(offset, returnedCount, totalCount int, nextLink string) bool {
+	if returnedCount == 0 {
+		return false
+	}
+	if totalCount > 0 {
+		return offset+returnedCount < totalCount
+	}
+	return strings.TrimSpace(nextLink) != "" && returnedCount >= kitsuPageLimit
+}
+
 func (p *Kitsu) LoadSeasons(ctx context.Context, id string, _ Credentials) ([]int, error) {
 	item, err := p.loadAnime(ctx, id, "load seasons")
 	if err != nil {
 		return nil, err
 	}
-	if item.Attributes.EpisodeCount <= 0 {
+	if item.Attributes.EpisodeCount <= 0 && !kitsuAllowsProvisionalMissingEpisodeCount(item.Attributes) {
 		return nil, &ProviderError{Code: ErrorNoSeasons, Provider: p.Name(), Operation: "load seasons", Err: fmt.Errorf("episode count is unavailable")}
 	}
 	return []int{kitsuSeasonNumber(item.Attributes)}, nil
@@ -92,19 +106,25 @@ func (p *Kitsu) LoadSeasonDetails(ctx context.Context, id string, _ Credentials)
 		return nil, err
 	}
 	attributes := item.Attributes
-	if attributes.EpisodeCount <= 0 {
+	provisional := kitsuAllowsProvisionalMissingEpisodeCount(attributes)
+	if attributes.EpisodeCount <= 0 && !provisional {
 		return nil, &ProviderError{Code: ErrorNoSeasons, Provider: p.Name(), Operation: "load season details", Err: fmt.Errorf("episode count is unavailable")}
+	}
+	episodes := attributes.EpisodeCount
+	if provisional {
+		episodes = 0
 	}
 	season := kitsuSeasonNumber(attributes)
 	return []SeasonDetail{{
-		Season:    season,
-		Name:      fmt.Sprintf("Season %d", season),
-		Episodes:  attributes.EpisodeCount,
-		Year:      kitsuYear(attributes.StartDate),
-		Premiered: strings.TrimSpace(attributes.StartDate),
-		Ended:     strings.TrimSpace(attributes.EndDate),
-		Poster:    attributes.PosterImage.best(),
-		Summary:   strings.TrimSpace(attributes.Synopsis),
+		Season:                  season,
+		Name:                    fmt.Sprintf("Season %d", season),
+		Episodes:                episodes,
+		EpisodeCountProvisional: provisional,
+		Year:                    kitsuYear(attributes.StartDate),
+		Premiered:               strings.TrimSpace(attributes.StartDate),
+		Ended:                   strings.TrimSpace(attributes.EndDate),
+		Poster:                  attributes.PosterImage.best(),
+		Summary:                 strings.TrimSpace(attributes.Synopsis),
 	}}, nil
 }
 
@@ -118,14 +138,24 @@ func (p *Kitsu) LoadEpisodes(ctx context.Context, id string, season int, _ Crede
 		return nil, &ProviderError{Code: ErrorNoEpisodes, Provider: p.Name(), Operation: "load episodes", Err: fmt.Errorf("selected entry represents season %d", expectedSeason)}
 	}
 
-	nextURL := p.baseURL + "/anime/" + url.PathEscape(strings.TrimSpace(id)) + "/episodes?page%5Blimit%5D=20&page%5Boffset%5D=0"
-	result := make([]EpisodeInfo, 0, item.Attributes.EpisodeCount)
+	canonicalID := strings.TrimSpace(id)
+	capacity := item.Attributes.EpisodeCount
+	if capacity < 0 {
+		capacity = 0
+	}
+	result := make([]EpisodeInfo, 0, capacity)
 	seen := make(map[int]struct{})
+	expectedTotal := 0
 
-	for nextURL != "" {
+	for page := 1; ; page++ {
+		offset := (page - 1) * kitsuPageLimit
+		requestURL := fmt.Sprintf("%s/anime/%s/episodes?sort=number&page%%5Blimit%%5D=%d&page%%5Boffset%%5D=%d", p.baseURL, url.PathEscape(canonicalID), kitsuPageLimit, offset)
 		var response kitsuEpisodeResponse
-		if err := p.getAbsoluteJSON(ctx, nextURL, "load episodes", &response); err != nil {
+		if err := p.getAbsoluteJSON(ctx, requestURL, "load episodes", &response); err != nil {
 			return nil, err
+		}
+		if response.Meta.Count > expectedTotal {
+			expectedTotal = response.Meta.Count
 		}
 		for _, episode := range response.Data {
 			number := episode.Attributes.Number
@@ -139,7 +169,33 @@ func (p *Kitsu) LoadEpisodes(ctx context.Context, id string, season int, _ Crede
 			seen[number] = struct{}{}
 			result = append(result, EpisodeInfo{Number: number, Title: title})
 		}
-		nextURL = strings.TrimSpace(response.Links.Next)
+		returned := len(response.Data)
+		total := expectedTotal
+		if response.Meta.Count > 0 {
+			total = response.Meta.Count
+		}
+		if returned == 0 || returned < kitsuPageLimit {
+			if total > 0 && offset+returned < total {
+				return nil, &ProviderError{
+					Code:      ErrorBadResponse,
+					Provider:  p.Name(),
+					Operation: "load episodes",
+					Err:       fmt.Errorf("Kitsu episode list is incomplete: received %d of %d episodes", offset+returned, total),
+				}
+			}
+			break
+		}
+		if !kitsuHasMoreEpisodePages(offset, returned, total, response.Links.Next) {
+			break
+		}
+		if page >= kitsuMaxPage {
+			return nil, &ProviderError{
+				Code:      ErrorBadResponse,
+				Provider:  p.Name(),
+				Operation: "load episodes",
+				Err:       fmt.Errorf("Kitsu episode list exceeds the %d-page limit", kitsuMaxPage),
+			}
+		}
 	}
 
 	sort.Slice(result, func(i, j int) bool { return result[i].Number < result[j].Number })
@@ -202,6 +258,7 @@ type kitsuResponse struct {
 
 type kitsuEpisodeResponse struct {
 	Data  []kitsuEpisodeResource `json:"data"`
+	Meta  kitsuPageMeta          `json:"meta"`
 	Links struct {
 		Next string `json:"next"`
 	} `json:"links"`

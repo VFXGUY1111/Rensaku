@@ -26,7 +26,11 @@ export function SeasonMetadataPreview({ season, show }: Props) {
           {seasonDateSummary(season)}
         </span>
         <span className="text-[10.5px] leading-[14px] text-[var(--secondary)]">
-          {season.episodes} episode{season.episodes === 1 ? "" : "s"}
+          {season.episodes > 0
+            ? `${season.episodes} episode${season.episodes === 1 ? "" : "s"}`
+            : season.episodeCountProvisional
+              ? "Ongoing · Episode count unconfirmed"
+              : "Episode count unavailable"}
         </span>
         <p className="mt-[2px] overflow-hidden text-[11px] leading-[16px] text-[var(--muted)] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:3]">
           {hasSeasonSummary
