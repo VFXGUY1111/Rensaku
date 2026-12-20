@@ -2,9 +2,13 @@ const ANIME_RELATION_PRIORITY = [
   "PREQUEL",
   "SEQUEL",
   "PARENT",
+  "PARENT_STORY",
+  "FULL_STORY",
   "SIDE_STORY",
   "SPIN_OFF",
   "ALTERNATIVE",
+  "ALTERNATIVE_VERSION",
+  "ALTERNATIVE_SETTING",
   "CHARACTER",
   "SUMMARY",
   "COMPILATION",
@@ -17,8 +21,11 @@ const SOURCE_RELATION_PRIORITY = ["SOURCE", "ADAPTATION"];
 const STATUS_DISTRIBUTION_ORDER = [
   "COMPLETED",
   "CURRENT",
+  "WATCHING",
   "PLANNING",
+  "PLAN_TO_WATCH",
   "PAUSED",
+  "ON_HOLD",
   "DROPPED",
   "REPEATING",
 ];
@@ -47,9 +54,12 @@ const COUNTRY_NAMES = {
 
 const WATCH_STATUS_LABELS = {
   CURRENT: "Watching",
+  WATCHING: "Watching",
   COMPLETED: "Completed",
   PLANNING: "Plan to Watch",
+  PLAN_TO_WATCH: "Plan to Watch",
   PAUSED: "Paused",
+  ON_HOLD: "On Hold",
   DROPPED: "Dropped",
   REPEATING: "Rewatching",
 };
@@ -880,6 +890,13 @@ export function showSectionSupported(details, sectionKey) {
     .trim()
     .toLowerCase();
   if (provider === "anilist") return true;
+  if (provider === "myanimelist") {
+    return (
+      sectionKey === "overview" ||
+      sectionKey === "related" ||
+      sectionKey === "statistics"
+    );
+  }
   return sectionKey === "overview" || sectionKey === "episodes";
 }
 
@@ -1670,7 +1687,8 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
     supported =
       providerName === "anilist" ||
       providerName === "tvmaze" ||
-      providerName === "themoviedb";
+      providerName === "themoviedb" ||
+      providerName === "myanimelist";
   }
   if (!supported) return false;
   if (providerName === "themoviedb") {
@@ -1680,4 +1698,240 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
     return mediaType === "tv" || mediaType === "tv series";
   }
   return true;
+}
+
+export function resolveEpisodesTabBadgeCount(details) {
+  if (details && !showSectionSupported(details, "episodes")) {
+    return 0;
+  }
+  return resolveEpisodesTabCount(details);
+}
+
+export function clearShowEntriesForProvider(entries, provider) {
+  const cleanProvider = String(provider || "")
+    .trim()
+    .toLowerCase();
+  if (!entries || typeof entries !== "object" || !cleanProvider) {
+    return entries && typeof entries === "object" ? entries : {};
+  }
+  const prefix = `${cleanProvider}:`;
+  let changed = false;
+  const next = {};
+  for (const [key, value] of Object.entries(entries)) {
+    if (String(key).toLowerCase().startsWith(prefix)) {
+      changed = true;
+      continue;
+    }
+    next[key] = value;
+  }
+  return changed ? next : entries;
+}
+
+export function canAcceptShowDetailsResponse({
+  open = false,
+  activeRequestId = 0,
+  responseRequestId = 0,
+  provider = "",
+  activeCredentialEpoch = 0,
+  responseCredentialEpoch = 0,
+} = {}) {
+  if (!open) return false;
+  if (!responseRequestId || activeRequestId !== responseRequestId) {
+    return false;
+  }
+  if (
+    String(provider || "")
+      .trim()
+      .toLowerCase() === "myanimelist" &&
+    activeCredentialEpoch !== responseCredentialEpoch
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function beginShowDetailsLoad(entry, requestId, forceRefresh = false) {
+  const base = entry || createEmptyShowEntry("");
+  const preservePreloadError = !base.details && Boolean(base.detailsError);
+  if (forceRefresh) {
+    const reset = resetEntryForRefresh(base, requestId);
+    return {
+      ...base,
+      ...reset,
+      detailsError: preservePreloadError ? base.detailsError : "",
+    };
+  }
+  return {
+    ...base,
+    detailsStatus: "loading",
+    detailsError: preservePreloadError ? base.detailsError : "",
+    detailsRequestId: requestId,
+  };
+}
+
+export function pruneUnloadedShowErrors(entries) {
+  if (!entries || typeof entries !== "object") return {};
+  let changed = false;
+  const next = {};
+  for (const [key, value] of Object.entries(entries)) {
+    if (value && !value.details && value.detailsStatus === "error") {
+      changed = true;
+      continue;
+    }
+    next[key] = value;
+  }
+  return changed ? next : entries;
+}
+
+export function providerCredentialKeyForShow(providerName) {
+  switch (
+    String(providerName || "")
+      .trim()
+      .toLowerCase()
+  ) {
+    case "myanimelist":
+      return "mal";
+    case "themoviedb":
+      return "tmdb";
+    case "thetvdb":
+      return "tvdb";
+    case "omdb":
+      return "omdb";
+    case "anidb":
+      return "anidb";
+    default:
+      return null;
+  }
+}
+
+export function formatCleanShowDetailsError(rawError, providerName = "") {
+  let clean = String(rawError || "").trim();
+  if (!clean) return "";
+  clean = clean.replace(/^error:\s*/i, "").trim();
+  const cleanProvider = String(providerName || "").trim();
+  if (cleanProvider) {
+    const escaped = cleanProvider.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    clean = clean
+      .replace(new RegExp(`^${escaped}\\s+show\\s+details\\s*:\\s*`, "i"), "")
+      .replace(
+        new RegExp(`^${escaped}\\s+show\\s+details\\b\\s*`, "i"),
+        `${cleanProvider} `,
+      )
+      .trim();
+  }
+  clean = clean.replace(/^[a-z0-9\s_-]+?\bshow\s+details\s*:\s*/i, "").trim();
+  return clean;
+}
+
+export function classifyShowDetailsError(rawError, providerName = "") {
+  const provider = String(providerName || "Provider").trim() || "Provider";
+  const raw = String(rawError || "").trim();
+  const lower = raw.toLowerCase();
+  const detail = formatCleanShowDetailsError(raw, provider);
+  const providerLower = provider.toLowerCase();
+  const credentialLabel =
+    providerLower === "myanimelist"
+      ? "Client ID"
+      : providerLower === "themoviedb"
+        ? "API token or key"
+        : "API credential";
+
+  if (
+    lower.includes("missing_credentials") ||
+    lower.includes("client id is required") ||
+    lower.includes("api key is required") ||
+    lower.includes("token or api key is required") ||
+    lower.includes("credential is required") ||
+    /\b(token|api key|client id|credential)\b.*\brequired\b/i.test(raw)
+  ) {
+    return {
+      kind: "missing-credentials",
+      title: `${provider} ${credentialLabel} required`,
+      subtitle: `${provider} ${credentialLabel} missing`,
+      summary: `Add your ${provider} ${credentialLabel} in Settings to load full show details.`,
+      detail: /^client id is required$/i.test(detail) ? "" : detail,
+      canConfigureSettings: true,
+    };
+  }
+
+  if (
+    lower.includes("invalid_credentials") ||
+    lower.includes("http 401") ||
+    lower.includes("http 403") ||
+    lower.includes("unauthorized") ||
+    lower.includes("invalid api key") ||
+    lower.includes("rejected")
+  ) {
+    return {
+      kind: "invalid-credentials",
+      title: `${provider} ${credentialLabel} rejected`,
+      subtitle: `${provider} authentication failed`,
+      summary: `${provider} rejected the configured ${credentialLabel}. Update it in Settings and try again.`,
+      detail,
+      canConfigureSettings: true,
+    };
+  }
+
+  if (
+    lower.includes("rate_limited") ||
+    lower.includes("http 429") ||
+    lower.includes("rate limit") ||
+    lower.includes("too many requests") ||
+    lower.includes("retry-after") ||
+    /\bwait\s+\d+/i.test(lower)
+  ) {
+    return {
+      kind: "rate-limited",
+      title: `${provider} rate limit reached`,
+      subtitle: "Temporarily rate limited",
+      summary: `${provider} is temporarily limiting requests. Wait a short moment before trying again.`,
+      detail,
+      canConfigureSettings: false,
+    };
+  }
+
+  if (
+    lower.includes("no_results") ||
+    lower.includes("http 404") ||
+    lower.includes("not found") ||
+    lower.includes("no matching")
+  ) {
+    return {
+      kind: "not-found",
+      title: `Entry not found on ${provider}`,
+      subtitle: `Not found on ${provider}`,
+      summary: `This title could not be found on ${provider}.`,
+      detail,
+      canConfigureSettings: false,
+    };
+  }
+
+  return {
+    kind: "load-failed",
+    title: "Could not load Show Details",
+    subtitle: `${provider} details unavailable`,
+    summary: `Rensaku could not load full details from ${provider} right now.`,
+    detail,
+    canConfigureSettings: false,
+  };
+}
+
+export const SHOW_DETAILS_BUSY_DELAY_MS = 150;
+
+export function resolveDelayedShowDetailsBusy(
+  active = false,
+  delayElapsed = false,
+) {
+  return Boolean(active && delayElapsed);
+}
+
+export const SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS = 350;
+
+export function resolveShowDetailsRetryBusy({
+  retrying = false,
+  feedbackHoldActive = false,
+  hasDetails = false,
+} = {}) {
+  if (hasDetails) return false;
+  return Boolean(retrying || feedbackHoldActive);
 }

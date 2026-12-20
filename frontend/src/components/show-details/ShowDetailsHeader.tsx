@@ -30,6 +30,9 @@ type Props = {
   fallbackProvider?: string;
   fallbackTitle: string;
   loading: boolean;
+  showSkeleton?: boolean;
+  hasError?: boolean;
+  errorSubtitle?: string;
   backTarget: ShowNavEntry | null;
   onBack: () => void;
   onRefresh: () => void;
@@ -40,6 +43,9 @@ export function ShowDetailsHeader({
   fallbackProvider = "AniList",
   fallbackTitle,
   loading,
+  showSkeleton = loading && !details,
+  hasError = false,
+  errorSubtitle = "",
   backTarget,
   onBack,
   onRefresh,
@@ -78,6 +84,7 @@ export function ShowDetailsHeader({
       });
     }
     if (details.duration) items.push({ text: `${details.duration} min` });
+    if (details.rating) items.push({ text: details.rating });
     return items;
   }, [details, formatLabel, statusLabel, seasonLabel]);
 
@@ -189,18 +196,20 @@ export function ShowDetailsHeader({
                 Open on {providerName}
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={loading}
-              title="Refresh current show metadata"
-              aria-label="Refresh current show metadata"
-              className="sd-btn-icon"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`}
-              />
-            </button>
+            {!hasError ? (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={loading}
+                title="Refresh current show metadata"
+                aria-label="Refresh current show metadata"
+                className="sd-btn-icon disabled:cursor-not-allowed! disabled:opacity-55!"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`}
+                />
+              </button>
+            ) : null}
             <Dialog.Close asChild>
               <button
                 type="button"
@@ -213,14 +222,25 @@ export function ShowDetailsHeader({
           </div>
         </div>
 
-        <div className="grid grid-cols-[96px_minmax(0,1fr)] items-end gap-4.5 max-[640px]:grid-cols-[76px_minmax(0,1fr)] max-[640px]:gap-3.5">
-          {loading && !details ? (
-            <div className="sd-skeleton h-[138px] w-[96px] rounded-[9px] max-[640px]:h-[110px] max-[640px]:w-[76px]" />
-          ) : (
+        <div
+          className={
+            hasError && !details
+              ? "grid grid-cols-[minmax(0,1fr)] items-end gap-3"
+              : "grid grid-cols-[96px_minmax(0,1fr)] items-end gap-4.5 max-[640px]:grid-cols-[76px_minmax(0,1fr)] max-[640px]:gap-3.5"
+          }
+        >
+          {details ? (
             <MetadataArtwork
               src={posterUrl}
               alt={`${displayTitle} poster`}
               className="h-[138px]! w-[96px]! rounded-[9px]! border! border-[var(--border-strong)]! shadow-[0_12px_30px_rgb(0_0_0/44%)]! max-[640px]:h-[110px]! max-[640px]:w-[76px]!"
+            />
+          ) : hasError ? null : showSkeleton ? (
+            <div className="sd-skeleton h-[138px] w-[96px] rounded-[9px] max-[640px]:h-[110px] max-[640px]:w-[76px]" />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="h-[138px] w-[96px] rounded-[9px] border border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_50%,transparent)] max-[640px]:h-[110px] max-[640px]:w-[76px]"
             />
           )}
 
@@ -236,7 +256,11 @@ export function ShowDetailsHeader({
               >
                 {secondarySubtitle}
               </p>
-            ) : loading && !details ? (
+            ) : hasError && !details && errorSubtitle ? (
+              <p className="truncate text-[12px] text-[var(--muted)]">
+                {errorSubtitle}
+              </p>
+            ) : showSkeleton && !details ? (
               <div className="sd-skeleton h-3.5 w-52" />
             ) : null}
 
@@ -270,7 +294,7 @@ export function ShowDetailsHeader({
                   </span>
                 ) : null}
               </div>
-            ) : loading ? (
+            ) : showSkeleton && !details ? (
               <div className="sd-skeleton mt-0.5 h-3.5 w-72" />
             ) : null}
 
@@ -301,7 +325,7 @@ export function ShowDetailsHeader({
                   </span>
                 ) : null}
               </div>
-            ) : loading ? (
+            ) : showSkeleton && !details ? (
               <div className="flex gap-2 pt-1">
                 <div className="sd-skeleton h-6 w-32 rounded-full" />
                 <div className="sd-skeleton h-6 w-40 rounded-full" />

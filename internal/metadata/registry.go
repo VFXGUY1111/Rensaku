@@ -61,6 +61,7 @@ func Descriptors() []ProviderDescriptor {
 				SeasonDetails:      true,
 				EpisodeList:        true,
 				EpisodeTitles:      true,
+				ShowDetails:        true,
 				RequiresCredential: true,
 			},
 		},

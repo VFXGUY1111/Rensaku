@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -31,7 +32,7 @@ func newMyAnimeListWithBaseURL(client *Client, baseURL string) *MyAnimeList {
 }
 func (p *MyAnimeList) Name() string { return "MyAnimeList" }
 func (p *MyAnimeList) Capabilities() Capabilities {
-	return Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true}
+	return Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, ShowDetails: true, RequiresCredential: true}
 }
 func (p *MyAnimeList) Validate(ctx context.Context, c Credentials) error {
 	if strings.TrimSpace(c.ClientID) == "" {
@@ -235,7 +236,7 @@ func malSearchHit(item malAnime) (SearchHit, bool) {
 			genres = append(genres, name)
 		}
 	}
-	return SearchHit{ID: strconv.Itoa(item.ID), Title: title, Year: malAnimeYear(item), Provider: "MyAnimeList", Poster: item.MainPicture.best(), Summary: strings.TrimSpace(item.Synopsis), ContentType: "Anime", MediaType: malLabel(item.MediaType), Language: malLabel(item.Source), Genres: genres, Status: malLabel(item.Status), Premiered: item.StartDate, Ended: item.EndDate, SeasonCount: 1, EpisodeCount: item.NumEpisodes, Runtime: item.AverageEpisodeDuration / 60}, true
+	return SearchHit{ID: strconv.Itoa(item.ID), Title: title, Year: malAnimeYear(item), Provider: "MyAnimeList", Poster: item.MainPicture.best(), Summary: strings.TrimSpace(item.Synopsis), ContentType: "Anime", MediaType: malLabel(item.MediaType), Language: malLabel(item.Source), Genres: genres, Status: malLabel(item.Status), Premiered: item.StartDate, Ended: item.EndDate, SeasonCount: 1, EpisodeCount: item.NumEpisodes, Runtime: malDurationMinutes(item.AverageEpisodeDuration)}, true
 }
 func malAnimeYear(item malAnime) string {
 	if item.StartSeason.Year > 0 {
@@ -282,4 +283,446 @@ func malLabel(value string) string {
 		}
 	}
 	return strings.Join(words, " ")
+}
+
+const malShowDetailsFields = "id,title,main_picture,alternative_titles,start_date,end_date,synopsis,mean,rank,popularity,num_list_users,num_scoring_users,nsfw,media_type,status,genres,num_episodes,start_season,broadcast,source,average_episode_duration,rating,background,related_anime,recommendations,studios,statistics"
+
+type malFlexInt int
+
+func (v *malFlexInt) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" || trimmed == `""` {
+		*v = 0
+		return nil
+	}
+	if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"' {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			*v = 0
+			return nil
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return err
+		}
+		*v = malFlexInt(n)
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil {
+		return err
+	}
+	*v = malFlexInt(n)
+	return nil
+}
+
+type malShowDetailsPayload struct {
+	ID                int        `json:"id"`
+	Title             string     `json:"title"`
+	MainPicture       malPicture `json:"main_picture"`
+	AlternativeTitles struct {
+		Synonyms []string `json:"synonyms"`
+		English  string   `json:"en"`
+		Japanese string   `json:"ja"`
+	} `json:"alternative_titles"`
+	StartDate  string  `json:"start_date"`
+	EndDate    string  `json:"end_date"`
+	Synopsis   string  `json:"synopsis"`
+	Background string  `json:"background"`
+	Mean       float64 `json:"mean"`
+	Rank       int     `json:"rank"`
+	Popularity int     `json:"popularity"`
+	NumList    int     `json:"num_list_users"`
+	NumScoring int     `json:"num_scoring_users"`
+	NSFW       string  `json:"nsfw"`
+	MediaType  string  `json:"media_type"`
+	Status     string  `json:"status"`
+	Genres     []struct {
+		Name string `json:"name"`
+	} `json:"genres"`
+	Studios []struct {
+		Name string `json:"name"`
+	} `json:"studios"`
+	NumEpisodes            int `json:"num_episodes"`
+	AverageEpisodeDuration int `json:"average_episode_duration"`
+	StartSeason            struct {
+		Year   int    `json:"year"`
+		Season string `json:"season"`
+	} `json:"start_season"`
+	Broadcast struct {
+		DayOfTheWeek string `json:"day_of_the_week"`
+		StartTime    string `json:"start_time"`
+	} `json:"broadcast"`
+	Source       string `json:"source"`
+	Rating       string `json:"rating"`
+	RelatedAnime []struct {
+		Node struct {
+			ID          int        `json:"id"`
+			Title       string     `json:"title"`
+			MainPicture malPicture `json:"main_picture"`
+		} `json:"node"`
+		RelationType          string `json:"relation_type"`
+		RelationTypeFormatted string `json:"relation_type_formatted"`
+	} `json:"related_anime"`
+	Recommendations []struct {
+		Node struct {
+			ID          int        `json:"id"`
+			Title       string     `json:"title"`
+			MainPicture malPicture `json:"main_picture"`
+		} `json:"node"`
+		NumRecommendations int `json:"num_recommendations"`
+	} `json:"recommendations"`
+	Statistics *struct {
+		Status struct {
+			Watching    malFlexInt `json:"watching"`
+			Completed   malFlexInt `json:"completed"`
+			OnHold      malFlexInt `json:"on_hold"`
+			Dropped     malFlexInt `json:"dropped"`
+			PlanToWatch malFlexInt `json:"plan_to_watch"`
+		} `json:"status"`
+		NumListUsers malFlexInt `json:"num_list_users"`
+	} `json:"statistics"`
+}
+
+func malDurationMinutes(seconds int) int {
+	if seconds <= 0 {
+		return 0
+	}
+	return seconds / 60
+}
+
+func formatMALRating(raw string) string {
+	clean := strings.ToLower(strings.TrimSpace(raw))
+	switch clean {
+	case "":
+		return ""
+	case "g":
+		return "G - All Ages"
+	case "pg":
+		return "PG - Children"
+	case "pg_13":
+		return "PG-13"
+	case "r":
+		return "R - 17+"
+	case "r+":
+		return "R+"
+	case "rx":
+		return "Rx"
+	default:
+		return malLabel(raw)
+	}
+}
+
+func formatMALBroadcast(dayOfWeek, startTime string) string {
+	day := ""
+	switch strings.ToLower(strings.TrimSpace(dayOfWeek)) {
+	case "monday":
+		day = "Mondays"
+	case "tuesday":
+		day = "Tuesdays"
+	case "wednesday":
+		day = "Wednesdays"
+	case "thursday":
+		day = "Thursdays"
+	case "friday":
+		day = "Fridays"
+	case "saturday":
+		day = "Saturdays"
+	case "sunday":
+		day = "Sundays"
+	}
+	timeStr := strings.TrimSpace(startTime)
+	switch {
+	case day != "" && timeStr != "":
+		return fmt.Sprintf("%s at %s (JST)", day, timeStr)
+	case timeStr != "":
+		return fmt.Sprintf("%s (JST)", timeStr)
+	case day != "":
+		return day
+	default:
+		return ""
+	}
+}
+
+func cleanMALPlainText(value string) string {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(value, "\r\n", "\n"))
+	if trimmed == "" {
+		return ""
+	}
+	return multiNewlinePattern.ReplaceAllString(trimmed, "\n\n")
+}
+
+func malStartSeasonLabel(raw string) string {
+	upper := strings.ToUpper(strings.TrimSpace(raw))
+	switch upper {
+	case "WINTER", "SPRING", "SUMMER", "FALL":
+		return upper
+	default:
+		return ""
+	}
+}
+
+func malSeriesModel(mediaType string) string {
+	if strings.EqualFold(strings.TrimSpace(mediaType), "movie") {
+		return "movie"
+	}
+	return "release"
+}
+
+func (p *MyAnimeList) loadShowDetailsWithGate(ctx context.Context, id string, credentials Credentials, gate *showRateGate) (ShowDetails, error) {
+	if err := ctx.Err(); err != nil {
+		return ShowDetails{}, err
+	}
+	clientID := strings.TrimSpace(credentials.ClientID)
+	if clientID == "" {
+		return ShowDetails{}, &ProviderError{Code: ErrorMissingCredentials, Provider: p.Name(), Operation: "show details", Err: fmt.Errorf("Client ID is required")}
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || number <= 0 {
+		return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "show details", Err: fmt.Errorf("invalid MyAnimeList ID")}
+	}
+	canonicalID := strconv.Itoa(number)
+
+	requestURL := p.baseURL + "/anime/" + url.PathEscape(canonicalID) + "?fields=" + url.QueryEscape(malShowDetailsFields)
+	headers := make(http.Header)
+	headers.Set("X-MAL-CLIENT-ID", clientID)
+
+	var raw malShowDetailsPayload
+	if err := doShowJSONGetWithOptions(ctx, p.client, requestURL, p.Name(), "show details", gate, &raw, showJSONRequestOptions{
+		Headers:                    headers,
+		Treat401And403AsCredential: true,
+	}); err != nil {
+		return ShowDetails{}, err
+	}
+	if raw.ID <= 0 {
+		return ShowDetails{}, &ProviderError{Code: ErrorNoResults, Provider: p.Name(), Operation: "show details"}
+	}
+	if raw.ID != number {
+		return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "show details", Err: fmt.Errorf("MyAnimeList returned mismatched anime ID %d instead of %d", raw.ID, number)}
+	}
+	baseTitle := strings.TrimSpace(raw.Title)
+	enTitle := strings.TrimSpace(raw.AlternativeTitles.English)
+	jaTitle := strings.TrimSpace(raw.AlternativeTitles.Japanese)
+	displayTitle := enTitle
+	if displayTitle == "" {
+		displayTitle = baseTitle
+	}
+	if displayTitle == "" {
+		displayTitle = jaTitle
+	}
+	if displayTitle == "" {
+		return ShowDetails{}, &ProviderError{Code: ErrorNoResults, Provider: p.Name(), Operation: "show details"}
+	}
+
+	synonyms := make([]string, 0, len(raw.AlternativeTitles.Synonyms))
+	seenSyn := map[string]bool{}
+	for _, syn := range raw.AlternativeTitles.Synonyms {
+		clean := strings.TrimSpace(syn)
+		if clean == "" || seenSyn[strings.ToLower(clean)] {
+			continue
+		}
+		seenSyn[strings.ToLower(clean)] = true
+		synonyms = append(synonyms, clean)
+	}
+
+	genres := make([]string, 0, len(raw.Genres))
+	seenGenres := map[string]bool{}
+	for _, g := range raw.Genres {
+		name := strings.TrimSpace(g.Name)
+		if name == "" || seenGenres[strings.ToLower(name)] {
+			continue
+		}
+		seenGenres[strings.ToLower(name)] = true
+		genres = append(genres, name)
+	}
+
+	studios := make([]string, 0, len(raw.Studios))
+	seenStudios := map[string]bool{}
+	for _, st := range raw.Studios {
+		name := strings.TrimSpace(st.Name)
+		if name == "" || seenStudios[strings.ToLower(name)] {
+			continue
+		}
+		seenStudios[strings.ToLower(name)] = true
+		studios = append(studios, name)
+	}
+
+	rankings := []ShowRanking{}
+	if raw.Rank > 0 {
+		rankings = append(rankings, ShowRanking{Rank: raw.Rank, Type: "RATED", AllTime: true})
+	}
+	if raw.Popularity > 0 {
+		rankings = append(rankings, ShowRanking{Rank: raw.Popularity, Type: "POPULAR", AllTime: true})
+	}
+
+	statusDist := []ShowStatusBucket{}
+	statsUsers := 0
+	if raw.Statistics != nil {
+		statsUsers = int(raw.Statistics.NumListUsers)
+		for _, pair := range []struct {
+			status string
+			amount int
+		}{
+			{"COMPLETED", int(raw.Statistics.Status.Completed)},
+			{"WATCHING", int(raw.Statistics.Status.Watching)},
+			{"PLAN_TO_WATCH", int(raw.Statistics.Status.PlanToWatch)},
+			{"ON_HOLD", int(raw.Statistics.Status.OnHold)},
+			{"DROPPED", int(raw.Statistics.Status.Dropped)},
+		} {
+			if pair.amount > 0 {
+				statusDist = append(statusDist, ShowStatusBucket{Status: pair.status, Amount: pair.amount})
+			}
+		}
+	}
+
+	popularityMembers := raw.NumList
+	if statsUsers > popularityMembers {
+		popularityMembers = statsUsers
+	}
+	if popularityMembers < 0 {
+		popularityMembers = 0
+	}
+	scoringUsers := raw.NumScoring
+	if scoringUsers < 0 {
+		scoringUsers = 0
+	}
+	episodes := raw.NumEpisodes
+	if episodes < 0 {
+		episodes = 0
+	}
+	score := 0.0
+	scoreScale := 0
+	if raw.Mean > 0 {
+		score = raw.Mean
+		scoreScale = 10
+	}
+
+	seasonYear := raw.StartSeason.Year
+	if seasonYear <= 0 {
+		if y, yErr := strconv.Atoi(malYear(raw.StartDate)); yErr == nil && y > 0 {
+			seasonYear = y
+		}
+	}
+
+	related := []ShowRelated{}
+	seenRel := map[string]bool{}
+	for _, entry := range raw.RelatedAnime {
+		nodeTitle := strings.TrimSpace(entry.Node.Title)
+		if entry.Node.ID <= 0 || nodeTitle == "" {
+			continue
+		}
+		relation := strings.ToUpper(strings.TrimSpace(entry.RelationType))
+		if relation == "" {
+			relation = strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(entry.RelationTypeFormatted), " ", "_"))
+		}
+		if relation == "" {
+			relation = "OTHER"
+		}
+		relID := strconv.Itoa(entry.Node.ID)
+		dedupeKey := relation + "|" + relID
+		if seenRel[dedupeKey] {
+			continue
+		}
+		seenRel[dedupeKey] = true
+		related = append(related, ShowRelated{
+			ID:        relID,
+			Title:     nodeTitle,
+			Relation:  relation,
+			MediaType: "ANIME",
+			Poster:    safeShowImageURL(entry.Node.MainPicture.best()),
+			URL:       fmt.Sprintf("https://myanimelist.net/anime/%d", entry.Node.ID),
+		})
+	}
+
+	recs := []ShowRecommendation{}
+	seenRec := map[string]bool{}
+	for _, entry := range raw.Recommendations {
+		nodeTitle := strings.TrimSpace(entry.Node.Title)
+		if entry.Node.ID <= 0 || nodeTitle == "" {
+			continue
+		}
+		recID := strconv.Itoa(entry.Node.ID)
+		if seenRec[recID] {
+			continue
+		}
+		seenRec[recID] = true
+		count := entry.NumRecommendations
+		if count < 0 {
+			count = 0
+		}
+		recs = append(recs, ShowRecommendation{
+			ID:     recID,
+			Title:  nodeTitle,
+			Poster: safeShowImageURL(entry.Node.MainPicture.best()),
+			Rating: count,
+		})
+	}
+
+	isAdult := strings.EqualFold(strings.TrimSpace(raw.NSFW), "black") ||
+		strings.EqualFold(strings.TrimSpace(raw.Rating), "rx")
+	showURL := fmt.Sprintf("https://myanimelist.net/anime/%d", number)
+
+	return ShowDetails{
+		Provider:           p.Name(),
+		ID:                 canonicalID,
+		IDMal:              0,
+		Title:              displayTitle,
+		EnglishTitle:       enTitle,
+		RomajiTitle:        baseTitle,
+		NativeTitle:        jaTitle,
+		Synonyms:           synonyms,
+		Description:        cleanMALPlainText(raw.Synopsis),
+		Background:         cleanMALPlainText(raw.Background),
+		Poster:             safeShowImageURL(raw.MainPicture.best()),
+		Format:             malLabel(raw.MediaType),
+		Status:             malLabel(raw.Status),
+		Season:             malStartSeasonLabel(raw.StartSeason.Season),
+		SeasonYear:         seasonYear,
+		StartDate:          strings.TrimSpace(raw.StartDate),
+		EndDate:            strings.TrimSpace(raw.EndDate),
+		Episodes:           episodes,
+		Duration:           malDurationMinutes(raw.AverageEpisodeDuration),
+		Source:             malLabel(raw.Source),
+		IsAdult:            isAdult,
+		Rating:             formatMALRating(raw.Rating),
+		Score:              score,
+		ScoreScale:         scoreScale,
+		Popularity:         popularityMembers,
+		ScoringUsers:       scoringUsers,
+		Genres:             genres,
+		Studios:            studios,
+		Producers:          []string{},
+		Networks:           []string{},
+		Schedule:           formatMALBroadcast(raw.Broadcast.DayOfTheWeek, raw.Broadcast.StartTime),
+		Seasons:            []ShowSeasonSummary{},
+		Tags:               []ShowTag{},
+		Rankings:           rankings,
+		Links:              []ShowExternalLink{},
+		ScoreDistribution:  []ShowScoreBucket{},
+		StatusDistribution: statusDist,
+		StreamingEpisodes:  []ShowStreamingEpisode{},
+		AiringSchedule:     []ShowNextAiring{},
+		FeaturedCharacters: []ShowPerson{},
+		Related:            related,
+		Recommendations:    recs,
+		URL:                showURL,
+		Attribution: &ShowAttribution{
+			PrimaryProvider: p.Name(),
+			PrimaryID:       canonicalID,
+			PrimaryURL:      showURL,
+			SeriesModel:     malSeriesModel(raw.MediaType),
+			Sections: map[string]ShowProviderSection{
+				"overview":   {Supported: true, Provider: p.Name()},
+				"episodes":   {Supported: false, Note: "MyAnimeList official API v2 does not provide episode titles or directories."},
+				"characters": {Supported: false, Note: "Characters and voice cast are not provided by the official MyAnimeList API v2."},
+				"staff":      {Supported: false, Note: "Staff credits are not provided by the official MyAnimeList API v2."},
+				"related":    {Supported: true, Provider: p.Name()},
+				"statistics": {Supported: true, Provider: p.Name()},
+			},
+		},
+	}, nil
 }

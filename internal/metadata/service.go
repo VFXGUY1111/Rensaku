@@ -23,6 +23,10 @@ type Service struct {
 	tvmazeURL        string
 	tmdbURL          string
 	tmdbCredDigest   string
+	malURL           string
+	malCredDigest    string
+	malCredEpoch     uint64
+	malRefreshNonce  uint64
 	artworkMu        sync.Mutex
 	artworkCache     *artworkSessionCache
 	artworkSem       chan struct{}
@@ -332,6 +336,71 @@ func (s *Service) newTMDBAdapter() *TMDB {
 		return newTMDBWithBaseURL(s.client, s.tmdbURL)
 	}
 	return NewTMDB(s.client)
+}
+
+func (s *Service) newMyAnimeListAdapter() *MyAnimeList {
+	if strings.TrimSpace(s.malURL) != "" {
+		return newMyAnimeListWithBaseURL(s.client, s.malURL)
+	}
+	return NewMyAnimeList(s.client)
+}
+
+type malPreparedCall struct {
+	creds        Credentials
+	gate         *showRateGate
+	flights      *showFlightGroup
+	credEpoch    uint64
+	refreshNonce uint64
+}
+
+func (s *Service) prepareMALShowCall(legacyCredential, operation string, forceRefresh bool) (malPreparedCall, error) {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+
+	if s.showGates == nil {
+		s.showGates = make(map[string]*showRateGate)
+	}
+	gate := s.showGates["myanimelist"]
+	if gate == nil {
+		gate = newShowRateGate()
+		s.showGates["myanimelist"] = gate
+	}
+	if s.showFlights == nil {
+		s.showFlights = newShowFlightGroup()
+	}
+
+	trimmed := strings.TrimSpace(legacyCredential)
+	creds := CredentialsFromLegacy("MyAnimeList", trimmed)
+	if strings.TrimSpace(creds.ClientID) == "" {
+		if s.malCredDigest != "" {
+			s.malCredDigest = ""
+			s.malCredEpoch++
+		}
+		return malPreparedCall{}, &ProviderError{
+			Code:      ErrorMissingCredentials,
+			Provider:  "MyAnimeList",
+			Operation: operation,
+			Err:       fmt.Errorf("Client ID is required"),
+		}
+	}
+
+	sum := sha256.Sum256([]byte(trimmed))
+	digest := hex.EncodeToString(sum[:])
+	if s.malCredDigest != "" && s.malCredDigest != digest {
+		s.malCredEpoch++
+	}
+	s.malCredDigest = digest
+	if forceRefresh {
+		s.malRefreshNonce++
+	}
+
+	return malPreparedCall{
+		creds:        creds,
+		gate:         gate,
+		flights:      s.showFlights,
+		credEpoch:    s.malCredEpoch,
+		refreshNonce: s.malRefreshNonce,
+	}, nil
 }
 
 type tmdbPreparedCall struct {

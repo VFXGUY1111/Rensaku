@@ -27,6 +27,7 @@ type ShowDetails struct {
 	NativeTitle        string                 `json:"nativeTitle,omitempty"`
 	Synonyms           []string               `json:"synonyms"`
 	Description        string                 `json:"description,omitempty"`
+	Background         string                 `json:"background,omitempty"`
 	Poster             string                 `json:"poster,omitempty"`
 	Banner             string                 `json:"banner,omitempty"`
 	Format             string                 `json:"format,omitempty"`
@@ -40,9 +41,11 @@ type ShowDetails struct {
 	Source             string                 `json:"source,omitempty"`
 	CountryOfOrigin    string                 `json:"countryOfOrigin,omitempty"`
 	IsAdult            bool                   `json:"isAdult,omitempty"`
+	Rating             string                 `json:"rating,omitempty"`
 	Score              float64                `json:"score,omitempty"`
 	MeanScore          float64                `json:"meanScore,omitempty"`
 	Popularity         int                    `json:"popularity,omitempty"`
+	ScoringUsers       int                    `json:"scoringUsers,omitempty"`
 	Favourites         int                    `json:"favourites,omitempty"`
 	Genres             []string               `json:"genres"`
 	Studios            []string               `json:"studios"`
@@ -816,8 +819,34 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 		}
 		canonicalID = strconv.Itoa(number)
 		displayProvider = "TheMovieDB"
+	case "myanimelist":
+		number, err := strconv.Atoi(strings.TrimSpace(id))
+		if err != nil || number <= 0 {
+			return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "MyAnimeList", Operation: "show details", Err: fmt.Errorf("invalid MyAnimeList ID")}
+		}
+		canonicalID = strconv.Itoa(number)
+		displayProvider = "MyAnimeList"
 	default:
 		return ShowDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show details"}
+	}
+
+	if providerKey == "myanimelist" {
+		prep, prepErr := s.prepareMALShowCall(legacyCredential, "show details", forceRefresh)
+		if prepErr != nil {
+			return ShowDetails{}, prepErr
+		}
+		// Strict no-store: MyAnimeList Show Details never reads from or writes to showSessionCache.
+		flightKey := fmt.Sprintf("details:myanimelist:%s@c%d.r%d", canonicalID, prep.credEpoch, prep.refreshNonce)
+		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
+			return s.newMyAnimeListAdapter().loadShowDetailsWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+		})
+		if err != nil {
+			if pe, ok := err.(*ProviderError); ok && pe.Provider == "" {
+				pe.Provider = displayProvider
+			}
+			return ShowDetails{}, err
+		}
+		return raw.(ShowDetails), nil
 	}
 
 	scopeKey := providerKey + ":" + canonicalID

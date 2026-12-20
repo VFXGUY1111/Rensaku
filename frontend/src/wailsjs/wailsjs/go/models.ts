@@ -1252,6 +1252,7 @@ export namespace metadata {
 	    nativeTitle?: string;
 	    synonyms: string[];
 	    description?: string;
+	    background?: string;
 	    poster?: string;
 	    banner?: string;
 	    format?: string;
@@ -1265,9 +1266,11 @@ export namespace metadata {
 	    source?: string;
 	    countryOfOrigin?: string;
 	    isAdult?: boolean;
+	    rating?: string;
 	    score?: number;
 	    meanScore?: number;
 	    popularity?: number;
+	    scoringUsers?: number;
 	    favourites?: number;
 	    genres: string[];
 	    studios: string[];
@@ -1310,6 +1313,7 @@ export namespace metadata {
 	        this.nativeTitle = source["nativeTitle"];
 	        this.synonyms = source["synonyms"];
 	        this.description = source["description"];
+	        this.background = source["background"];
 	        this.poster = source["poster"];
 	        this.banner = source["banner"];
 	        this.format = source["format"];
@@ -1323,9 +1327,11 @@ export namespace metadata {
 	        this.source = source["source"];
 	        this.countryOfOrigin = source["countryOfOrigin"];
 	        this.isAdult = source["isAdult"];
+	        this.rating = source["rating"];
 	        this.score = source["score"];
 	        this.meanScore = source["meanScore"];
 	        this.popularity = source["popularity"];
+	        this.scoringUsers = source["scoringUsers"];
 	        this.favourites = source["favourites"];
 	        this.genres = source["genres"];
 	        this.studios = source["studios"];
