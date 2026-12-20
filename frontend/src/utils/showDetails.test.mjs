@@ -30,6 +30,7 @@ import {
   popShowNav,
   pushShowNav,
   resetEntryForRefresh,
+  resolveEpisodesTabBadgeCount,
   resolveEpisodesTabCount,
   retryPeoplePageTarget,
   safeShowHttpsUrl,
@@ -62,6 +63,17 @@ import {
   formatSeasonOverviewEpisodeLabel,
   resolveNativeEpisodesDisplayState,
   isShowDetailsSupportedForHit,
+  clearShowEntriesForProvider,
+  canAcceptShowDetailsResponse,
+  beginShowDetailsLoad,
+  pruneUnloadedShowErrors,
+  providerCredentialKeyForShow,
+  formatCleanShowDetailsError,
+  classifyShowDetailsError,
+  SHOW_DETAILS_BUSY_DELAY_MS,
+  resolveDelayedShowDetailsBusy,
+  SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS,
+  resolveShowDetailsRetryBusy,
 } from "./showDetails.js";
 
 test("safeShowHttpsUrl allows clean https URLs and rejects unsafe schemes", () => {
@@ -1379,7 +1391,7 @@ test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropd
     { value: "TVmaze", supportsShowDetails: true },
     { value: "AniList", supportsShowDetails: true },
     { value: "Kitsu", supportsShowDetails: false },
-    { value: "MyAnimeList", supportsShowDetails: false },
+    { value: "MyAnimeList", supportsShowDetails: true },
     { value: "AniDB" },
   ];
 
@@ -1411,7 +1423,7 @@ test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropd
       { provider: "MyAnimeList", id: "1" },
       providerOptions,
     ),
-    false,
+    true,
   );
   assert.equal(
     isShowDetailsSupportedForHit(
@@ -2049,5 +2061,303 @@ test("TMDB episode_type values standard, finale, and mid_season mark undated sea
       now2026Dec,
     ),
     { count: 3, provisional: true, label: "3+" },
+  );
+});
+
+test("MyAnimeList Show Details eligibility, statuses, relations, badge suppression, strict no-store, and credential epoch guards", () => {
+  // 1. All MAL media types are eligible regardless of dropdown provider; Kitsu/AniDB/TheTVDB/OMDb stay false.
+  for (const mediaType of ["TV", "Movie", "OVA", "ONA", "Special", "Music"]) {
+    assert.equal(
+      isShowDetailsSupportedForHit({
+        provider: "MyAnimeList",
+        id: "40748",
+        mediaType,
+      }),
+      true,
+    );
+  }
+  assert.equal(
+    isShowDetailsSupportedForHit({ provider: "MyAnimeList", id: "1" }),
+    true,
+  );
+  for (const unsupported of ["Kitsu", "AniDB", "TheTVDB", "OMDb"]) {
+    assert.equal(
+      isShowDetailsSupportedForHit({ provider: unsupported, id: "1" }),
+      false,
+    );
+  }
+
+  // 2. Native MAL Watch Status labels & ordering + score badge.
+  assert.equal(formatWatchStatusLabel("WATCHING"), "Watching");
+  assert.equal(formatWatchStatusLabel("ON_HOLD"), "On Hold");
+  assert.equal(formatWatchStatusLabel("PLAN_TO_WATCH"), "Plan to Watch");
+  const sortedMALStatuses = sortStatusDistribution([
+    { status: "DROPPED", amount: 5 },
+    { status: "ON_HOLD", amount: 10 },
+    { status: "PLAN_TO_WATCH", amount: 30 },
+    { status: "WATCHING", amount: 20 },
+    { status: "COMPLETED", amount: 100 },
+  ]);
+  assert.deepEqual(
+    sortedMALStatuses.map((s) => s.status),
+    ["COMPLETED", "WATCHING", "PLAN_TO_WATCH", "ON_HOLD", "DROPPED"],
+  );
+  assert.equal(
+    formatShowScoreBadge(8.62, 10, "MyAnimeList"),
+    "8.62/10 MyAnimeList",
+  );
+
+  // 3. MAL relation sorting preserves native MAL relations.
+  const { anime: malRels } = partitionAndSortRelations([
+    { id: "3", title: "Side", relation: "SIDE_STORY", mediaType: "ANIME" },
+    { id: "2", title: "Parent", relation: "PARENT_STORY", mediaType: "ANIME" },
+    { id: "1", title: "Sequel", relation: "SEQUEL", mediaType: "ANIME" },
+    { id: "0", title: "Prequel", relation: "PREQUEL", mediaType: "ANIME" },
+  ]);
+  assert.deepEqual(
+    malRels.map((r) => r.id),
+    ["0", "1", "2", "3"],
+  );
+
+  // 4. MAL Episodes tab shows no misleading numeric count pill while AniList/TVmaze/TMDB preserve theirs.
+  const malDetails = {
+    provider: "MyAnimeList",
+    episodes: 24,
+    attribution: {
+      sections: {
+        overview: { supported: true },
+        episodes: { supported: false },
+        characters: { supported: false },
+        staff: { supported: false },
+        related: { supported: true },
+        statistics: { supported: true },
+      },
+    },
+  };
+  assert.equal(showSectionSupported(malDetails, "overview"), true);
+  assert.equal(showSectionSupported(malDetails, "episodes"), false);
+  assert.equal(showSectionSupported(malDetails, "characters"), false);
+  assert.equal(showSectionSupported(malDetails, "staff"), false);
+  assert.equal(showSectionSupported(malDetails, "related"), true);
+  assert.equal(showSectionSupported(malDetails, "statistics"), true);
+  assert.equal(resolveEpisodesTabBadgeCount(malDetails), 0);
+  assert.equal(
+    resolveEpisodesTabBadgeCount({
+      provider: "AniList",
+      episodes: 24,
+    }),
+    24,
+  );
+
+  // 5. Strict no-store entry clearing removes only target provider entries while preserving others.
+  const mixedEntries = {
+    "anilist:40748": { id: "40748", provider: "AniList" },
+    "tvmaze:40748": { id: "40748", provider: "TVmaze" },
+    "myanimelist:40748": { id: "40748", provider: "MyAnimeList" },
+    "myanimelist:51009": { id: "51009", provider: "MyAnimeList" },
+  };
+  const cleared = clearShowEntriesForProvider(mixedEntries, "myanimelist");
+  assert.deepEqual(Object.keys(cleared).sort(), [
+    "anilist:40748",
+    "tvmaze:40748",
+  ]);
+  assert.equal(
+    clearShowEntriesForProvider(cleared, "myanimelist"),
+    cleared,
+    "no-op clear keeps reference equality",
+  );
+
+  // 6. Frontend credential-epoch + request-ID + open-state rejection guards (Safeguard A).
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 5,
+      responseRequestId: 5,
+      provider: "MyAnimeList",
+      activeCredentialEpoch: 2,
+      responseCredentialEpoch: 2,
+    }),
+    true,
+  );
+  // Stale response after Settings credential rotation while open:
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 5,
+      responseRequestId: 5,
+      provider: "MyAnimeList",
+      activeCredentialEpoch: 3,
+      responseCredentialEpoch: 2,
+    }),
+    false,
+  );
+  // Stale response after Force Refresh bumped activeRequestId:
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 6,
+      responseRequestId: 5,
+      provider: "MyAnimeList",
+      activeCredentialEpoch: 2,
+      responseCredentialEpoch: 2,
+    }),
+    false,
+  );
+  // Response arriving after dialog closed:
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: false,
+      activeRequestId: 5,
+      responseRequestId: 5,
+      provider: "MyAnimeList",
+      activeCredentialEpoch: 2,
+      responseCredentialEpoch: 2,
+    }),
+    false,
+  );
+});
+
+test("Show Details retry-in-place state preservation, unloaded error pruning, and error classification", () => {
+  // 1. Retrying from a preload error preserves detailsError & keeps details=null so Try again never flashes skeletons.
+  const erroredEntry = {
+    id: "40748",
+    provider: "MyAnimeList",
+    detailsStatus: "error",
+    details: null,
+    detailsError: "MyAnimeList show details: Client ID is required",
+    detailsRequestId: 4,
+    characters: { status: "idle", items: [] },
+    staff: { status: "idle", items: [] },
+    episodesBySeason: {},
+  };
+  const retryingEntry = beginShowDetailsLoad(erroredEntry, 5, true);
+  assert.equal(retryingEntry.detailsStatus, "loading");
+  assert.equal(retryingEntry.details, null);
+  assert.equal(
+    retryingEntry.detailsError,
+    "MyAnimeList show details: Client ID is required",
+  );
+  assert.equal(retryingEntry.detailsRequestId, 5);
+  assert.equal(retryingEntry.provider, "MyAnimeList");
+
+  // Refreshing a loaded show still clears stale refresh error banner while keeping loaded details visible.
+  const loadedWithRefreshError = {
+    ...erroredEntry,
+    details: { id: "40748", title: "Jujutsu Kaisen" },
+    detailsError: "MyAnimeList show details returned HTTP 429",
+  };
+  const refreshingLoaded = beginShowDetailsLoad(
+    loadedWithRefreshError,
+    6,
+    true,
+  );
+  assert.equal(refreshingLoaded.detailsStatus, "loading");
+  assert.equal(refreshingLoaded.detailsError, "");
+  assert.equal(refreshingLoaded.details.title, "Jujutsu Kaisen");
+
+  // 2. pruneUnloadedShowErrors removes failed unloaded entries on dialog close while keeping ready entries intact.
+  const mixed = {
+    "anilist:1": { detailsStatus: "ready", details: { id: "1" } },
+    "anilist:2": {
+      detailsStatus: "error",
+      details: null,
+      detailsError: "Timeout",
+    },
+  };
+  const pruned = pruneUnloadedShowErrors(mixed);
+  assert.deepEqual(Object.keys(pruned), ["anilist:1"]);
+  assert.equal(pruneUnloadedShowErrors(pruned), pruned);
+
+  // 3. Error classification & prefix stripping across providers.
+  assert.equal(providerCredentialKeyForShow("MyAnimeList"), "mal");
+  assert.equal(providerCredentialKeyForShow("TheMovieDB"), "tmdb");
+  assert.equal(providerCredentialKeyForShow("AniList"), null);
+
+  const missingMal = classifyShowDetailsError(
+    "MyAnimeList show details: Client ID is required",
+    "MyAnimeList",
+  );
+  assert.equal(missingMal.kind, "missing-credentials");
+  assert.equal(missingMal.title, "MyAnimeList Client ID required");
+  assert.equal(missingMal.detail, "");
+  assert.equal(missingMal.canConfigureSettings, true);
+
+  const rejectedMal = classifyShowDetailsError(
+    "MyAnimeList show details returned HTTP 401: invalid token",
+    "MyAnimeList",
+  );
+  assert.equal(rejectedMal.kind, "invalid-credentials");
+  assert.equal(rejectedMal.canConfigureSettings, true);
+  assert.equal(
+    rejectedMal.detail,
+    "MyAnimeList returned HTTP 401: invalid token",
+  );
+
+  const rateLimited = classifyShowDetailsError(
+    "AniList show details returned HTTP 429: Wait 18s",
+    "AniList",
+  );
+  assert.equal(rateLimited.kind, "rate-limited");
+  assert.equal(rateLimited.canConfigureSettings, false);
+
+  const notFound = classifyShowDetailsError(
+    "TVmaze show details returned HTTP 404: Not Found",
+    "TVmaze",
+  );
+  assert.equal(notFound.kind, "not-found");
+  assert.equal(
+    formatCleanShowDetailsError(
+      "TheMovieDB show details: invalid ID",
+      "TheMovieDB",
+    ),
+    "invalid ID",
+  );
+
+  // 4. Initial skeleton delay & calm 350ms retry feedback hold (no 1ms blink, clears immediately when details load).
+  assert.equal(SHOW_DETAILS_BUSY_DELAY_MS, 150);
+  assert.equal(resolveDelayedShowDetailsBusy(true, false), false);
+  assert.equal(resolveDelayedShowDetailsBusy(false, true), false);
+  assert.equal(resolveDelayedShowDetailsBusy(true, true), true);
+
+  assert.equal(SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS, 350);
+  assert.equal(
+    resolveShowDetailsRetryBusy({
+      retrying: true,
+      feedbackHoldActive: true,
+      hasDetails: false,
+    }),
+    true,
+  );
+  assert.equal(
+    resolveShowDetailsRetryBusy({
+      retrying: false,
+      feedbackHoldActive: true,
+      hasDetails: false,
+    }),
+    true,
+  );
+  assert.equal(
+    resolveShowDetailsRetryBusy({
+      retrying: true,
+      feedbackHoldActive: false,
+      hasDetails: false,
+    }),
+    true,
+  );
+  assert.equal(
+    resolveShowDetailsRetryBusy({
+      retrying: false,
+      feedbackHoldActive: false,
+      hasDetails: false,
+    }),
+    false,
+  );
+  assert.equal(
+    resolveShowDetailsRetryBusy({
+      retrying: true,
+      feedbackHoldActive: true,
+      hasDetails: true,
+    }),
+    false,
   );
 });

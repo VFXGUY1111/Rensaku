@@ -214,15 +214,22 @@ export function ShowDetailsEpisodesTab({
   }, [shouldScheduleSpinner, selectedSeason, details.provider, details.id]);
 
   if (!isAniList) {
+    const isMyAnimeList = details.provider.toLowerCase() === "myanimelist";
+    const malEntryUrl = safeShowHttpsUrl(details.url);
     const nativeEpisodes = episodesState?.items ?? [];
 
-    const nativeEpisodeCountText = resolveSeasonSummaryEpisodeText(
-      details,
-      activeSeasonSummary,
-      episodesState,
-      undefined,
-      episodesRequestExpected,
-    );
+    const nativeEpisodeCountText =
+      !episodesSupported && !activeSeasonSummary
+        ? details.episodes && details.episodes > 0
+          ? String(details.episodes)
+          : "Unknown"
+        : resolveSeasonSummaryEpisodeText(
+            details,
+            activeSeasonSummary,
+            episodesState,
+            undefined,
+            episodesRequestExpected,
+          );
     const seasonTitle = activeSeasonSummary?.name?.trim()
       ? activeSeasonSummary.name
       : selectedSeason > 0
@@ -355,7 +362,9 @@ export function ShowDetailsEpisodesTab({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex flex-col gap-0.5">
               <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
-                {seasonTitle} Episodes
+                {!episodesSupported || seasonTitle === "Episodes"
+                  ? "Total Episodes"
+                  : `${seasonTitle} Episodes`}
               </span>
               <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
                 {nativeEpisodeCountText}
@@ -377,10 +386,14 @@ export function ShowDetailsEpisodesTab({
 
             <div className="flex flex-col gap-0.5">
               <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
-                Broadcast Window
+                {!episodesSupported && details.schedule
+                  ? "Broadcast Schedule"
+                  : "Broadcast Window"}
               </span>
               <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
-                {seasonAired || airedRange || "Unavailable"}
+                {!episodesSupported && details.schedule
+                  ? details.schedule
+                  : seasonAired || airedRange || "Unavailable"}
               </strong>
             </div>
 
@@ -406,13 +419,51 @@ export function ShowDetailsEpisodesTab({
             <Film className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
             <div className="flex flex-col gap-1.5">
               <h3 className="text-[13.5px] font-[650] text-[var(--text)]">
-                Episode Listings Unavailable
+                {isMyAnimeList
+                  ? "Episode Titles Unavailable from MyAnimeList"
+                  : "Episode Listings Unavailable"}
               </h3>
-              <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
-                {details.provider} does not provide episode entries for this
-                title. Browsing Show Details never modifies Rensaku&apos;s
-                selected metadata, season focus, imported files, or Undo state.
-              </p>
+              {isMyAnimeList ? (
+                <>
+                  <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
+                    MyAnimeList&apos;s official API v2 does not provide the
+                    episode-title directory displayed on its website.
+                    {airedRange ? ` Aired ${airedRange}.` : ""}
+                  </p>
+                  <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
+                    Rensaku supports verified{" "}
+                    <strong className="text-[var(--secondary)]">TVmaze</strong>{" "}
+                    episode-title fallback for renaming through the
+                    sidebar&apos;s{" "}
+                    <strong className="text-[var(--secondary)]">
+                      Load episode titles
+                    </strong>{" "}
+                    workflow (episode numbering and season structures may differ
+                    between providers). Browsing Show Details never modifies
+                    selected metadata, season focus, imported files, or Undo
+                    state.
+                  </p>
+                  {malEntryUrl ? (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => BrowserOpenURL(malEntryUrl)}
+                        className="sd-btn"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Open on MyAnimeList
+                      </button>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
+                  {details.provider} does not provide episode entries for this
+                  title. Browsing Show Details never modifies Rensaku&apos;s
+                  selected metadata, season focus, imported files, or Undo
+                  state.
+                </p>
+              )}
             </div>
           </div>
         ) : nativeEpisodes.length > 0 ? (

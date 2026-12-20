@@ -460,3 +460,90 @@ export function isShowDetailsSupportedForHit(
     supportsShowDetails?: boolean;
   }>,
 ): boolean;
+export function resolveEpisodesTabBadgeCount(
+  details?: {
+    status?: string;
+    episodes?: number;
+    format?: string;
+    provider?: string;
+    attribution?: { sections?: Record<string, { supported?: boolean }> };
+    seasons?: Array<{
+      episodeCount?: number;
+      episodeCountProvisional?: boolean;
+    }>;
+    streamingEpisodes?: unknown[];
+    airingSchedule?: unknown[];
+  } | null,
+): number;
+export function clearShowEntriesForProvider<T extends Record<string, unknown>>(
+  entries: T,
+  provider: string,
+): T;
+export function canAcceptShowDetailsResponse(options?: {
+  open?: boolean;
+  activeRequestId?: number;
+  responseRequestId?: number;
+  provider?: string;
+  activeCredentialEpoch?: number;
+  responseCredentialEpoch?: number;
+}): boolean;
+export type ShowDetailsErrorKind =
+  | "missing-credentials"
+  | "invalid-credentials"
+  | "rate-limited"
+  | "not-found"
+  | "load-failed";
+
+export type ShowDetailsErrorClassification = {
+  kind: ShowDetailsErrorKind;
+  title: string;
+  subtitle: string;
+  summary: string;
+  detail: string;
+  canConfigureSettings: boolean;
+};
+
+export function beginShowDetailsLoad<
+  T extends {
+    id: string;
+    detailsStatus: "idle" | "loading" | "ready" | "error";
+    details: unknown;
+    detailsError: string;
+    detailsRequestId: number;
+    characters: unknown;
+    staff: unknown;
+  },
+>(entry: T | null | undefined, requestId: number, forceRefresh?: boolean): T;
+
+export function pruneUnloadedShowErrors<
+  T extends Record<string, { details?: unknown; detailsStatus?: string }>,
+>(entries: T): T;
+
+export function providerCredentialKeyForShow(
+  providerName?: string | null,
+): "mal" | "tmdb" | "tvdb" | "omdb" | "anidb" | null;
+
+export function formatCleanShowDetailsError(
+  rawError?: string | null,
+  providerName?: string | null,
+): string;
+
+export function classifyShowDetailsError(
+  rawError?: string | null,
+  providerName?: string | null,
+): ShowDetailsErrorClassification;
+
+export const SHOW_DETAILS_BUSY_DELAY_MS: number;
+
+export function resolveDelayedShowDetailsBusy(
+  active?: boolean,
+  delayElapsed?: boolean,
+): boolean;
+
+export const SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS: number;
+
+export function resolveShowDetailsRetryBusy(options?: {
+  retrying?: boolean;
+  feedbackHoldActive?: boolean;
+  hasDetails?: boolean;
+}): boolean;

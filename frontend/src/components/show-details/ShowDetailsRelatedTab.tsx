@@ -63,7 +63,8 @@ export function ShowDetailsRelatedTab({ details, onNavigateAnime }: Props) {
           </div>
         ) : (
           <p className="text-[12.5px] text-[var(--muted)]">
-            No related anime entries were listed on AniList.
+            No related anime entries were listed on{" "}
+            {details.provider || "this provider"}.
           </p>
         )}
       </section>

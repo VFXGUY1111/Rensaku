@@ -18,8 +18,11 @@ type Props = {
 const STATUS_COLORS: Record<string, string> = {
   COMPLETED: "color-mix(in srgb, #22c55e 78%, var(--accent))",
   CURRENT: "var(--accent)",
+  WATCHING: "var(--accent)",
   PLANNING: "color-mix(in srgb, #60a5fa 75%, var(--secondary))",
+  PLAN_TO_WATCH: "color-mix(in srgb, #60a5fa 75%, var(--secondary))",
   PAUSED: "color-mix(in srgb, #f59e0b 80%, var(--secondary))",
+  ON_HOLD: "color-mix(in srgb, #f59e0b 80%, var(--secondary))",
   DROPPED: "color-mix(in srgb, #ef4444 76%, var(--secondary))",
   REPEATING: "color-mix(in srgb, #a855f7 74%, var(--secondary))",
 };
@@ -57,122 +60,132 @@ export function ShowDetailsSourcesTab({ details }: Props) {
 
   const providerName = details.provider || "AniList";
   const isAniList = providerName.toLowerCase() === "anilist";
+  const isMyAnimeList = providerName.toLowerCase() === "myanimelist";
   const isTMDB = providerName.toLowerCase() === "themoviedb";
   const hasEndorsementInLicenseNote = /endorsed/i.test(
     details.attribution?.licenseNote || "",
   );
   const hasExternalLinks =
     linkGroups.official.length > 0 || streamingAndCommunity.length > 0;
-  const showExternalSection = isAniList || hasExternalLinks;
+  const showScoreSection = isAniList || scores.length > 0;
+  const showRankingsSection = isAniList || rankings.length > 0;
+  const showExternalSection =
+    isAniList || rankings.length > 0 || hasExternalLinks;
   const providerUrl = safeShowHttpsUrl(details.url);
   const attribution = details.attribution;
   const malUrl =
-    details.idMal && details.idMal > 0
+    !isMyAnimeList && details.idMal && details.idMal > 0
       ? `https://myanimelist.net/anime/${details.idMal}`
       : undefined;
 
   return (
     <div className="flex flex-col gap-5">
       {scores.length > 0 || statuses.length > 0 ? (
-        <div className="grid gap-5 md:grid-cols-2">
-          <section className="flex flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-                Score Distribution
-              </h3>
-              <span
-                aria-live="polite"
-                className={`text-[11.5px] font-[600] tabular-nums ${
-                  inspectedScore
-                    ? "text-[var(--secondary)]"
-                    : "text-[var(--muted)]"
-                }`}
-              >
-                {inspectedScore ? (
-                  <>
-                    Score {inspectedScore.score}:{" "}
-                    <strong className="font-[650] text-[var(--text)]">
-                      {inspectedScore.amount.toLocaleString()}
-                    </strong>
-                    {totalScoreVotes > 0
-                      ? ` (${Math.round((inspectedScore.amount / totalScoreVotes) * 100)}%)`
-                      : ""}
-                  </>
-                ) : details.score ? (
-                  <>
-                    Avg {details.score}%
-                    {details.meanScore ? ` · Mean ${details.meanScore}%` : ""}
-                  </>
-                ) : null}
-              </span>
-            </div>
-            {scores.length > 0 && maxScoreCount > 0 ? (
-              <div
-                role="list"
-                aria-label="Community score distribution"
-                className="grid h-[126px] items-end gap-1.5 pt-2 tabular-nums"
-                style={{
-                  gridTemplateColumns: `repeat(${scores.length}, minmax(0, 1fr))`,
-                }}
-              >
-                {scores.map((bucket) => {
-                  const pct = Math.max(
-                    6,
-                    Math.round((bucket.amount / maxScoreCount) * 100),
-                  );
-                  const sharePct =
-                    totalScoreVotes > 0
-                      ? Math.round((bucket.amount / totalScoreVotes) * 100)
-                      : null;
-                  const barLabel = `Score ${bucket.score}: ${bucket.amount.toLocaleString()} user${bucket.amount === 1 ? "" : "s"}${sharePct !== null ? ` (${sharePct}%)` : ""}`;
-                  return (
-                    <div
-                      key={bucket.score}
-                      role="listitem"
-                      tabIndex={0}
-                      aria-label={barLabel}
-                      title={barLabel}
-                      onMouseEnter={() => setInspectedScore(bucket)}
-                      onMouseLeave={() =>
-                        setInspectedScore((cur) =>
-                          cur?.score === bucket.score ? null : cur,
-                        )
-                      }
-                      onFocus={() => setInspectedScore(bucket)}
-                      onBlur={() =>
-                        setInspectedScore((cur) =>
-                          cur?.score === bucket.score ? null : cur,
-                        )
-                      }
-                      className="flex h-full flex-col items-center justify-end gap-1.5 rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                    >
-                      <div className="flex w-full flex-1 items-end">
-                        <div
-                          aria-hidden="true"
-                          className="w-full rounded-t-[4px]"
-                          style={{
-                            height: `${pct}%`,
-                            background:
-                              "color-mix(in srgb, var(--accent) 72%, var(--surface))",
-                          }}
-                        />
-                      </div>
-                      <span
-                        aria-hidden="true"
-                        className="text-[10px] font-[600] text-[var(--muted)]"
-                      >
-                        {bucket.score}
-                      </span>
-                    </div>
-                  );
-                })}
+        <div
+          className={
+            showScoreSection ? "grid gap-5 md:grid-cols-2" : "grid gap-5"
+          }
+        >
+          {showScoreSection ? (
+            <section className="flex flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+                  Score Distribution
+                </h3>
+                <span
+                  aria-live="polite"
+                  className={`text-[11.5px] font-[600] tabular-nums ${
+                    inspectedScore
+                      ? "text-[var(--secondary)]"
+                      : "text-[var(--muted)]"
+                  }`}
+                >
+                  {inspectedScore ? (
+                    <>
+                      Score {inspectedScore.score}:{" "}
+                      <strong className="font-[650] text-[var(--text)]">
+                        {inspectedScore.amount.toLocaleString()}
+                      </strong>
+                      {totalScoreVotes > 0
+                        ? ` (${Math.round((inspectedScore.amount / totalScoreVotes) * 100)}%)`
+                        : ""}
+                    </>
+                  ) : details.score ? (
+                    <>
+                      Avg {details.score}%
+                      {details.meanScore ? ` · Mean ${details.meanScore}%` : ""}
+                    </>
+                  ) : null}
+                </span>
               </div>
-            ) : (
-              <p className="text-[12px] text-[var(--muted)]">
-                No score distribution available.
-              </p>
-            )}
-          </section>
+              {scores.length > 0 && maxScoreCount > 0 ? (
+                <div
+                  role="list"
+                  aria-label="Community score distribution"
+                  className="grid h-[126px] items-end gap-1.5 pt-2 tabular-nums"
+                  style={{
+                    gridTemplateColumns: `repeat(${scores.length}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {scores.map((bucket) => {
+                    const pct = Math.max(
+                      6,
+                      Math.round((bucket.amount / maxScoreCount) * 100),
+                    );
+                    const sharePct =
+                      totalScoreVotes > 0
+                        ? Math.round((bucket.amount / totalScoreVotes) * 100)
+                        : null;
+                    const barLabel = `Score ${bucket.score}: ${bucket.amount.toLocaleString()} user${bucket.amount === 1 ? "" : "s"}${sharePct !== null ? ` (${sharePct}%)` : ""}`;
+                    return (
+                      <div
+                        key={bucket.score}
+                        role="listitem"
+                        tabIndex={0}
+                        aria-label={barLabel}
+                        title={barLabel}
+                        onMouseEnter={() => setInspectedScore(bucket)}
+                        onMouseLeave={() =>
+                          setInspectedScore((cur) =>
+                            cur?.score === bucket.score ? null : cur,
+                          )
+                        }
+                        onFocus={() => setInspectedScore(bucket)}
+                        onBlur={() =>
+                          setInspectedScore((cur) =>
+                            cur?.score === bucket.score ? null : cur,
+                          )
+                        }
+                        className="flex h-full flex-col items-center justify-end gap-1.5 rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      >
+                        <div className="flex w-full flex-1 items-end">
+                          <div
+                            aria-hidden="true"
+                            className="w-full rounded-t-[4px]"
+                            style={{
+                              height: `${pct}%`,
+                              background:
+                                "color-mix(in srgb, var(--accent) 72%, var(--surface))",
+                            }}
+                          />
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className="text-[10px] font-[600] text-[var(--muted)]"
+                        >
+                          {bucket.score}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[12px] text-[var(--muted)]">
+                  No score distribution available.
+                </p>
+              )}
+            </section>
+          ) : null}
 
           <section className="flex flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex items-baseline justify-between gap-2">
@@ -278,7 +291,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
             Metadata shown in this window is provided by{" "}
             <strong className="text-[var(--text)]">{providerName}</strong> (ID{" "}
             <code>{details.id}</code>
-            {details.idMal ? (
+            {!isMyAnimeList && details.idMal ? (
               <>
                 {" "}
                 · MyAnimeList ID <code>{details.idMal}</code>
@@ -353,11 +366,13 @@ export function ShowDetailsSourcesTab({ details }: Props) {
         {showExternalSection ? (
           <section className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-              {isAniList
+              {showRankingsSection && (isAniList || hasExternalLinks)
                 ? "Rankings & External Resources"
-                : "External Resources"}
+                : showRankingsSection
+                  ? `${providerName} Rankings`
+                  : "External Resources"}
             </h3>
-            {isAniList ? (
+            {showRankingsSection ? (
               rankings.length > 0 ? (
                 <div className="flex flex-col gap-2 tabular-nums">
                   {rankings.map((rk, idx) => {
@@ -379,7 +394,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
                 </div>
               ) : (
                 <p className="text-[12px] text-[var(--muted)]">
-                  No AniList rankings recorded.
+                  No {providerName} rankings recorded.
                 </p>
               )
             ) : null}

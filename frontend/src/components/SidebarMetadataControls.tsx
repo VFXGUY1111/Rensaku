@@ -22,6 +22,7 @@ type SidebarMetadataControlsProps = {
   selectedHit: Hit | null;
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
+  malCredentialEpoch?: number;
   applyingHit: Hit | null;
   loadingTitles: boolean;
   loadingElapsedSeconds: number;
@@ -53,6 +54,7 @@ export function SidebarMetadataControls({
   selectedHit,
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
+  malCredentialEpoch = 0,
   applyingHit,
   loadingTitles,
   loadingElapsedSeconds,
@@ -139,6 +141,8 @@ export function SidebarMetadataControls({
         )}
         focusedSeason={focusedSeason}
         focusedEpisodeGroupId={focusedEpisodeGroupId}
+        malCredentialEpoch={malCredentialEpoch}
+        onOpenProviderSettings={onOpenProviderSettings}
         onChange={onSelectedMetadataChange}
       />
       <div className="flex w-full min-w-0 items-stretch gap-[7px]">

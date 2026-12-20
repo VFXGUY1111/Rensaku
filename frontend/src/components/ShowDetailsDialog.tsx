@@ -1,20 +1,29 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
+  AlertCircle,
   BookOpen,
   Clapperboard,
+  Clock,
   Info,
+  KeyRound,
   Layers,
   RefreshCw,
+  Settings,
   Tv,
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { metadata } from "../wailsjs/wailsjs/go/models";
+import type { CredentialKey } from "../types/settings";
 import {
   beginEpisodesRequest,
   beginPeopleRequest,
+  beginShowDetailsLoad,
+  canAcceptShowDetailsResponse,
+  classifyShowDetailsError,
+  clearShowEntriesForProvider,
   cancelPendingPeopleRequest,
   completeEpisodesRequest,
   completePeopleRequest,
@@ -22,11 +31,16 @@ import {
   createEmptyProviderShowEntry,
   failEpisodesRequest,
   failPeopleRequest,
+  formatCleanShowDetailsError,
   pickInitialShowSeason,
   popShowNav,
+  providerCredentialKeyForShow,
+  pruneUnloadedShowErrors,
   pushProviderShowNav,
-  resetEntryForRefresh,
-  resolveEpisodesTabCount,
+  resolveEpisodesTabBadgeCount,
+  resolveShowDetailsRetryBusy,
+  SHOW_DETAILS_BUSY_DELAY_MS,
+  SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS,
   retryPeoplePageTarget,
   showEntryKey,
   showPeopleLabels,
@@ -105,6 +119,8 @@ export function ShowDetailsDialog({
   title,
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
+  malCredentialEpoch = 0,
+  onOpenProviderSettings,
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
@@ -113,6 +129,8 @@ export function ShowDetailsDialog({
   title: string;
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
+  malCredentialEpoch?: number;
+  onOpenProviderSettings?: (credential: CredentialKey) => void;
 }) {
   const [navStack, setNavStack] = useState<ProviderShowNavEntry[]>(() =>
     id ? [{ provider, id, title }] : [],
@@ -172,6 +190,9 @@ export function ShowDetailsDialog({
   episodeGroupsCacheRef.current = episodeGroupsCache;
   const openRef = useRef<boolean>(open);
   openRef.current = open;
+  const malCredentialEpochRef = useRef<number>(malCredentialEpoch);
+  malCredentialEpochRef.current = malCredentialEpoch;
+  const prevMalCredentialEpochRef = useRef<number>(malCredentialEpoch);
 
   const activeEntry = useMemo(
     () =>
@@ -213,6 +234,7 @@ export function ShowDetailsDialog({
       }
 
       const reqId = ++requestCounterRef.current;
+      const capturedMalEpoch = malCredentialEpochRef.current;
       const base =
         existing ??
         createEmptyProviderShowEntry<
@@ -220,20 +242,14 @@ export function ShowDetailsDialog({
           metadata.ShowPerson,
           metadata.ShowEpisode
         >(targetProvider, targetId);
-      const nextEntry = forceRefresh
-        ? {
-            ...resetEntryForRefresh(base, reqId),
-            provider: targetProvider,
-            episodesBySeason: cancelPendingEpisodesBySeason(
-              base.episodesBySeason,
-            ),
-          }
-        : {
-            ...base,
-            detailsStatus: "loading" as const,
-            detailsError: "",
-            detailsRequestId: reqId,
-          };
+      const startedBase = beginShowDetailsLoad(base, reqId, forceRefresh);
+      const nextEntry: EntryMap[string] = {
+        ...startedBase,
+        provider: targetProvider,
+        episodesBySeason: forceRefresh
+          ? cancelPendingEpisodesBySeason(base.episodesBySeason)
+          : base.episodesBySeason,
+      };
       entriesRef.current = { ...entriesRef.current, [targetKey]: nextEntry };
       setEntries((prev) => {
         const cur = prev[targetKey];
@@ -245,20 +261,18 @@ export function ShowDetailsDialog({
             metadata.ShowPerson,
             metadata.ShowEpisode
           >(targetProvider, targetId);
-        const updated = forceRefresh
-          ? {
-              ...resetEntryForRefresh(latestBase, reqId),
-              provider: targetProvider,
-              episodesBySeason: cancelPendingEpisodesBySeason(
-                latestBase.episodesBySeason,
-              ),
-            }
-          : {
-              ...latestBase,
-              detailsStatus: "loading" as const,
-              detailsError: "",
-              detailsRequestId: reqId,
-            };
+        const latestStarted = beginShowDetailsLoad(
+          latestBase,
+          reqId,
+          forceRefresh,
+        );
+        const updated: EntryMap[string] = {
+          ...latestStarted,
+          provider: targetProvider,
+          episodesBySeason: forceRefresh
+            ? cancelPendingEpisodesBySeason(latestBase.episodesBySeason)
+            : latestBase.episodesBySeason,
+        };
         return { ...prev, [targetKey]: updated };
       });
 
@@ -266,9 +280,33 @@ export function ShowDetailsDialog({
         .showDetails(targetProvider, targetId, forceRefresh)
         .then((result) => {
           if (!mountedRef.current || !openRef.current) return;
+          if (
+            !canAcceptShowDetailsResponse({
+              open: openRef.current,
+              activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
+              responseRequestId: reqId,
+              provider: targetProvider,
+              activeCredentialEpoch: malCredentialEpochRef.current,
+              responseCredentialEpoch: capturedMalEpoch,
+            })
+          ) {
+            return;
+          }
           setEntries((prev) => {
             const cur = prev[targetKey];
-            if (!cur || cur.detailsRequestId !== reqId) return prev;
+            if (
+              !cur ||
+              !canAcceptShowDetailsResponse({
+                open: openRef.current,
+                activeRequestId: cur.detailsRequestId,
+                responseRequestId: reqId,
+                provider: targetProvider,
+                activeCredentialEpoch: malCredentialEpochRef.current,
+                responseCredentialEpoch: capturedMalEpoch,
+              })
+            ) {
+              return prev;
+            }
             return {
               ...prev,
               [targetKey]: {
@@ -310,8 +348,14 @@ export function ShowDetailsDialog({
             };
           });
           if (
-            openRef.current &&
-            entriesRef.current[targetKey]?.detailsRequestId === reqId
+            canAcceptShowDetailsResponse({
+              open: openRef.current,
+              activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
+              responseRequestId: reqId,
+              provider: targetProvider,
+              activeCredentialEpoch: malCredentialEpochRef.current,
+              responseCredentialEpoch: capturedMalEpoch,
+            })
           ) {
             setNavStack((prev) =>
               updateProviderShowNavTitle(
@@ -325,10 +369,34 @@ export function ShowDetailsDialog({
         })
         .catch((reason: unknown) => {
           if (!mountedRef.current || !openRef.current) return;
+          if (
+            !canAcceptShowDetailsResponse({
+              open: openRef.current,
+              activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
+              responseRequestId: reqId,
+              provider: targetProvider,
+              activeCredentialEpoch: malCredentialEpochRef.current,
+              responseCredentialEpoch: capturedMalEpoch,
+            })
+          ) {
+            return;
+          }
           const errText = messageFromError(reason);
           setEntries((prev) => {
             const cur = prev[targetKey];
-            if (!cur || cur.detailsRequestId !== reqId) return prev;
+            if (
+              !cur ||
+              !canAcceptShowDetailsResponse({
+                open: openRef.current,
+                activeRequestId: cur.detailsRequestId,
+                responseRequestId: reqId,
+                provider: targetProvider,
+                activeCredentialEpoch: malCredentialEpochRef.current,
+                responseCredentialEpoch: capturedMalEpoch,
+              })
+            ) {
+              return prev;
+            }
             return {
               ...prev,
               [targetKey]: {
@@ -576,9 +644,21 @@ export function ShowDetailsDialog({
       episodeGroupRequestRef.current += 1;
       inFlightGroupRef.current = null;
       if (activeKey) cancelActivePeople(activeKey);
-      const nextEntries = clearAllTMDBShowEntries(entriesRef.current);
+      const nextEntries = pruneUnloadedShowErrors(
+        clearShowEntriesForProvider(
+          clearAllTMDBShowEntries(entriesRef.current),
+          "myanimelist",
+        ),
+      );
       entriesRef.current = nextEntries;
-      setEntries((prev) => clearAllTMDBShowEntries(prev));
+      setEntries((prev) =>
+        pruneUnloadedShowErrors(
+          clearShowEntriesForProvider(
+            clearAllTMDBShowEntries(prev),
+            "myanimelist",
+          ),
+        ),
+      );
       const nextGroups = clearAllTMDBEpisodeGroupsCache(
         episodeGroupsCacheRef.current,
       );
@@ -611,11 +691,28 @@ export function ShowDetailsDialog({
         episodeGroupsCacheRef.current = nextGroups;
         setEpisodeGroupsCache((prev) => clearAllTMDBEpisodeGroupsCache(prev));
         if (id) loadDetailsFor(provider, id, false, true);
+      } else if (justOpened && provider.toLowerCase() === "myanimelist") {
+        const nextEntries = clearShowEntriesForProvider(
+          entriesRef.current,
+          "myanimelist",
+        );
+        entriesRef.current = nextEntries;
+        setEntries((prev) => clearShowEntriesForProvider(prev, "myanimelist"));
+        if (id) loadDetailsFor(provider, id, false, true);
       } else {
-        if (rootChangedWhileOpen)
+        if (rootChangedWhileOpen) {
+          const nextEntries = clearShowEntriesForProvider(
+            entriesRef.current,
+            "myanimelist",
+          );
+          entriesRef.current = nextEntries;
+          setEntries((prev) =>
+            clearShowEntriesForProvider(prev, "myanimelist"),
+          );
           setEpisodeGroupsCache((prev) =>
             clearEpisodeGroupsCacheForShow(prev, incomingKey),
           );
+        }
         if (id) loadDetailsFor(provider, id, false);
       }
       return;
@@ -636,6 +733,25 @@ export function ShowDetailsDialog({
     loadDetailsFor,
     cancelActivePeople,
   ]);
+
+  useEffect(() => {
+    if (prevMalCredentialEpochRef.current === malCredentialEpoch) return;
+    prevMalCredentialEpochRef.current = malCredentialEpoch;
+    requestCounterRef.current += 1;
+    const nextEntries = clearShowEntriesForProvider(
+      entriesRef.current,
+      "myanimelist",
+    );
+    entriesRef.current = nextEntries;
+    setEntries((prev) => clearShowEntriesForProvider(prev, "myanimelist"));
+    if (
+      openRef.current &&
+      activeProvider.toLowerCase() === "myanimelist" &&
+      activeID
+    ) {
+      loadDetailsFor(activeProvider, activeID, true);
+    }
+  }, [malCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
 
   const activeGroupKey =
     activeKey && selectedEpisodeGroupId
@@ -871,20 +987,90 @@ export function ShowDetailsDialog({
   ]);
 
   const details = effectiveDetails ?? null;
-  const isInitialLoading = activeEntry?.detailsStatus === "loading" && !details;
-  const isRefreshing = activeEntry?.detailsStatus === "loading" && !!details;
   const detailsError = activeEntry?.detailsError ?? "";
+  const hasPreloadError = !details && Boolean(detailsError);
+  const isInitialLoading =
+    activeEntry?.detailsStatus === "loading" && !details && !detailsError;
+  const isErrorRetrying =
+    hasPreloadError && activeEntry?.detailsStatus === "loading";
+  const isRefreshing = activeEntry?.detailsStatus === "loading" && !!details;
+
+  const [showInitialSkeleton, setShowInitialSkeleton] = useState(false);
+  useEffect(() => {
+    if (!open || !isInitialLoading) {
+      setShowInitialSkeleton(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowInitialSkeleton(true);
+    }, SHOW_DETAILS_BUSY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, isInitialLoading, activeKey]);
+
+  const [retryFeedbackHold, setRetryFeedbackHold] = useState(false);
+  const retryFeedbackTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (retryFeedbackTimerRef.current !== null) {
+      window.clearTimeout(retryFeedbackTimerRef.current);
+      retryFeedbackTimerRef.current = null;
+    }
+    setRetryFeedbackHold(false);
+  }, [open, activeKey]);
+  useEffect(() => {
+    if (details || !detailsError) {
+      if (retryFeedbackTimerRef.current !== null) {
+        window.clearTimeout(retryFeedbackTimerRef.current);
+        retryFeedbackTimerRef.current = null;
+      }
+      setRetryFeedbackHold(false);
+    }
+  }, [details, detailsError]);
+  useEffect(() => {
+    return () => {
+      if (retryFeedbackTimerRef.current !== null) {
+        window.clearTimeout(retryFeedbackTimerRef.current);
+        retryFeedbackTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const showErrorRetryBusy = resolveShowDetailsRetryBusy({
+    retrying: isErrorRetrying,
+    feedbackHoldActive: retryFeedbackHold,
+    hasDetails: Boolean(details),
+  });
+
+  const errorPresentation = useMemo(
+    () =>
+      detailsError
+        ? classifyShowDetailsError(detailsError, activeProvider)
+        : null,
+    [detailsError, activeProvider],
+  );
+  const providerCredentialKey = useMemo(
+    () => providerCredentialKeyForShow(activeProvider) as CredentialKey | null,
+    [activeProvider],
+  );
 
   const peopleLabels = useMemo(() => showPeopleLabels(details), [details]);
-  const showCastTab = !details || showSectionSupported(details, "characters");
-  const showCrewTab = !details || showSectionSupported(details, "staff");
+  const activeProviderLower = activeProvider.toLowerCase();
+  const showCastTab = details
+    ? showSectionSupported(details, "characters")
+    : activeProviderLower !== "myanimelist";
+  const showCrewTab = details
+    ? showSectionSupported(details, "staff")
+    : activeProviderLower !== "myanimelist";
   const showRelatedTab = !details || showSectionSupported(details, "related");
   const showStatsTab = details
     ? showSectionSupported(details, "statistics")
-    : activeProvider.toLowerCase() === "anilist";
+    : activeProviderLower === "anilist" ||
+      activeProviderLower === "myanimelist";
 
   useEffect(() => {
-    if (!details) return;
+    if (!details) {
+      if (tab !== "overview") setTab("overview");
+      return;
+    }
     if (
       (tab === "characters" && !showCastTab) ||
       (tab === "staff" && !showCrewTab) ||
@@ -957,6 +1143,22 @@ export function ShowDetailsDialog({
 
   const handleRefreshShow = () => {
     if (!activeID) return;
+    if (
+      entriesRef.current[activeKey]?.detailsStatus === "loading" ||
+      retryFeedbackHold
+    ) {
+      return;
+    }
+    if (!details && detailsError) {
+      if (retryFeedbackTimerRef.current !== null) {
+        window.clearTimeout(retryFeedbackTimerRef.current);
+      }
+      setRetryFeedbackHold(true);
+      retryFeedbackTimerRef.current = window.setTimeout(() => {
+        retryFeedbackTimerRef.current = null;
+        setRetryFeedbackHold(false);
+      }, SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS);
+    }
     episodeGroupRequestRef.current += 1;
     inFlightGroupRef.current = null;
     if (activeKey)
@@ -978,7 +1180,7 @@ export function ShowDetailsDialog({
   };
 
   const tabDefinitions = useMemo(() => {
-    const epCount = resolveEpisodesTabCount(details);
+    const epCount = resolveEpisodesTabBadgeCount(details);
     const exactChars =
       activeEntry?.characters.status === "ready" &&
       !activeEntry.characters.hasNextPage
@@ -1098,8 +1300,11 @@ export function ShowDetailsDialog({
             fallbackProvider={activeProvider}
             fallbackTitle={fallbackTitle}
             loading={
-              isInitialLoading || isRefreshing || isActiveEpisodesLoading
+              showInitialSkeleton || isRefreshing || isActiveEpisodesLoading
             }
+            showSkeleton={showInitialSkeleton}
+            hasError={hasPreloadError}
+            errorSubtitle={hasPreloadError ? errorPresentation?.subtitle : ""}
             backTarget={backTarget}
             onBack={handleBack}
             onRefresh={handleRefreshShow}
@@ -1118,8 +1323,8 @@ export function ShowDetailsDialog({
                 <Tabs.Trigger
                   key={key}
                   value={key}
-                  disabled={isInitialLoading}
-                  className="sd-tab"
+                  disabled={!details && key !== tab}
+                  className="sd-tab disabled:cursor-default! disabled:opacity-45!"
                 >
                   <Icon className="h-3.5 w-3.5" />
                   {label}
@@ -1136,7 +1341,10 @@ export function ShowDetailsDialog({
                   className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-2.5 text-[12px]"
                   role="alert"
                 >
-                  <span>Refresh failed: {detailsError}</span>
+                  <span>
+                    Refresh failed:{" "}
+                    {formatCleanShowDetailsError(detailsError, activeProvider)}
+                  </span>
                   <button
                     type="button"
                     onClick={handleRefreshShow}
@@ -1149,26 +1357,137 @@ export function ShowDetailsDialog({
               ) : null}
 
               {isInitialLoading ? (
-                <ShowDetailsSkeleton />
-              ) : !details && detailsError ? (
-                <div
-                  className="mx-auto my-8 flex max-w-[500px] flex-col items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center"
-                  role="alert"
-                >
-                  <strong className="text-[15px] font-[650] text-[var(--danger)]">
-                    Could not load Show Details
-                  </strong>
-                  <p className="text-[12.5px] leading-[1.55] text-[var(--muted)]">
-                    {detailsError}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleRefreshShow}
-                    className="sd-btn-accent mt-1"
+                showInitialSkeleton ? (
+                  <ShowDetailsSkeleton />
+                ) : null
+              ) : hasPreloadError && errorPresentation ? (
+                <div className="flex min-h-full items-center justify-center py-4">
+                  <div
+                    className="mx-auto flex w-full max-w-[520px] flex-col items-center gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-6 py-7 text-center shadow-[0_12px_34px_rgb(0_0_0/18%)]"
+                    role="alert"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Try again
-                  </button>
+                    <div
+                      className={`flex h-11 w-11 items-center justify-center rounded-full border ${
+                        errorPresentation.kind === "missing-credentials" ||
+                        errorPresentation.kind === "rate-limited"
+                          ? "border-[color-mix(in_srgb,#f59e0b_42%,var(--border))] bg-[color-mix(in_srgb,#f59e0b_12%,var(--panel))] text-[color-mix(in_srgb,#f59e0b_82%,var(--text))]"
+                          : "border-[color-mix(in_srgb,var(--danger)_38%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--panel))] text-[var(--danger)]"
+                      }`}
+                    >
+                      {errorPresentation.kind === "missing-credentials" ||
+                      errorPresentation.kind === "invalid-credentials" ? (
+                        <KeyRound className="h-5 w-5" />
+                      ) : errorPresentation.kind === "rate-limited" ? (
+                        <Clock className="h-5 w-5" />
+                      ) : (
+                        <AlertCircle className="h-5 w-5" />
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <strong className="text-[15.5px] font-[650] tracking-[-0.01em] text-[var(--text)]">
+                        {errorPresentation.title}
+                      </strong>
+                      <p className="max-w-[46ch] text-[12.5px] leading-[1.6] text-balance text-[var(--secondary)]">
+                        {errorPresentation.summary}
+                      </p>
+                    </div>
+
+                    {errorPresentation.detail ? (
+                      <div className="max-w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-1.5 text-[11.5px] leading-[1.45] break-words text-[var(--muted)]">
+                        {errorPresentation.detail}
+                      </div>
+                    ) : null}
+
+                    <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                      {errorPresentation.canConfigureSettings &&
+                      providerCredentialKey &&
+                      onOpenProviderSettings ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenChange(false);
+                              onOpenProviderSettings(providerCredentialKey);
+                            }}
+                            className="sd-btn-accent"
+                          >
+                            <Settings className="h-3.5 w-3.5" />
+                            Open {activeProvider} settings
+                          </button>
+                          <button
+                            type="button"
+                            disabled={showErrorRetryBusy}
+                            onClick={handleRefreshShow}
+                            className="sd-btn disabled:cursor-progress! disabled:opacity-90!"
+                          >
+                            <RefreshCw
+                              className={`h-3.5 w-3.5 ${showErrorRetryBusy ? "animate-spin motion-reduce:animate-none" : ""}`}
+                            />
+                            <span className="inline-grid place-items-center whitespace-nowrap">
+                              <span className="col-start-1 row-start-1">
+                                {showErrorRetryBusy
+                                  ? "Checking..."
+                                  : "Try again"}
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="invisible col-start-1 row-start-1"
+                              >
+                                Checking...
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="invisible col-start-1 row-start-1"
+                              >
+                                Try again
+                              </span>
+                            </span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={showErrorRetryBusy}
+                          onClick={handleRefreshShow}
+                          className="sd-btn-accent disabled:cursor-progress! disabled:opacity-90!"
+                        >
+                          <RefreshCw
+                            className={`h-3.5 w-3.5 ${showErrorRetryBusy ? "animate-spin motion-reduce:animate-none" : ""}`}
+                          />
+                          <span className="inline-grid place-items-center whitespace-nowrap">
+                            <span className="col-start-1 row-start-1">
+                              {showErrorRetryBusy ? "Retrying..." : "Try again"}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="invisible col-start-1 row-start-1"
+                            >
+                              Retrying...
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="invisible col-start-1 row-start-1"
+                            >
+                              Try again
+                            </span>
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenChange(false)}
+                        className="sd-btn"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    <p className="w-full border-t border-[var(--border)] pt-3 text-[11px] leading-[1.45] text-[var(--muted)]">
+                      Your selected metadata, season focus, imported files, and
+                      rename plan are unchanged.
+                    </p>
+                  </div>
                 </div>
               ) : details && activeEntry ? (
                 <>

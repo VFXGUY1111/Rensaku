@@ -5,6 +5,7 @@ import { BookOpen, Check, ChevronDown, Info, LoaderCircle } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import { ShowDetailsDialog } from "./ShowDetailsDialog";
 import { type Hit, productionSummary, releaseSummary } from "../types/metadata";
+import type { CredentialKey } from "../types/settings";
 import { isShowDetailsSupportedForHit } from "../utils/showDetails.js";
 
 type Props = {
@@ -16,6 +17,8 @@ type Props = {
   supportsShowDetails?: boolean;
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
+  malCredentialEpoch?: number;
+  onOpenProviderSettings?: (credential: CredentialKey) => void;
   onChange: (id: string) => void;
 };
 const OPEN_DELAY = 300;
@@ -62,6 +65,8 @@ export function SelectedMetadataPreview({
   supportsShowDetails: supportsShowDetailsProp,
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
+  malCredentialEpoch = 0,
+  onOpenProviderSettings,
   onChange,
   disabled = false,
 }: Props) {
@@ -318,6 +323,8 @@ export function SelectedMetadataPreview({
             title={selectedHit.title}
             focusedSeason={focusedSeason}
             focusedEpisodeGroupId={focusedEpisodeGroupId}
+            malCredentialEpoch={malCredentialEpoch}
+            onOpenProviderSettings={onOpenProviderSettings}
           />
         </>
       ) : null}

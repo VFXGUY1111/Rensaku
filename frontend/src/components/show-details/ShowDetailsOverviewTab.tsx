@@ -17,6 +17,7 @@ import {
   safeShowHttpsUrl,
   selectVisibleTags,
   splitSynopsisContent,
+  splitSynopsisParagraphs,
 } from "../../utils/showDetails.js";
 
 type Props = {
@@ -78,6 +79,7 @@ export function ShowDetailsOverviewTab({
   const providerUrl = safeShowHttpsUrl(details.url);
   const providerName = details.provider || "AniList";
   const isAniList = providerName.toLowerCase() === "anilist";
+  const isMyAnimeList = providerName.toLowerCase() === "myanimelist";
   const seasons = details.seasons ?? [];
   const networks = details.networks ?? [];
   const confirmedEpisodesCount = seasons.reduce(
@@ -90,9 +92,13 @@ export function ShowDetailsOverviewTab({
       ? `${confirmedEpisodesCount}+`
       : "Unknown";
   const malUrl =
-    details.idMal && details.idMal > 0
+    !isMyAnimeList && details.idMal && details.idMal > 0
       ? `https://myanimelist.net/anime/${details.idMal}`
       : undefined;
+  const backgroundParagraphs = useMemo(
+    () => splitSynopsisParagraphs(details.background),
+    [details.background],
+  );
 
   const featuredCast = details.featuredCharacters ?? [];
 
@@ -134,6 +140,19 @@ export function ShowDetailsOverviewTab({
             </p>
           )}
         </section>
+
+        {backgroundParagraphs.length > 0 ? (
+          <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-5">
+            <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+              Background
+            </h3>
+            <div className="flex max-w-[68ch] flex-col gap-3 text-[13px] leading-[1.64] text-[var(--secondary)]">
+              {backgroundParagraphs.map((para, idx) => (
+                <p key={idx}>{para}</p>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         {featuredCast.length > 0 ? (
           <section className="flex flex-col gap-3 border-t border-[var(--border)] pt-5">
@@ -496,6 +515,24 @@ export function ShowDetailsOverviewTab({
                 </dd>
               </>
             ) : null}
+
+            {details.rating ? (
+              <>
+                <dt className="text-[var(--muted)]">Rating</dt>
+                <dd className="text-right font-[550] text-[var(--text)]">
+                  {details.rating}
+                </dd>
+              </>
+            ) : null}
+
+            {details.scoringUsers ? (
+              <>
+                <dt className="text-[var(--muted)]">Scored By</dt>
+                <dd className="text-right font-[550] text-[var(--text)]">
+                  {details.scoringUsers.toLocaleString()} users
+                </dd>
+              </>
+            ) : null}
           </dl>
         </section>
 
@@ -604,7 +641,7 @@ export function ShowDetailsOverviewTab({
           <section className="flex flex-col gap-2.5 border-t border-[var(--border)] pt-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-                AniList Rankings
+                {providerName} Rankings
               </h3>
               {details.rankings.length > 3 ? (
                 <button

@@ -60,6 +60,7 @@ export const providers: Provider[] = [
   },
   {
     name: "MyAnimeList",
+    supportsShowDetails: true,
     category: "Anime metadata provider",
     domain: "myanimelist.net",
     brandColor: "#2e51a2",
@@ -73,30 +74,34 @@ export const providers: Provider[] = [
         supported: true,
       },
       { label: "Credential", value: "Client ID", supported: true },
-      { label: "Caching", value: "Standard", supported: true },
+      {
+        label: "Caching",
+        value: "Strict no-store (Show Details)",
+        supported: true,
+      },
     ],
     privacy:
-      "Rensaku sends the search title and the configured Client ID. Local filenames are not sent during metadata search.",
+      "Rensaku sends the search title, provider ID, and configured Client ID. Local filenames are not sent during metadata search.",
     cachePolicy:
-      "Metadata is retained only as needed by the active Rensaku workflow.",
+      "Full Show Details uses strict no-store behavior without persistent or Go session caching; transient dialog state clears when closed or when the Client ID changes.",
     note: "Official anime metadata with verified TVmaze episode titles",
     logo: "/provider-logos/myanimelist.png",
     credential: "mal",
-    bestFor: "Official anime search and release metadata.",
+    bestFor: "Official anime search, rankings, and release metadata.",
     provides: [
       "Anime and alternative titles",
-      "Posters and dates",
-      "Media type and episode count",
+      "Posters, synopsis, and rankings",
+      "Related anime and recommendations",
     ],
     limitation:
-      "The official API does not provide episode titles. Rensaku uses TVmaze only after strict matching. A Client ID is required.",
+      "The official API does not provide episode directories or character/staff lists. For renaming, Rensaku uses TVmaze only after strict matching. A Client ID is required.",
     website: "https://myanimelist.net/",
     overview:
       "MyAnimeList is an anime and manga catalog with official API access for searchable release metadata.",
     rensakuBehavior: [
-      "Uses the official API for metadata",
-      "Loads release metadata",
-      "Uses verified TVmaze episode-title fallback",
+      "Uses the official API for search and Show Details",
+      "Keeps Full Show Details strictly native without session caching",
+      "Uses verified TVmaze episode-title fallback for renaming",
     ],
   },
   {
