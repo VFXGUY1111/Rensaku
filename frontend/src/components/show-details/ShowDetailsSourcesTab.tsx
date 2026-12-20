@@ -68,6 +68,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
   const hasExternalLinks =
     linkGroups.official.length > 0 || streamingAndCommunity.length > 0;
   const showScoreSection = isAniList || scores.length > 0;
+  const showStatusSection = isAniList || statuses.length > 0;
   const showRankingsSection = isAniList || rankings.length > 0;
   const showExternalSection =
     isAniList || rankings.length > 0 || hasExternalLinks;
@@ -83,7 +84,9 @@ export function ShowDetailsSourcesTab({ details }: Props) {
       {scores.length > 0 || statuses.length > 0 ? (
         <div
           className={
-            showScoreSection ? "grid gap-5 md:grid-cols-2" : "grid gap-5"
+            showScoreSection && showStatusSection
+              ? "grid gap-5 md:grid-cols-2"
+              : "grid gap-5"
           }
         >
           {showScoreSection ? (
@@ -187,77 +190,79 @@ export function ShowDetailsSourcesTab({ details }: Props) {
             </section>
           ) : null}
 
-          <section className="flex flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
-                Status Distribution
-              </h3>
-              {totalStatusCount > 0 ? (
-                <span className="text-[11.5px] font-[600] text-[var(--muted)] tabular-nums">
-                  {totalStatusCount.toLocaleString()} total
-                </span>
-              ) : null}
-            </div>
-            {statuses.length > 0 && totalStatusCount > 0 ? (
-              <div className="flex flex-col gap-3">
-                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--panel)]">
-                  {statuses.map((bucket) => {
-                    const widthPct = (bucket.amount / totalStatusCount) * 100;
-                    if (widthPct <= 0) return null;
-                    return (
-                      <div
-                        key={bucket.status}
-                        title={`${formatWatchStatusLabel(bucket.status)}: ${bucket.amount.toLocaleString()}`}
-                        style={{
-                          width: `${widthPct}%`,
-                          background:
-                            STATUS_COLORS[bucket.status.toUpperCase()] ||
-                            "var(--secondary)",
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11.5px] tabular-nums">
-                  {statuses.map((bucket) => {
-                    const pct = Math.round(
-                      (bucket.amount / totalStatusCount) * 100,
-                    );
-                    return (
-                      <div
-                        key={bucket.status}
-                        className="flex items-center justify-between gap-2"
-                      >
-                        <dt className="flex items-center gap-1.5 text-[var(--secondary)]">
-                          <span
-                            className="inline-block h-2 w-2 shrink-0 rounded-full"
-                            style={{
-                              background:
-                                STATUS_COLORS[bucket.status.toUpperCase()] ||
-                                "var(--secondary)",
-                            }}
-                          />
-                          <span className="truncate">
-                            {formatWatchStatusLabel(bucket.status)}
-                          </span>
-                        </dt>
-                        <dd className="font-[600] text-[var(--text)]">
-                          {bucket.amount.toLocaleString()}{" "}
-                          <span className="font-[400] text-[var(--muted)]">
-                            ({pct}%)
-                          </span>
-                        </dd>
-                      </div>
-                    );
-                  })}
-                </dl>
+          {showStatusSection ? (
+            <section className="flex flex-col gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-[11px] font-[650] tracking-[0.08em] text-[var(--secondary)] uppercase">
+                  Status Distribution
+                </h3>
+                {totalStatusCount > 0 ? (
+                  <span className="text-[11.5px] font-[600] text-[var(--muted)] tabular-nums">
+                    {totalStatusCount.toLocaleString()} total
+                  </span>
+                ) : null}
               </div>
-            ) : (
-              <p className="text-[12px] text-[var(--muted)]">
-                No status distribution available.
-              </p>
-            )}
-          </section>
+              {statuses.length > 0 && totalStatusCount > 0 ? (
+                <div className="flex flex-col gap-3">
+                  <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--panel)]">
+                    {statuses.map((bucket) => {
+                      const widthPct = (bucket.amount / totalStatusCount) * 100;
+                      if (widthPct <= 0) return null;
+                      return (
+                        <div
+                          key={bucket.status}
+                          title={`${formatWatchStatusLabel(bucket.status)}: ${bucket.amount.toLocaleString()}`}
+                          style={{
+                            width: `${widthPct}%`,
+                            background:
+                              STATUS_COLORS[bucket.status.toUpperCase()] ||
+                              "var(--secondary)",
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11.5px] tabular-nums">
+                    {statuses.map((bucket) => {
+                      const pct = Math.round(
+                        (bucket.amount / totalStatusCount) * 100,
+                      );
+                      return (
+                        <div
+                          key={bucket.status}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <dt className="flex items-center gap-1.5 text-[var(--secondary)]">
+                            <span
+                              className="inline-block h-2 w-2 shrink-0 rounded-full"
+                              style={{
+                                background:
+                                  STATUS_COLORS[bucket.status.toUpperCase()] ||
+                                  "var(--secondary)",
+                              }}
+                            />
+                            <span className="truncate">
+                              {formatWatchStatusLabel(bucket.status)}
+                            </span>
+                          </dt>
+                          <dd className="font-[600] text-[var(--text)]">
+                            {bucket.amount.toLocaleString()}{" "}
+                            <span className="font-[400] text-[var(--muted)]">
+                              ({pct}%)
+                            </span>
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </div>
+              ) : (
+                <p className="text-[12px] text-[var(--muted)]">
+                  No status distribution available.
+                </p>
+              )}
+            </section>
+          ) : null}
         </div>
       ) : null}
 
@@ -401,7 +406,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
 
             {linkGroups.official.length > 0 ? (
               <div
-                className={`flex flex-col gap-2 ${isAniList ? "border-t border-[var(--border)] pt-3" : ""}`}
+                className={`flex flex-col gap-2 ${showRankingsSection ? "border-t border-[var(--border)] pt-3" : ""}`}
               >
                 <span className="text-[10.5px] font-[600] text-[var(--muted)] uppercase">
                   Official &amp; Info
@@ -436,7 +441,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
 
             {streamingAndCommunity.length > 0 ? (
               <div
-                className={`flex flex-col gap-2 ${isAniList || linkGroups.official.length > 0 ? "border-t border-[var(--border)] pt-3" : ""}`}
+                className={`flex flex-col gap-2 ${showRankingsSection || linkGroups.official.length > 0 ? "border-t border-[var(--border)] pt-3" : ""}`}
               >
                 <span className="text-[10.5px] font-[600] text-[var(--muted)] uppercase">
                   Streaming &amp; Community

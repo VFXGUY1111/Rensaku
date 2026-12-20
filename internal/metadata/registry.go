@@ -107,7 +107,7 @@ func Descriptors() []ProviderDescriptor {
 		{
 			Name:         "Kitsu",
 			Description:  "Anime search and metadata",
-			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true},
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, ShowDetails: true, ShowPeople: true, ShowEpisodes: true},
 		},
 	}
 }

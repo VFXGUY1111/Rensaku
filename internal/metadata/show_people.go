@@ -164,7 +164,7 @@ func (s *Service) LoadShowPeople(ctx context.Context, providerName, id, kind str
 
 func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName, id, kind string, page int, legacyCredential string, forceRefresh bool) (ShowPeople, error) {
 	providerKey := normalizeProviderName(providerName)
-	if providerKey != "anilist" && providerKey != "tvmaze" && providerKey != "themoviedb" {
+	if providerKey != "anilist" && providerKey != "tvmaze" && providerKey != "themoviedb" && providerKey != "kitsu" {
 		return ShowPeople{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show people"}
 	}
 	displayProvider := "AniList"
@@ -173,6 +173,8 @@ func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName
 		displayProvider = "TVmaze"
 	case "themoviedb":
 		displayProvider = "TheMovieDB"
+	case "kitsu":
+		displayProvider = "Kitsu"
 	}
 	number, err := strconv.Atoi(strings.TrimSpace(id))
 	if err != nil || number <= 0 || page < 1 || page > 100 || (kind != "characters" && kind != "staff") {
@@ -211,6 +213,47 @@ func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName
 			allPeople = raw.([]ShowPerson)
 		}
 		return sliceShowPeoplePage(displayProvider, canonicalID, kind, page, 24, allPeople), nil
+	}
+
+	if providerKey == "kitsu" {
+		key := fmt.Sprintf("people:kitsu:%s:%s:p%d", canonicalID, kind, page)
+		prep := s.prepareKitsuShowCall(canonicalID, key, forceRefresh, false)
+		flightKey := fmt.Sprintf("%s@r%d", key, prep.keyGen)
+		raw, err := prep.flights.DoFor(ctx, flightKey, "Kitsu", "show people", func(callCtx context.Context) (any, error) {
+			var cachedETag string
+			var cachedVal any
+			var hasETag bool
+			if !forceRefresh {
+				cachedETag, cachedVal, hasETag, _ = prep.etagCache.Snapshot(key)
+			}
+			if !hasETag {
+				cachedETag = ""
+			}
+			res, newETag, notModified, err := s.newKitsuAdapter().loadShowPeopleWithGate(callCtx, canonicalID, kind, page, prep.gate, cachedETag)
+			if err != nil {
+				return ShowPeople{}, err
+			}
+			if notModified {
+				if prev, ok := cachedVal.(ShowPeople); ok {
+					if newETag != "" {
+						prep.etagCache.SetIfGen(key, prep.keyGen, newETag, prev)
+					}
+					return prev, nil
+				}
+				res, newETag, _, err = s.newKitsuAdapter().loadShowPeopleWithGate(callCtx, canonicalID, kind, page, prep.gate, "")
+				if err != nil {
+					return ShowPeople{}, err
+				}
+			}
+			if newETag != "" {
+				prep.etagCache.SetIfGen(key, prep.keyGen, newETag, res)
+			}
+			return res, nil
+		})
+		if err != nil {
+			return ShowPeople{}, err
+		}
+		return raw.(ShowPeople), nil
 	}
 
 	cache, gate, flights := s.ensureShowStateFor(providerKey)

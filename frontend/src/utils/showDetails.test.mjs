@@ -74,6 +74,12 @@ import {
   resolveDelayedShowDetailsBusy,
   SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS,
   resolveShowDetailsRetryBusy,
+  failEpisodesRequest,
+  EPISODES_MAX_PAGE,
+  mergeEpisodesPage,
+  nextEpisodesPageToLoad,
+  retryEpisodesPageTarget,
+  hasReachedEpisodesPageLimit,
 } from "./showDetails.js";
 
 test("safeShowHttpsUrl allows clean https URLs and rejects unsafe schemes", () => {
@@ -1390,7 +1396,7 @@ test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropd
   const providerOptions = [
     { value: "TVmaze", supportsShowDetails: true },
     { value: "AniList", supportsShowDetails: true },
-    { value: "Kitsu", supportsShowDetails: false },
+    { value: "Kitsu", supportsShowDetails: true },
     { value: "MyAnimeList", supportsShowDetails: true },
     { value: "AniDB" },
   ];
@@ -1416,7 +1422,7 @@ test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropd
       { provider: "Kitsu", id: "1" },
       providerOptions,
     ),
-    false,
+    true,
   );
   assert.equal(
     isShowDetailsSupportedForHit(
@@ -1445,7 +1451,7 @@ test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropd
   );
   assert.equal(
     isShowDetailsSupportedForHit({ provider: "Kitsu", id: "1" }),
-    false,
+    true,
   );
 });
 
@@ -2065,7 +2071,7 @@ test("TMDB episode_type values standard, finale, and mid_season mark undated sea
 });
 
 test("MyAnimeList Show Details eligibility, statuses, relations, badge suppression, strict no-store, and credential epoch guards", () => {
-  // 1. All MAL media types are eligible regardless of dropdown provider; Kitsu/AniDB/TheTVDB/OMDb stay false.
+  // 1. All MAL media types are eligible regardless of dropdown provider; AniDB/TheTVDB/OMDb stay false.
   for (const mediaType of ["TV", "Movie", "OVA", "ONA", "Special", "Music"]) {
     assert.equal(
       isShowDetailsSupportedForHit({
@@ -2080,7 +2086,7 @@ test("MyAnimeList Show Details eligibility, statuses, relations, badge suppressi
     isShowDetailsSupportedForHit({ provider: "MyAnimeList", id: "1" }),
     true,
   );
-  for (const unsupported of ["Kitsu", "AniDB", "TheTVDB", "OMDb"]) {
+  for (const unsupported of ["AniDB", "TheTVDB", "OMDb"]) {
     assert.equal(
       isShowDetailsSupportedForHit({ provider: unsupported, id: "1" }),
       false,
@@ -2358,6 +2364,125 @@ test("Show Details retry-in-place state preservation, unloaded error pruning, an
       feedbackHoldActive: true,
       hasDetails: true,
     }),
+    false,
+  );
+});
+
+test("Kitsu Show Details eligibility, labels, and incremental episode pagination state machine", () => {
+  for (const mediaType of ["TV", "Movie", "OVA", "ONA", "Special", "Music"]) {
+    assert.equal(
+      isShowDetailsSupportedForHit({ provider: "Kitsu", id: "1", mediaType }),
+      true,
+    );
+  }
+  assert.equal(formatShowScoreBadge(85.9, 100, "Kitsu"), "85.9% Kitsu Score");
+  const labels = showPeopleLabels({ provider: "Kitsu" });
+  assert.equal(labels.charactersTab, "Characters");
+  assert.equal(labels.staffTab, "Staff");
+  assert.match(labels.emptyCharacters, /Kitsu/);
+  for (const sec of [
+    "overview",
+    "episodes",
+    "characters",
+    "staff",
+    "related",
+    "statistics",
+  ]) {
+    assert.equal(showSectionSupported({ provider: "Kitsu" }, sec), true);
+  }
+
+  // Incremental merge, dedupe by Kitsu ID, native ordering preserved, page 1 reset.
+  let epState = beginEpisodesRequest(createEmptyEpisodesState(), 10, 1);
+  epState = completeEpisodesRequest(
+    epState,
+    {
+      provider: "Kitsu",
+      id: "12",
+      season: 0,
+      page: 1,
+      hasNextPage: true,
+      total: 42,
+      episodes: [
+        { id: "e2", season: 1, number: 2, title: "Ep 2" },
+        { id: "e1", season: 1, number: 1, title: "Ep 1" },
+      ],
+    },
+    10,
+    "12",
+    0,
+    "Kitsu",
+    1,
+  );
+  assert.deepEqual(
+    epState.items.map((e) => e.id),
+    ["e1", "e2"],
+  );
+  assert.equal(nextEpisodesPageToLoad(epState), 2);
+
+  // Page 2 failure retains page 1 and retries page 2 (never wipes loaded items).
+  let p2Loading = beginEpisodesRequest(epState, 11, 2);
+  let p2Failed = failEpisodesRequest(p2Loading, "Kitsu 429", 11);
+  assert.equal(p2Failed.items.length, 2);
+  assert.equal(p2Failed.status, "error");
+  assert.equal(retryEpisodesPageTarget(p2Failed), 2);
+
+  // Retry page 2 appends & deduplicates e2 cleanly; end-of-list disables Load more.
+  let p2Retry = beginEpisodesRequest(p2Failed, 12, 2);
+  let p2Done = completeEpisodesRequest(
+    p2Retry,
+    {
+      provider: "Kitsu",
+      id: "12",
+      season: 0,
+      page: 2,
+      hasNextPage: false,
+      total: 3,
+      episodes: [
+        { id: "e2", season: 1, number: 2, title: "Ep 2 Duplicate" },
+        { id: "e3", season: 1, number: 3, title: "Ep 3" },
+      ],
+    },
+    12,
+    "12",
+    0,
+    "Kitsu",
+    2,
+  );
+  assert.deepEqual(
+    p2Done.items.map((e) => e.id),
+    ["e1", "e2", "e3"],
+  );
+  assert.equal(p2Done.items[1].title, "Ep 2");
+  assert.equal(nextEpisodesPageToLoad(p2Done), null);
+
+  // Stale request ID rejected cleanly.
+  assert.equal(
+    completeEpisodesRequest(
+      p2Retry,
+      { provider: "Kitsu", id: "12", episodes: [] },
+      999,
+      "12",
+      0,
+      "Kitsu",
+      2,
+    ),
+    p2Retry,
+  );
+
+  // Page 100 explicit limit notice helper.
+  assert.equal(EPISODES_MAX_PAGE, 100);
+  assert.equal(
+    hasReachedEpisodesPageLimit(
+      { loadedPage: 100, total: 2500, items: new Array(2000) },
+      2500,
+    ),
+    true,
+  );
+  assert.equal(
+    hasReachedEpisodesPageLimit(
+      { loadedPage: 72, total: 1421, items: new Array(1421) },
+      1421,
+    ),
     false,
   );
 });

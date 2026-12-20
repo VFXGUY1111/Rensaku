@@ -144,6 +144,7 @@ export const providers: Provider[] = [
   },
   {
     name: "Kitsu",
+    supportsShowDetails: true,
     category: "Anime metadata provider",
     domain: "kitsu.app",
     brandColor: "#f75239",
@@ -153,28 +154,29 @@ export const providers: Provider[] = [
       { label: "Related releases", value: "Supported", supported: true },
       { label: "Episode titles", value: "When available", supported: true },
       { label: "Credential", value: "Not required", supported: true },
-      { label: "Caching", value: "Standard", supported: true },
+      { label: "Caching", value: "ETag revalidation", supported: true },
     ],
     privacy:
       "Rensaku sends the title being searched and provider-specific IDs. Local filenames are not sent during metadata search.",
     cachePolicy:
-      "Related-release metadata may be reused for season verification during the current workflow.",
+      "Full Show Details revalidates on each dialog session using bounded in-memory ETags (no persistent caching).",
     note: "Anime metadata and related-release matching",
     logo: "/provider-logos/kitsu.svg",
-    bestFor: "Anime metadata and matching related seasons, parts, and cours.",
+    bestFor: "Anime metadata, score histograms, and related releases.",
     provides: [
-      "Anime search",
-      "Related-release matching",
-      "Episode titles when available",
+      "Anime search, synopsis, and ratings",
+      "Paginated episodes, characters, and staff",
+      "Related anime, manga, and streaming links",
     ],
-    limitation: "Some releases may have incomplete episode-title data.",
+    limitation:
+      "Some releases have incomplete episode metadata, and public recommendations or watch-status breakdowns are unavailable.",
     website: "https://kitsu.app/",
     overview:
       "Kitsu is an anime and manga platform with structured relationships between related releases.",
     rensakuBehavior: [
-      "Searches anime",
-      "Compares related releases",
-      "Supports mismatch verification when episode data exists",
+      "Searches anime and loads native Show Details",
+      "Revalidates Show Details with conditional ETags in memory",
+      "Lazily paginates episodes, characters, and staff",
     ],
   },
   {

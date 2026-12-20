@@ -27,6 +27,8 @@ type Service struct {
 	malCredDigest    string
 	malCredEpoch     uint64
 	malRefreshNonce  uint64
+	kitsuURL         string
+	kitsuETagCache   *kitsuConditionalCache
 	artworkMu        sync.Mutex
 	artworkCache     *artworkSessionCache
 	artworkSem       chan struct{}
@@ -302,7 +304,7 @@ func (s *Service) ensureShowStateFor(providerName string) (*showSessionCache, *s
 	gate := s.showGates[key]
 	if gate == nil {
 		gate = newShowRateGate()
-		if key == "tvmaze" || key == "themoviedb" {
+		if key == "tvmaze" || key == "themoviedb" || key == "kitsu" {
 			gate.defaultCooldown = 10 * time.Second
 		}
 		s.showGates[key] = gate
@@ -343,6 +345,59 @@ func (s *Service) newMyAnimeListAdapter() *MyAnimeList {
 		return newMyAnimeListWithBaseURL(s.client, s.malURL)
 	}
 	return NewMyAnimeList(s.client)
+}
+
+func (s *Service) newKitsuAdapter() *Kitsu {
+	if strings.TrimSpace(s.kitsuURL) != "" {
+		return newKitsuWithBaseURL(s.client, s.kitsuURL)
+	}
+	return NewKitsu(s.client)
+}
+
+type kitsuPreparedCall struct {
+	gate      *showRateGate
+	flights   *showFlightGroup
+	etagCache *kitsuConditionalCache
+	keyGen    uint64
+}
+
+func (s *Service) prepareKitsuShowCall(canonicalID, cacheKey string, forceRefresh, invalidateWholeShow bool) kitsuPreparedCall {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+
+	if s.showGates == nil {
+		s.showGates = make(map[string]*showRateGate)
+	}
+	gate := s.showGates["kitsu"]
+	if gate == nil {
+		gate = newShowRateGate()
+		gate.defaultCooldown = 10 * time.Second
+		s.showGates["kitsu"] = gate
+	}
+	if s.showFlights == nil {
+		s.showFlights = newShowFlightGroup()
+	}
+	if s.kitsuETagCache == nil {
+		s.kitsuETagCache = newKitsuConditionalCache(kitsuETagMaxEntries)
+	}
+
+	var keyGen uint64
+	if forceRefresh {
+		if invalidateWholeShow {
+			keyGen = s.kitsuETagCache.InvalidateShow(canonicalID, cacheKey)
+		} else {
+			keyGen = s.kitsuETagCache.InvalidateKey(cacheKey)
+		}
+	} else {
+		_, _, _, keyGen = s.kitsuETagCache.Snapshot(cacheKey)
+	}
+
+	return kitsuPreparedCall{
+		gate:      gate,
+		flights:   s.showFlights,
+		etagCache: s.kitsuETagCache,
+		keyGen:    keyGen,
+	}
 }
 
 type malPreparedCall struct {

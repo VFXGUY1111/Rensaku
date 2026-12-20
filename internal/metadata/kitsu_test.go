@@ -2,6 +2,8 @@ package metadata
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -138,5 +140,347 @@ func TestKitsuMissingEpisodeCount(t *testing.T) {
 	providerError, ok := err.(*ProviderError)
 	if !ok || providerError.Code != ErrorNoSeasons {
 		t.Fatalf("missing count error = %#v", err)
+	}
+}
+
+func TestKitsuShowDetailsEpisodesAndPeople(t *testing.T) {
+	var seenDetailsQuery string
+	var seenCharsQuery string
+	var seenStaffQuery string
+	var seenEpQuery string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Accept"); got != "application/vnd.api+json" {
+			t.Errorf("Accept = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/vnd.api+json")
+		w.Header().Set("Cache-Control", "must-revalidate, max-age=0, private")
+		switch r.URL.Path {
+		case "/anime/1":
+			seenDetailsQuery = r.URL.RawQuery
+			w.Header().Set("ETag", `W/"cb-1"`)
+			_, _ = w.Write([]byte(`{
+				"data": {
+					"id": "1",
+					"type": "anime",
+					"attributes": {
+						"slug": "cowboy-bebop",
+						"canonicalTitle": "Cowboy Bebop",
+						"titles": {"en": "Cowboy Bebop", "en_jp": "Cowboy Bebop", "ja_jp": "カウボーイビバップ"},
+						"abbreviatedTitles": ["COWBOY BEBOP", "Bebop", "bebop"],
+						"synopsis": "In 2071, bounty hunters travel the solar system.\r\n\r\n\r\nSpace Western.",
+						"startDate": "1998-04-03",
+						"endDate": "1999-04-24",
+						"status": "finished",
+						"subtype": "TV",
+						"episodeCount": 26,
+						"episodeLength": 25,
+						"ageRating": "R",
+						"ageRatingGuide": "17+ (violence & profanity)",
+						"nsfw": false,
+						"averageRating": "82.28",
+						"ratingFrequencies": {"2":"10","3":"2","4":"3","5":"1","6":"4","7":"0","8":"5","9":"1","10":"6","11":"2","12":"8","13":"3","14":"12","15":"4","16":"20","17":"5","18":"30","19":"6","20":"40","bad":"99","1":"50","21":"50"},
+						"ratingRank": 208,
+						"popularityRank": 44,
+						"userCount": 162691,
+						"favoritesCount": 5173,
+						"posterImage": {"large": "https://media.kitsu.app/poster.jpg"},
+						"coverImage": {"large": "https://media.kitsu.app/banner.jpg"},
+						"youtubeVideoId": "hc7IxJ93jtM"
+					},
+					"relationships": {
+						"categories": {"data": [{"type":"categories","id":"155"},{"type":"categories","id":"999"}]},
+						"animeProductions": {"data": [{"type":"animeProductions","id":"p1"},{"type":"animeProductions","id":"p2"}]},
+						"mediaRelationships": {"data": [{"type":"mediaRelationships","id":"mr1"},{"type":"mediaRelationships","id":"mr2"},{"type":"mediaRelationships","id":"mr3"},{"type":"mediaRelationships","id":"mr_missing"}]},
+						"streamingLinks": {"data": [{"type":"streamingLinks","id":"sl1"},{"type":"streamingLinks","id":"sl2"}]}
+					}
+				},
+				"included": [
+					{"id":"155","type":"categories","attributes":{"title":"Science Fiction","nsfw":false}},
+					{"id":"999","type":"categories","attributes":{"title":"Adult Tag","nsfw":true}},
+					{"id":"p1","type":"animeProductions","attributes":{"role":"studio"},"relationships":{"producer":{"data":{"type":"producers","id":"pr1"}}}},
+					{"id":"p2","type":"animeProductions","attributes":{"role":"producer"},"relationships":{"producer":{"data":{"type":"producers","id":"pr2"}}}},
+					{"id":"pr1","type":"producers","attributes":{"name":"Sunrise"}},
+					{"id":"pr2","type":"producers","attributes":{"name":"Bandai Visual"}},
+					{"id":"mr1","type":"mediaRelationships","attributes":{"role":"spinoff"},"relationships":{"destination":{"data":{"type":"anime","id":"2"}}}},
+					{"id":"mr2","type":"mediaRelationships","attributes":{"role":"adaptation"},"relationships":{"destination":{"data":{"type":"manga","id":"414"}}}},
+					{"id":"mr3","type":"mediaRelationships","attributes":{"role":"other"},"relationships":{"destination":{"data":{"type":"drama","id":"7"}}}},
+					{"id":"2","type":"anime","attributes":{"slug":"cb-movie","canonicalTitle":"Cowboy Bebop Movie","titles":{"en":"Cowboy Bebop: The Movie"},"subtype":"movie","status":"finished","startDate":"2001-09-01","episodeCount":1,"posterImage":{"large":"https://media.kitsu.app/movie.jpg"}}},
+					{"id":"414","type":"manga","attributes":{"slug":"cowboy-bebop","canonicalTitle":"Cowboy Bebop","subtype":"manga","status":"finished","posterImage":{"large":"http://insecure.example/manga.jpg"}}},
+					{"id":"sl1","type":"streamingLinks","attributes":{"url":"https://www.amazon.com/gp/video/detail/B06VW8K7ZJ/"},"relationships":{"streamer":{"data":{"type":"streamers","id":"9"}}}},
+					{"id":"sl2","type":"streamingLinks","attributes":{"url":"http://www.crunchyroll.com/cowboy-bebop"},"relationships":{"streamer":{"data":{"type":"streamers","id":"3"}}}},
+					{"id":"9","type":"streamers","attributes":{"siteName":"Amazon"}},
+					{"id":"3","type":"streamers","attributes":{"siteName":"Crunchyroll"}}
+				]
+			}`))
+		case "/anime/1/episodes":
+			seenEpQuery = r.URL.RawQuery
+			offset := r.URL.Query().Get("page[offset]")
+			if offset == "20" {
+				_, _ = w.Write([]byte(`{
+					"data": [
+						{"id":"e2","type":"episodes","attributes":{"number":2,"seasonNumber":1,"canonicalTitle":"Nora Inu no Strut","titles":{"en_us":"Stray Dog Strut","en_jp":"Nora Inu no Strut"},"synopsis":"Data dog case.","airdate":"1998-10-30","length":22,"thumbnail":{"original":"http://insecure.example/t2.jpg"}}}
+					],
+					"meta": {"count": 21},
+					"links": {"next": "https://evil.example/ssrf"}
+				}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{
+				"data": [
+					{"id":"e1","type":"episodes","attributes":{"number":1,"seasonNumber":1,"canonicalTitle":"Asteroid Blues","titles":{"en_us":"Asteroid Blues","ja_jp":"アステロイド・ブルース"},"synopsis":"Tijuana bounty.","airdate":"1998-10-23","length":25,"thumbnail":{"original":"https://media.kitsu.app/e1.jpg"}}},
+					{"id":"e1","type":"episodes","attributes":{"number":1,"seasonNumber":1,"canonicalTitle":"Duplicate Ignored"}}
+				],
+				"meta": {"count": 21},
+				"links": {"next": "https://evil.example/ssrf"}
+			}`))
+		case "/anime/1/characters":
+			seenCharsQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{
+				"data": [
+					{"id":"mc1","type":"mediaCharacters","attributes":{"role":"main"},"relationships":{"character":{"data":{"type":"characters","id":"4"}},"voices":{"data":[{"type":"characterVoices","id":"v_en"},{"type":"characterVoices","id":"v_ja"}]}}},
+					{"id":"mc2","type":"mediaCharacters","attributes":{"role":"supporting"},"relationships":{"character":{"data":{"type":"characters","id":"5"}},"voices":{"data":[{"type":"characterVoices","id":"v_en2"}]}}}
+				],
+				"included": [
+					{"id":"4","type":"characters","attributes":{"canonicalName":"Edward","names":{"en":"Edward","ja_jp":"エドワード"},"image":{"large":"https://media.kitsu.app/ed.jpg"}}},
+					{"id":"5","type":"characters","attributes":{"canonicalName":"Faye","names":{"en":"Faye"},"image":{"large":"https://media.kitsu.app/faye.jpg"}}},
+					{"id":"v_en","type":"characterVoices","attributes":{"locale":"en"},"relationships":{"person":{"data":{"type":"people","id":"62"}}}},
+					{"id":"v_ja","type":"characterVoices","attributes":{"locale":"ja_jp"},"relationships":{"person":{"data":{"type":"people","id":"63"}}}},
+					{"id":"v_en2","type":"characterVoices","attributes":{"locale":"en_us"},"relationships":{"person":{"data":{"type":"people","id":"64"}}}},
+					{"id":"62","type":"people","attributes":{"name":"Melissa Fahn","image":{"large":"https://media.kitsu.app/melissa.jpg"}}},
+					{"id":"63","type":"people","attributes":{"name":"Aoi Tada","image":{"large":"https://media.kitsu.app/aoi.jpg"}}},
+					{"id":"64","type":"people","attributes":{"name":"Wendee Lee","image":{"large":"https://media.kitsu.app/wendee.jpg"}}}
+				],
+				"meta": {"count": 125}
+			}`))
+		case "/anime/1/staff":
+			seenStaffQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{
+				"data": [
+					{"id":"ms1","type":"mediaStaff","attributes":{"role":"Director, Script"},"relationships":{"person":{"data":{"type":"people","id":"2"}}}}
+				],
+				"included": [
+					{"id":"2","type":"people","attributes":{"name":"Shinichiro Watanabe","malId":"Moved to mappings relationship.","image":{"original":"https://media.kitsu.app/watanabe.jpg"}}}
+				],
+				"meta": {"count": 62}
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.kitsuURL = server.URL
+
+	// 1. Details mapping, sparse fields, included resolution, rating frequencies sum, HTTPS filtering.
+	details, err := svc.LoadShowDetails(context.Background(), "Kitsu", "1", false)
+	if err != nil {
+		t.Fatalf("LoadShowDetails() error = %v", err)
+	}
+	if !strings.Contains(seenDetailsQuery, "fields%5Banime%5D=") || strings.Contains(seenDetailsQuery, "mappings") || strings.Contains(seenDetailsQuery, "nextRelease") {
+		t.Fatalf("unexpected details query: %s", seenDetailsQuery)
+	}
+	if details.Provider != "Kitsu" || details.ID != "1" || details.URL != "https://kitsu.app/anime/cowboy-bebop" || details.Score != 82.28 || details.ScoreScale != 100 {
+		t.Fatalf("core identity/score mismatch: %+v", details)
+	}
+	if details.Banner != "https://media.kitsu.app/banner.jpg" || details.TrailerURL != "https://www.youtube.com/watch?v=hc7IxJ93jtM" || details.Rating != "R — 17+ (violence & profanity)" || len(details.Seasons) != 0 {
+		t.Fatalf("media/rating/seasons mismatch: %+v", details)
+	}
+	if len(details.Synonyms) != 1 || details.Synonyms[0] != "Bebop" {
+		t.Fatalf("synonyms dedupe mismatch: %v", details.Synonyms)
+	}
+	if len(details.Genres) != 1 || details.Genres[0] != "Science Fiction" || len(details.Studios) != 1 || details.Studios[0] != "Sunrise" || len(details.Producers) != 1 || details.Producers[0] != "Bandai Visual" {
+		t.Fatalf("categories/productions mismatch: genres=%v studios=%v producers=%v", details.Genres, details.Studios, details.Producers)
+	}
+	if len(details.Related) != 2 || details.Related[0].Relation != "SPIN_OFF" || details.Related[0].MediaType != "ANIME" || details.Related[1].MediaType != "MANGA" || details.Related[1].Poster != "" || details.Related[1].URL != "https://kitsu.app/manga/cowboy-bebop" {
+		t.Fatalf("related mismatch: %+v", details.Related)
+	}
+	if len(details.Links) != 1 || details.Links[0].Site != "Amazon" {
+		t.Fatalf("streaming links HTTPS filtering mismatch: %+v", details.Links)
+	}
+	wantBuckets := []int{10, 5, 5, 5, 7, 10, 15, 24, 35, 46}
+	if len(details.ScoreDistribution) != 10 {
+		t.Fatalf("expected 10 score buckets, got %d", len(details.ScoreDistribution))
+	}
+	sumVotes := 0
+	for i, want := range wantBuckets {
+		got := details.ScoreDistribution[i]
+		if got.Score != (i+1)*10 || got.Amount != want {
+			t.Fatalf("bucket[%d] got=%+v want score=%d amount=%d", i, got, (i+1)*10, want)
+		}
+		sumVotes += got.Amount
+	}
+	if sumVotes != 162 {
+		t.Fatalf("bucket sum = %d, want 162", sumVotes)
+	}
+
+	// 2. Episodes incremental pagination (deterministic offset, en_us priority, dedupe, end-of-list).
+	ep1, err := svc.LoadShowEpisodesPage(context.Background(), "Kitsu", "1", "", 0, 1, false)
+	if err != nil {
+		t.Fatalf("LoadShowEpisodesPage p1 error = %v", err)
+	}
+	if !strings.Contains(seenEpQuery, "fields%5Bepisodes%5D=") || len(ep1.Episodes) != 1 || ep1.Episodes[0].Title != "Asteroid Blues" || !ep1.HasNextPage || ep1.Total != 21 || ep1.Page != 1 {
+		t.Fatalf("episodes p1 mismatch: %+v query=%s", ep1, seenEpQuery)
+	}
+	ep2, err := svc.LoadShowEpisodesPage(context.Background(), "Kitsu", "1", "", 0, 2, false)
+	if err != nil {
+		t.Fatalf("LoadShowEpisodesPage p2 error = %v", err)
+	}
+	if len(ep2.Episodes) != 1 || ep2.Episodes[0].Title != "Stray Dog Strut" || ep2.Episodes[0].Thumbnail != "" || ep2.HasNextPage || ep2.Page != 2 {
+		t.Fatalf("episodes p2 mismatch: %+v", ep2)
+	}
+
+	// 3. Characters (ja_jp sorted ahead of en, English VA accurately labeled) & Staff (string malId ignored).
+	chars, err := svc.LoadShowPeople(context.Background(), "Kitsu", "1", "characters", 1, false)
+	if err != nil {
+		t.Fatalf("LoadShowPeople characters error = %v", err)
+	}
+	if !strings.Contains(seenCharsQuery, "sort=role") || !chars.HasNextPage || chars.Total != 125 || len(chars.People) != 2 {
+		t.Fatalf("characters mismatch: %+v query=%s", chars, seenCharsQuery)
+	}
+	if chars.People[0].VoiceActors[0].Name != "Aoi Tada" || chars.People[0].VoiceActors[0].PerformerLabel != "Japanese VA" || chars.People[0].VoiceActors[1].Name != "Melissa Fahn" || chars.People[0].VoiceActors[1].PerformerLabel != "English VA" {
+		t.Fatalf("voice locale priority mismatch: %+v", chars.People[0].VoiceActors)
+	}
+	if chars.People[1].VoiceActors[0].PerformerLabel != "English VA" {
+		t.Fatalf("English-only VA mislabeled: %+v", chars.People[1].VoiceActors[0])
+	}
+
+	staff, err := svc.LoadShowPeople(context.Background(), "Kitsu", "1", "staff", 1, false)
+	if err != nil {
+		t.Fatalf("LoadShowPeople staff error = %v", err)
+	}
+	if !strings.Contains(seenStaffQuery, "fields%5BmediaStaff%5D=") || !staff.HasNextPage || staff.Total != 62 || len(staff.People) != 1 || staff.People[0].Name != "Shinichiro Watanabe" {
+		t.Fatalf("staff mismatch: %+v query=%s", staff, seenStaffQuery)
+	}
+
+	// 4. Empty ratingFrequencies -> empty slice.
+	if got := kitsuRatingFrequenciesToBuckets(map[string]string{"2": "0", "bad": "abc"}); len(got) != 0 {
+		t.Fatalf("expected empty buckets, got %+v", got)
+	}
+	// 5. Page bounds & mismatched ID/type & cancellation.
+	var pe *ProviderError
+	for _, badPage := range []int{0, 101} {
+		if _, err := svc.LoadShowEpisodesPage(context.Background(), "Kitsu", "1", "", 0, badPage, false); !errors.As(err, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("badPage %d expected ErrorBadResponse, got %#v", badPage, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := svc.LoadShowDetails(ctx, "Kitsu", "1", false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if kitsuHasNextPage(1980, 20, 2500, 100, "https://kitsu.app/next") {
+		t.Fatal("page 100 must stop pagination cleanly")
+	}
+	if kitsuHasNextPage(0, 0, 25, 1, "https://kitsu.app/next") {
+		t.Fatal("empty data page must stop pagination")
+	}
+	// Registry descriptor check.
+	found := false
+	for _, d := range Descriptors() {
+		if d.Name == "Kitsu" {
+			found = true
+			if !d.Capabilities.ShowDetails || !d.Capabilities.ShowPeople || !d.Capabilities.ShowEpisodes || d.Capabilities.RequiresCredential {
+				t.Fatalf("unexpected Kitsu descriptor capabilities: %+v", d.Capabilities)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("Kitsu descriptor missing")
+	}
+}
+
+func TestKitsuRejectsMismatchedIDAndWrongResourceType(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.api+json")
+		switch r.URL.Path {
+		case "/anime/1":
+			_, _ = w.Write([]byte(`{"data":{"id":"999","type":"anime","attributes":{"canonicalTitle":"Wrong"}}}`))
+		case "/anime/2":
+			_, _ = w.Write([]byte(`{"data":{"id":"2","type":"manga","attributes":{"canonicalTitle":"Manga"}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	svc := NewService(server.Client())
+	svc.kitsuURL = server.URL
+
+	var pe *ProviderError
+	for _, id := range []string{"1", "2"} {
+		if _, err := svc.LoadShowDetails(context.Background(), "Kitsu", id, false); !errors.As(err, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("id %s expected ErrorBadResponse, got %#v", id, err)
+		}
+	}
+}
+
+func TestKitsuConditionalCacheBoundsAndGenerations(t *testing.T) {
+	cache := newKitsuConditionalCache(2)
+	if !cache.SetIfGen("k1", 0, `W/"1"`, "v1") {
+		t.Fatal("expected initial store")
+	}
+	if !cache.SetIfGen("k2", 0, `W/"2"`, "v2") {
+		t.Fatal("expected second store")
+	}
+	if !cache.SetIfGen("k3", 0, `W/"3"`, "v3") {
+		t.Fatal("expected third store")
+	}
+	if _, _, ok, _ := cache.Snapshot("k1"); ok {
+		t.Fatal("expected LRU eviction of k1")
+	}
+	gen := cache.InvalidateKey("k2")
+	if cache.SetIfGen("k2", gen-1, `W/"stale"`, "old") {
+		t.Fatal("stale generation write must be rejected")
+	}
+	if !cache.SetIfGen("k2", gen, `W/"fresh"`, "new") {
+		t.Fatal("current generation write must succeed")
+	}
+	if got := cache.InvalidateShow("42", "details:kitsu:42"); got != 1 {
+		t.Fatalf("expected details gen 1, got %d", got)
+	}
+}
+
+func TestKitsuSidebarTitlePreferenceUnchangedAndShowDetailsUsesEnglishUS(t *testing.T) {
+	const epJSON = `{"number":2,"canonicalTitle":"Stray Dog Strut","titles":{"en_us":"Stray Dog Strut","en":"","en_jp":"Nora Inu no Strut","ja_jp":"ノラ犬のストラット"}}`
+	var epAttrs kitsuEpisodeAttributes
+	if err := json.Unmarshal([]byte(epJSON), &epAttrs); err != nil {
+		t.Fatalf("unmarshal episode attrs: %v", err)
+	}
+	if got := preferredKitsuEpisodeTitle(epAttrs); got != "Nora Inu no Strut" {
+		t.Fatalf("preferredKitsuEpisodeTitle() = %q, want %q", got, "Nora Inu no Strut")
+	}
+	epAttrs.Titles.English = "English Title"
+	if got := preferredKitsuEpisodeTitle(epAttrs); got != "English Title" {
+		t.Fatalf("preferredKitsuEpisodeTitle(en) = %q, want %q", got, "English Title")
+	}
+
+	const animeJSON = `{"canonicalTitle":"Cowboy Bebop","titles":{"en_us":"US Title","en":"","en_jp":"Romaji Title","ja_jp":"カウボーイビバップ"}}`
+	var animeAttrs kitsuAttributes
+	if err := json.Unmarshal([]byte(animeJSON), &animeAttrs); err != nil {
+		t.Fatalf("unmarshal anime attrs: %v", err)
+	}
+	if got := preferredKitsuTitle(animeAttrs); got != "Romaji Title" {
+		t.Fatalf("preferredKitsuTitle() = %q, want %q", got, "Romaji Title")
+	}
+	animeAttrs.Titles.English = "English Anime"
+	if got := preferredKitsuTitle(animeAttrs); got != "English Anime" {
+		t.Fatalf("preferredKitsuTitle(en) = %q, want %q", got, "English Anime")
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.api+json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"e2","type":"episodes","attributes":` + epJSON + `}],"meta":{"count":2}}`))
+	}))
+	defer server.Close()
+	svc := NewService(server.Client())
+	svc.kitsuURL = server.URL
+
+	page, err := svc.LoadShowEpisodesPage(context.Background(), "Kitsu", "1", "", 0, 1, false)
+	if err != nil {
+		t.Fatalf("LoadShowEpisodesPage() error = %v", err)
+	}
+	if len(page.Episodes) != 1 || page.Episodes[0].Title != "Stray Dog Strut" {
+		t.Fatalf("expected Show Details en_us title 'Stray Dog Strut', got %+v", page.Episodes)
 	}
 }

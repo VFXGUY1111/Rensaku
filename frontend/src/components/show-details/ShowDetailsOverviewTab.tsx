@@ -208,7 +208,7 @@ export function ShowDetailsOverviewTab({
                             {va.name}
                           </strong>
                           <span className="text-[10px] text-[var(--muted)]">
-                            Japanese VA
+                            {va.performerLabel || "Japanese VA"}
                           </span>
                         </div>
                         <ShowPersonAvatar

@@ -55,6 +55,8 @@ export function LoadShowEpisodeGroup(arg1:string,arg2:string,arg3:string,arg4:bo
 
 export function LoadShowEpisodes(arg1:string,arg2:string,arg3:string,arg4:number,arg5:boolean):Promise<metadata.ShowEpisodes>;
 
+export function LoadShowEpisodesPage(arg1:string,arg2:string,arg3:string,arg4:number,arg5:number,arg6:boolean):Promise<metadata.ShowEpisodes>;
+
 export function LoadShowPeople(arg1:string,arg2:string,arg3:string,arg4:number,arg5:boolean):Promise<metadata.ShowPeople>;
 
 export function OpenConfigFolder():Promise<void>;

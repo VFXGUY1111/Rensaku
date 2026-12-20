@@ -1500,6 +1500,9 @@ export namespace metadata {
 	    id: string;
 	    season: number;
 	    episodes: ShowEpisode[];
+	    page?: number;
+	    hasNextPage?: boolean;
+	    total?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ShowEpisodes(source);
@@ -1511,6 +1514,9 @@ export namespace metadata {
 	        this.id = source["id"];
 	        this.season = source["season"];
 	        this.episodes = this.convertValues(source["episodes"], ShowEpisode);
+	        this.page = source["page"];
+	        this.hasNextPage = source["hasNextPage"];
+	        this.total = source["total"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

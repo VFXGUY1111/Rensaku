@@ -1275,3 +1275,250 @@ func TestTMDBEpisodeGroupCacheIsolationRotationAndConcurrentSingleflight(t *test
 		t.Fatalf("expected forceRefresh on LoadShowEpisodeGroup to re-fetch v3, grpCalls=%d", grpCalls.Load())
 	}
 }
+
+func TestKitsuBypassesShowSessionCacheAndRevalidatesETag(t *testing.T) {
+	var calls atomic.Int32
+	var seenIfNoneMatch atomic.Value
+	seenIfNoneMatch.Store("")
+	var mode atomic.Int32
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/anime/42":
+			n := calls.Add(1)
+			seenIfNoneMatch.Store(r.Header.Get("If-None-Match"))
+			switch mode.Load() {
+			case 1:
+				if r.Header.Get("If-None-Match") == `W/"kitsu-v1"` {
+					w.Header().Set("Cache-Control", "must-revalidate, max-age=0, private")
+					w.Header().Set("ETag", `W/"kitsu-v1"`)
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+			case 2:
+				http.Error(w, "rate limited", http.StatusTooManyRequests)
+				return
+			case 3:
+				select {
+				case started <- struct{}{}:
+				default:
+				}
+				<-release
+			}
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			w.Header().Set("Cache-Control", "must-revalidate, max-age=0, private")
+			w.Header().Set("ETag", fmt.Sprintf(`W/"kitsu-v%d"`, n))
+			_, _ = fmt.Fprintf(w, `{"data":{"id":"42","type":"anime","attributes":{"slug":"show-42","canonicalTitle":"Kitsu Show %d","episodeCount":12}}}`, n)
+		case "/shows/42":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":42,"name":"TVmaze 42","_embedded":{"seasons":[]}}`))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"Media":{"id":42,"title":{"english":"AniList 42"}}}}`))
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.kitsuURL = server.URL
+	svc.tvmazeURL = server.URL
+	svc.aniListURL = server.URL
+
+	// 1. Initial call stores ETag in kitsuETagCache only (never in showSessionCache).
+	first, err := svc.LoadShowDetails(context.Background(), "Kitsu", "42", false)
+	if err != nil || first.Title != "Kitsu Show 1" || calls.Load() != 1 {
+		t.Fatalf("first Kitsu call failed: %+v calls=%d err=%v", first, calls.Load(), err)
+	}
+	if svc.showCache != nil {
+		svc.showCache.mu.Lock()
+		for k := range svc.showCache.entries {
+			if strings.Contains(k, "kitsu") {
+				svc.showCache.mu.Unlock()
+				t.Fatalf("Kitsu must not write to showSessionCache, found %q", k)
+			}
+		}
+		svc.showCache.mu.Unlock()
+	}
+
+	// 2. Subsequent call revalidates with If-None-Match and accepts 304 without re-decoding.
+	mode.Store(1)
+	second, err := svc.LoadShowDetails(context.Background(), "Kitsu", "42", false)
+	if err != nil || second.Title != "Kitsu Show 1" || calls.Load() != 2 {
+		t.Fatalf("304 revalidation failed: %+v calls=%d err=%v", second, calls.Load(), err)
+	}
+	if got := seenIfNoneMatch.Load().(string); got != `W/"kitsu-v1"` {
+		t.Fatalf("expected If-None-Match W/\"kitsu-v1\", got %q", got)
+	}
+
+	// 3. forceRefresh omits If-None-Match and fetches fresh data.
+	mode.Store(0)
+	refreshed, err := svc.LoadShowDetails(context.Background(), "Kitsu", "42", true)
+	if err != nil || refreshed.Title != "Kitsu Show 3" {
+		t.Fatalf("forceRefresh failed: %+v err=%v", refreshed, err)
+	}
+	if got := seenIfNoneMatch.Load().(string); got != "" {
+		t.Fatalf("forceRefresh must omit If-None-Match, got %q", got)
+	}
+
+	// 4. Concurrent forceRefresh does not join stale flight & Kitsu 429 never falls back to stale data or blocks other providers.
+	mode.Store(3)
+	_, _, flights := svc.ensureShowStateFor("kitsu")
+	flights.onJoin = func(flightKey string, waiters int) {
+		if waiters > 1 {
+			t.Errorf("forceRefresh joined stale flight: %s", flightKey)
+		}
+	}
+	defer func() { flights.onJoin = nil }()
+
+	oldDone := make(chan error, 1)
+	go func() {
+		_, e := svc.LoadShowDetails(context.Background(), "Kitsu", "42", false)
+		oldDone <- e
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for slow Kitsu flight")
+	}
+	mode.Store(2)
+	_, err429 := svc.LoadShowDetails(context.Background(), "Kitsu", "42", true)
+	var pe *ProviderError
+	if !errors.As(err429, &pe) || pe.Code != ErrorRateLimited {
+		t.Fatalf("expected ErrorRateLimited on 429 (never stale value), got %#v", err429)
+	}
+	close(release)
+	<-oldDone
+
+	if tv, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false); err != nil || tv.Title != "TVmaze 42" {
+		t.Fatalf("TVmaze impacted by Kitsu rate gate: %+v (%v)", tv, err)
+	}
+	if al, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false); err != nil || al.Title != "AniList 42" {
+		t.Fatalf("AniList impacted by Kitsu rate gate: %+v (%v)", al, err)
+	}
+}
+
+func TestKitsuOverlappingForceRefreshKeepsNewerETagAuthoritative(t *testing.T) {
+	oldStarted := make(chan struct{}, 1)
+	oldRelease := make(chan struct{})
+	closed := false
+	closeOld := func() {
+		if !closed {
+			closed = true
+			close(oldRelease)
+		}
+	}
+	defer closeOld()
+
+	var revalHeader atomic.Value
+	revalHeader.Store("")
+	var freshHeader atomic.Value
+	freshHeader.Store("unset")
+	var calls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/anime/77" {
+			http.NotFound(w, r)
+			return
+		}
+		n := calls.Add(1)
+		switch n {
+		case 1:
+			// Ordinary request blocks until newer Force Refresh completes first.
+			select {
+			case oldStarted <- struct{}{}:
+			default:
+			}
+			<-oldRelease
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			w.Header().Set("Cache-Control", "must-revalidate, max-age=0, private")
+			w.Header().Set("ETag", `W/"kitsu-old"`)
+			_, _ = w.Write([]byte(`{"data":{"id":"77","type":"anime","attributes":{"slug":"show-77","canonicalTitle":"Kitsu Old","episodeCount":12}}}`))
+		case 2:
+			// Force Refresh completes first and stores W/"kitsu-new".
+			freshHeader.Store(r.Header.Get("If-None-Match"))
+			w.Header().Set("Content-Type", "application/vnd.api+json")
+			w.Header().Set("Cache-Control", "must-revalidate, max-age=0, private")
+			w.Header().Set("ETag", `W/"kitsu-new"`)
+			_, _ = w.Write([]byte(`{"data":{"id":"77","type":"anime","attributes":{"slug":"show-77","canonicalTitle":"Kitsu New","episodeCount":12}}}`))
+		case 3:
+			// Subsequent conditional revalidation must send W/"kitsu-new".
+			inm := r.Header.Get("If-None-Match")
+			revalHeader.Store(inm)
+			if inm != `W/"kitsu-new"` {
+				http.Error(w, "unexpected etag", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Cache-Control", "must-revalidate, max-age=0, private")
+			w.Header().Set("ETag", `W/"kitsu-new"`)
+			w.WriteHeader(http.StatusNotModified)
+		default:
+			http.Error(w, "unexpected request", http.StatusInternalServerError)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.kitsuURL = server.URL
+
+	// 1. Start ordinary request and wait until it is in flight.
+	oldResCh := make(chan ShowDetails, 1)
+	oldErrCh := make(chan error, 1)
+	go func() {
+		res, err := svc.LoadShowDetails(context.Background(), "Kitsu", "77", false)
+		oldResCh <- res
+		oldErrCh <- err
+	}()
+	select {
+	case <-oldStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for ordinary Kitsu request")
+	}
+
+	// 2. Trigger Force Refresh and complete it first.
+	fresh, err := svc.LoadShowDetails(context.Background(), "Kitsu", "77", true)
+	if err != nil {
+		t.Fatalf("Force Refresh failed: %v", err)
+	}
+	if fresh.Title != "Kitsu New" {
+		t.Fatalf("Force Refresh title = %q, want %q", fresh.Title, "Kitsu New")
+	}
+	if got := freshHeader.Load().(string); got != "" {
+		t.Fatalf("Force Refresh must omit If-None-Match, got %q", got)
+	}
+
+	// 3. Complete the older ordinary request afterward.
+	closeOld()
+	if oldErr := <-oldErrCh; oldErr != nil {
+		t.Fatalf("older request returned unexpected error: %v", oldErr)
+	}
+	if oldRes := <-oldResCh; oldRes.Title != "Kitsu Old" {
+		t.Fatalf("older response title = %q, want %q", oldRes.Title, "Kitsu Old")
+	}
+
+	// 4. Newer cached value and ETag must remain authoritative.
+	cachedETag, cachedVal, ok, gen := svc.kitsuETagCache.Snapshot("details:kitsu:77")
+	if !ok || gen != 1 || cachedETag != `W/"kitsu-new"` {
+		t.Fatalf("expected authoritative cache gen=1 etag=W/\"kitsu-new\", got ok=%v gen=%d etag=%q", ok, gen, cachedETag)
+	}
+	cachedDetails, isDetails := cachedVal.(ShowDetails)
+	if !isDetails || cachedDetails.Title != "Kitsu New" {
+		t.Fatalf("expected authoritative cached title %q, got %#v", "Kitsu New", cachedVal)
+	}
+
+	// 5. Subsequent conditional revalidation must send W/"kitsu-new" and return "Kitsu New" on 304.
+	revalidated, err := svc.LoadShowDetails(context.Background(), "Kitsu", "77", false)
+	if err != nil {
+		t.Fatalf("revalidation failed: %v", err)
+	}
+	if got := revalHeader.Load().(string); got != `W/"kitsu-new"` {
+		t.Fatalf("revalidation If-None-Match = %q, want W/\"kitsu-new\"", got)
+	}
+	if revalidated.Title != "Kitsu New" {
+		t.Fatalf("revalidated title = %q, want %q", revalidated.Title, "Kitsu New")
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("expected 3 HTTP calls, got %d", calls.Load())
+	}
+}
