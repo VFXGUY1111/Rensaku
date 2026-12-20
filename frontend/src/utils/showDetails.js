@@ -889,7 +889,7 @@ export function showSectionSupported(details, sectionKey) {
   const provider = String(details?.provider || "AniList")
     .trim()
     .toLowerCase();
-  if (provider === "anilist") return true;
+  if (provider === "anilist" || provider === "kitsu") return true;
   if (provider === "myanimelist") {
     return (
       sectionKey === "overview" ||
@@ -902,18 +902,19 @@ export function showSectionSupported(details, sectionKey) {
 
 export function showPeopleLabels(details) {
   const provider = String(details?.provider || "AniList").trim();
-  const isAniList = provider.toLowerCase() === "anilist";
+  const lower = provider.toLowerCase();
+  const isAnimeCatalog = lower === "anilist" || lower === "kitsu";
   const genres = Array.isArray(details?.genres) ? details.genres : [];
   const isAnimation =
     /anim/i.test(String(details?.format || "")) ||
     genres.some((g) => /anim/i.test(String(g || "")));
-  if (isAniList) {
+  if (isAnimeCatalog) {
     return {
       charactersTab: "Characters",
       staffTab: "Staff",
       defaultPerformer: "Japanese VA",
-      emptyCharacters: "No character entries were returned by AniList.",
-      emptyStaff: "No production staff credits were returned by AniList.",
+      emptyCharacters: `No character entries were returned by ${provider}.`,
+      emptyStaff: `No production staff credits were returned by ${provider}.`,
     };
   }
   return {
@@ -941,16 +942,21 @@ export function createEmptyEpisodesState() {
   return {
     status: "idle",
     items: [],
+    loadedPage: 0,
+    pendingPage: 0,
+    hasNextPage: false,
+    total: 0,
     error: "",
     requestId: 0,
   };
 }
 
-export function beginEpisodesRequest(state, requestId) {
+export function beginEpisodesRequest(state, requestId, page = 1) {
   const current = state || createEmptyEpisodesState();
   return {
     ...current,
     status: "loading",
+    pendingPage: Math.max(1, page),
     error: "",
     requestId,
   };
@@ -963,6 +969,7 @@ export function completeEpisodesRequest(
   expectedId,
   expectedSeason,
   expectedProvider,
+  page = 1,
 ) {
   if (!state || state.requestId !== requestId) return state;
   if (expectedProvider) {
@@ -1002,10 +1009,16 @@ export function completeEpisodesRequest(
       requestId,
     );
   }
+  const cleanPage = Math.max(1, Number(page || payload?.page || 1));
+  const items = mergeEpisodesPage(state.items, payload?.episodes, cleanPage);
   return {
     ...state,
     status: "ready",
-    items: Array.isArray(payload?.episodes) ? payload.episodes : [],
+    items,
+    loadedPage: cleanPage,
+    pendingPage: 0,
+    hasNextPage: Boolean(payload?.hasNextPage),
+    total: Number(payload?.total || 0),
     error: "",
   };
 }
@@ -1688,7 +1701,8 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
       providerName === "anilist" ||
       providerName === "tvmaze" ||
       providerName === "themoviedb" ||
-      providerName === "myanimelist";
+      providerName === "myanimelist" ||
+      providerName === "kitsu";
   }
   if (!supported) return false;
   if (providerName === "themoviedb") {
@@ -1934,4 +1948,61 @@ export function resolveShowDetailsRetryBusy({
 } = {}) {
   if (hasDetails) return false;
   return Boolean(retrying || feedbackHoldActive);
+}
+
+export const EPISODES_MAX_PAGE = 100;
+
+export function mergeEpisodesPage(existingItems, incomingItems, page = 1) {
+  const incoming = Array.isArray(incomingItems) ? incomingItems : [];
+  const base =
+    Number(page || 1) === 1 || !Array.isArray(existingItems)
+      ? []
+      : existingItems;
+  const keyOf = (ep) => {
+    const id = String(ep?.id || "").trim();
+    if (id) return `id:${id}`;
+    return `pos:${Number(ep?.season || 0)}:${Number(ep?.number || 0)}:${String(ep?.title || "").trim()}`;
+  };
+  const seen = new Set();
+  const merged = [];
+  for (const ep of base) {
+    if (!ep) continue;
+    const key = keyOf(ep);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(ep);
+  }
+  for (const ep of incoming) {
+    if (!ep) continue;
+    const key = keyOf(ep);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(ep);
+  }
+  merged.sort((a, b) => {
+    const sDiff = Number(a?.season || 0) - Number(b?.season || 0);
+    if (sDiff !== 0) return sDiff;
+    return Number(a?.number || 0) - Number(b?.number || 0);
+  });
+  return merged;
+}
+
+export function nextEpisodesPageToLoad(state) {
+  if (!state || state.status !== "ready" || !state.hasNextPage) {
+    return null;
+  }
+  return Math.max(1, Number(state.loadedPage || 0) + 1);
+}
+
+export function retryEpisodesPageTarget(state) {
+  if (!state) return 1;
+  if (Number(state.pendingPage || 0) > 0) return Number(state.pendingPage);
+  return Math.max(1, Number(state.loadedPage || 0) + 1);
+}
+
+export function hasReachedEpisodesPageLimit(state, totalCount = 0) {
+  const loadedPage = Number(state?.loadedPage || 0);
+  const itemsLen = Array.isArray(state?.items) ? state.items.length : 0;
+  const total = Math.max(Number(totalCount || 0), Number(state?.total || 0));
+  return loadedPage >= EPISODES_MAX_PAGE && total > itemsLen;
 }

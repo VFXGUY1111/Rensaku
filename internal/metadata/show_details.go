@@ -122,10 +122,13 @@ type ShowEpisode struct {
 }
 
 type ShowEpisodes struct {
-	Provider string        `json:"provider"`
-	ID       string        `json:"id"`
-	Season   int           `json:"season"`
-	Episodes []ShowEpisode `json:"episodes"`
+	Provider    string        `json:"provider"`
+	ID          string        `json:"id"`
+	Season      int           `json:"season"`
+	Episodes    []ShowEpisode `json:"episodes"`
+	Page        int           `json:"page,omitempty"`
+	HasNextPage bool          `json:"hasNextPage,omitempty"`
+	Total       int           `json:"total,omitempty"`
 }
 
 type ShowEpisodeGroupSeason struct {
@@ -826,6 +829,13 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 		}
 		canonicalID = strconv.Itoa(number)
 		displayProvider = "MyAnimeList"
+	case "kitsu":
+		number, err := strconv.Atoi(strings.TrimSpace(id))
+		if err != nil || number <= 0 {
+			return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "Kitsu", Operation: "show details", Err: fmt.Errorf("invalid Kitsu ID")}
+		}
+		canonicalID = strconv.Itoa(number)
+		displayProvider = "Kitsu"
 	default:
 		return ShowDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show details"}
 	}
@@ -839,6 +849,50 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 		flightKey := fmt.Sprintf("details:myanimelist:%s@c%d.r%d", canonicalID, prep.credEpoch, prep.refreshNonce)
 		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
 			return s.newMyAnimeListAdapter().loadShowDetailsWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+		})
+		if err != nil {
+			if pe, ok := err.(*ProviderError); ok && pe.Provider == "" {
+				pe.Provider = displayProvider
+			}
+			return ShowDetails{}, err
+		}
+		return raw.(ShowDetails), nil
+	}
+
+	if providerKey == "kitsu" {
+		key := "details:kitsu:" + canonicalID
+		prep := s.prepareKitsuShowCall(canonicalID, key, forceRefresh, true)
+		flightKey := fmt.Sprintf("%s@r%d", key, prep.keyGen)
+		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
+			var cachedETag string
+			var cachedVal any
+			var hasETag bool
+			if !forceRefresh {
+				cachedETag, cachedVal, hasETag, _ = prep.etagCache.Snapshot(key)
+			}
+			if !hasETag {
+				cachedETag = ""
+			}
+			res, newETag, notModified, err := s.newKitsuAdapter().loadShowDetailsWithGate(callCtx, canonicalID, prep.gate, cachedETag)
+			if err != nil {
+				return ShowDetails{}, err
+			}
+			if notModified {
+				if prev, ok := cachedVal.(ShowDetails); ok {
+					if newETag != "" {
+						prep.etagCache.SetIfGen(key, prep.keyGen, newETag, prev)
+					}
+					return prev, nil
+				}
+				res, newETag, _, err = s.newKitsuAdapter().loadShowDetailsWithGate(callCtx, canonicalID, prep.gate, "")
+				if err != nil {
+					return ShowDetails{}, err
+				}
+			}
+			if newETag != "" {
+				prep.etagCache.SetIfGen(key, prep.keyGen, newETag, res)
+			}
+			return res, nil
 		})
 		if err != nil {
 			if pe, ok := err.(*ProviderError); ok && pe.Provider == "" {
@@ -940,8 +994,73 @@ func (s *Service) LoadShowEpisodes(ctx context.Context, providerName, id, season
 	return s.LoadShowEpisodesWithCredential(ctx, providerName, id, seasonID, season, "", forceRefresh)
 }
 
+func (s *Service) LoadShowEpisodesPage(ctx context.Context, providerName, id, seasonID string, season, page int, forceRefresh bool) (ShowEpisodes, error) {
+	return s.LoadShowEpisodesPageWithCredential(ctx, providerName, id, seasonID, season, page, "", forceRefresh)
+}
+
+func (s *Service) LoadShowEpisodesPageWithCredential(ctx context.Context, providerName, id, seasonID string, season, page int, legacyCredential string, forceRefresh bool) (ShowEpisodes, error) {
+	providerKey := normalizeProviderName(providerName)
+	if providerKey != "kitsu" {
+		if providerKey == "tvmaze" || providerKey == "themoviedb" {
+			if page < 1 {
+				return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: providerName, Operation: "show episodes", Err: fmt.Errorf("invalid episode page")}
+			}
+			if page > 1 {
+				return ShowEpisodes{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show episodes", Err: fmt.Errorf("paginated episode requests are not used for %s", providerName)}
+			}
+		}
+		return s.LoadShowEpisodesWithCredential(ctx, providerName, id, seasonID, season, legacyCredential, forceRefresh)
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || number <= 0 || season < 0 || page < 1 || page > kitsuMaxPage {
+		return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "Kitsu", Operation: "show episodes", Err: fmt.Errorf("invalid Kitsu episodes request")}
+	}
+	canonicalID := strconv.Itoa(number)
+	key := fmt.Sprintf("episodes:kitsu:%s:p%d", canonicalID, page)
+	prep := s.prepareKitsuShowCall(canonicalID, key, forceRefresh, false)
+	flightKey := fmt.Sprintf("%s@r%d", key, prep.keyGen)
+	raw, err := prep.flights.DoFor(ctx, flightKey, "Kitsu", "show episodes", func(callCtx context.Context) (any, error) {
+		var cachedETag string
+		var cachedVal any
+		var hasETag bool
+		if !forceRefresh {
+			cachedETag, cachedVal, hasETag, _ = prep.etagCache.Snapshot(key)
+		}
+		if !hasETag {
+			cachedETag = ""
+		}
+		res, newETag, notModified, err := s.newKitsuAdapter().loadShowEpisodesPageWithGate(callCtx, canonicalID, page, prep.gate, cachedETag)
+		if err != nil {
+			return ShowEpisodes{}, err
+		}
+		if notModified {
+			if prev, ok := cachedVal.(ShowEpisodes); ok {
+				if newETag != "" {
+					prep.etagCache.SetIfGen(key, prep.keyGen, newETag, prev)
+				}
+				return prev, nil
+			}
+			res, newETag, _, err = s.newKitsuAdapter().loadShowEpisodesPageWithGate(callCtx, canonicalID, page, prep.gate, "")
+			if err != nil {
+				return ShowEpisodes{}, err
+			}
+		}
+		if newETag != "" {
+			prep.etagCache.SetIfGen(key, prep.keyGen, newETag, res)
+		}
+		return res, nil
+	})
+	if err != nil {
+		return ShowEpisodes{}, err
+	}
+	return raw.(ShowEpisodes), nil
+}
+
 func (s *Service) LoadShowEpisodesWithCredential(ctx context.Context, providerName, id, seasonID string, season int, legacyCredential string, forceRefresh bool) (ShowEpisodes, error) {
 	providerKey := normalizeProviderName(providerName)
+	if providerKey == "kitsu" {
+		return s.LoadShowEpisodesPageWithCredential(ctx, providerName, id, seasonID, season, 1, legacyCredential, forceRefresh)
+	}
 	if providerKey != "tvmaze" && providerKey != "themoviedb" {
 		return ShowEpisodes{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show episodes"}
 	}

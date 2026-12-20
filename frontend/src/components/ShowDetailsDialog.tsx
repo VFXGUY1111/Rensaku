@@ -41,6 +41,7 @@ import {
   resolveShowDetailsRetryBusy,
   SHOW_DETAILS_BUSY_DELAY_MS,
   SHOW_DETAILS_RETRY_FEEDBACK_MIN_MS,
+  retryEpisodesPageTarget,
   retryPeoplePageTarget,
   showEntryKey,
   showPeopleLabels,
@@ -337,6 +338,9 @@ export function ShowDetailsDialog({
                       [activeSeasonKey]: {
                         ...prevSeason,
                         status: "idle" as const,
+                        loadedPage: 0,
+                        pendingPage: 0,
+                        hasNextPage: false,
                         error: "",
                         requestId: prevSeason.requestId + 1,
                       },
@@ -493,9 +497,10 @@ export function ShowDetailsDialog({
       seasonSummary: metadata.ShowSeasonSummary | undefined,
       seasonNumber: number,
       forceRefresh = false,
+      page = 1,
     ) => {
       const targetKey = showEntryKey(targetProvider, targetId);
-      if (!targetKey || !targetId || seasonNumber < 0) return;
+      if (!targetKey || !targetId || seasonNumber < 0 || page < 1) return;
       const seasonKey = showEpisodesSeasonCacheKey("", seasonNumber);
       const reqId = ++requestCounterRef.current;
 
@@ -516,6 +521,7 @@ export function ShowDetailsDialog({
               [seasonKey]: beginEpisodesRequest(
                 base.episodesBySeason?.[seasonKey],
                 reqId,
+                page,
               ),
             },
           },
@@ -524,13 +530,23 @@ export function ShowDetailsDialog({
 
       let epRequest: Promise<metadata.ShowEpisodes> | undefined;
       try {
-        epRequest = api.showEpisodes(
-          targetProvider,
-          targetId,
-          seasonSummary?.id || "",
-          seasonNumber,
-          forceRefresh,
-        );
+        epRequest =
+          targetProvider.toLowerCase() === "kitsu"
+            ? api.showEpisodesPage(
+                targetProvider,
+                targetId,
+                seasonSummary?.id || "",
+                seasonNumber,
+                page,
+                forceRefresh,
+              )
+            : api.showEpisodes(
+                targetProvider,
+                targetId,
+                seasonSummary?.id || "",
+                seasonNumber,
+                forceRefresh,
+              );
       } catch {
         epRequest = undefined;
       }
@@ -572,6 +588,7 @@ export function ShowDetailsDialog({
               targetId,
               seasonNumber,
               targetProvider,
+              page,
             );
             if (nextSeason === existingSeason) return prev;
             return {
@@ -646,16 +663,22 @@ export function ShowDetailsDialog({
       if (activeKey) cancelActivePeople(activeKey);
       const nextEntries = pruneUnloadedShowErrors(
         clearShowEntriesForProvider(
-          clearAllTMDBShowEntries(entriesRef.current),
-          "myanimelist",
+          clearShowEntriesForProvider(
+            clearAllTMDBShowEntries(entriesRef.current),
+            "myanimelist",
+          ),
+          "kitsu",
         ),
       );
       entriesRef.current = nextEntries;
       setEntries((prev) =>
         pruneUnloadedShowErrors(
           clearShowEntriesForProvider(
-            clearAllTMDBShowEntries(prev),
-            "myanimelist",
+            clearShowEntriesForProvider(
+              clearAllTMDBShowEntries(prev),
+              "myanimelist",
+            ),
+            "kitsu",
           ),
         ),
       );
@@ -699,15 +722,26 @@ export function ShowDetailsDialog({
         entriesRef.current = nextEntries;
         setEntries((prev) => clearShowEntriesForProvider(prev, "myanimelist"));
         if (id) loadDetailsFor(provider, id, false, true);
+      } else if (justOpened && provider.toLowerCase() === "kitsu") {
+        const nextEntries = clearShowEntriesForProvider(
+          entriesRef.current,
+          "kitsu",
+        );
+        entriesRef.current = nextEntries;
+        setEntries((prev) => clearShowEntriesForProvider(prev, "kitsu"));
+        if (id) loadDetailsFor(provider, id, false, true);
       } else {
         if (rootChangedWhileOpen) {
           const nextEntries = clearShowEntriesForProvider(
-            entriesRef.current,
-            "myanimelist",
+            clearShowEntriesForProvider(entriesRef.current, "myanimelist"),
+            "kitsu",
           );
           entriesRef.current = nextEntries;
           setEntries((prev) =>
-            clearShowEntriesForProvider(prev, "myanimelist"),
+            clearShowEntriesForProvider(
+              clearShowEntriesForProvider(prev, "myanimelist"),
+              "kitsu",
+            ),
           );
           setEpisodeGroupsCache((prev) =>
             clearEpisodeGroupsCacheForShow(prev, incomingKey),
@@ -1064,7 +1098,8 @@ export function ShowDetailsDialog({
   const showStatsTab = details
     ? showSectionSupported(details, "statistics")
     : activeProviderLower === "anilist" ||
-      activeProviderLower === "myanimelist";
+      activeProviderLower === "myanimelist" ||
+      activeProviderLower === "kitsu";
 
   useEffect(() => {
     if (!details) {
@@ -1545,6 +1580,19 @@ export function ShowDetailsDialog({
                       onSelectSeason={(nextSeason) =>
                         setSelectedEpisodeSeason(nextSeason)
                       }
+                      onLoadMoreEpisodes={(nextPage) => {
+                        const seasonSummary = details.seasons?.find(
+                          (item) => item.season === selectedEpisodeSeason,
+                        );
+                        loadEpisodesForSeason(
+                          activeProvider,
+                          activeID,
+                          seasonSummary,
+                          selectedEpisodeSeason,
+                          false,
+                          nextPage,
+                        );
+                      }}
                       onRetryEpisodes={() => {
                         if (selectedEpisodeGroupId) {
                           loadEpisodeGroupFor(
@@ -1558,12 +1606,17 @@ export function ShowDetailsDialog({
                         const seasonSummary = details.seasons?.find(
                           (item) => item.season === selectedEpisodeSeason,
                         );
+                        const retryPage =
+                          activeProvider.toLowerCase() === "kitsu"
+                            ? retryEpisodesPageTarget(activeEpisodeSeasonState)
+                            : 1;
                         loadEpisodesForSeason(
                           activeProvider,
                           activeID,
                           seasonSummary,
                           selectedEpisodeSeason,
-                          true,
+                          retryPage === 1,
+                          retryPage,
                         );
                       }}
                     />
@@ -1574,7 +1627,8 @@ export function ShowDetailsDialog({
                       <ShowDetailsCharactersTab
                         state={activeEntry.characters}
                         itemNoun={
-                          details.provider.toLowerCase() === "anilist"
+                          details.provider.toLowerCase() === "anilist" ||
+                          details.provider.toLowerCase() === "kitsu"
                             ? "character"
                             : "cast member"
                         }
@@ -1605,7 +1659,8 @@ export function ShowDetailsDialog({
                       <ShowDetailsStaffTab
                         state={activeEntry.staff}
                         itemNoun={
-                          details.provider.toLowerCase() === "anilist"
+                          details.provider.toLowerCase() === "anilist" ||
+                          details.provider.toLowerCase() === "kitsu"
                             ? "staff credit"
                             : "crew credit"
                         }

@@ -76,6 +76,15 @@ export const api = {
     forceRefresh = false,
   ): Promise<metadata.ShowEpisodes> =>
     app()?.LoadShowEpisodes(p, id, seasonId, season, forceRefresh),
+  showEpisodesPage: (
+    p: string,
+    id: string,
+    seasonId: string,
+    season: number,
+    page: number,
+    forceRefresh = false,
+  ): Promise<metadata.ShowEpisodes> =>
+    app()?.LoadShowEpisodesPage(p, id, seasonId, season, page, forceRefresh),
   showEpisodeGroup: (
     p: string,
     id: string,

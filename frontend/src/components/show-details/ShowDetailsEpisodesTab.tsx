@@ -21,6 +21,8 @@ import {
   formatEpisodeDuration,
   formatEpisodesCoverage,
   formatNextAiringSummary,
+  hasReachedEpisodesPageLimit,
+  nextEpisodesPageToLoad,
   formatUnixDate,
   formatUnixUTCTimestamp,
   parseStreamingEpisodeTitle,
@@ -52,6 +54,7 @@ type Props = {
   episodeGroupLoading?: boolean;
   onSelectEpisodeGroup?: (groupId: string) => void;
   onSelectSeason?: (season: number) => void;
+  onLoadMoreEpisodes?: (nextPage: number) => void;
   onRetryEpisodes?: () => void;
 };
 
@@ -68,6 +71,7 @@ export function ShowDetailsEpisodesTab({
   episodeGroupLoading = false,
   onSelectEpisodeGroup,
   onSelectSeason,
+  onLoadMoreEpisodes,
   onRetryEpisodes,
 }: Props) {
   const episodeGroups = details.episodeGroups ?? [];
@@ -215,21 +219,38 @@ export function ShowDetailsEpisodesTab({
 
   if (!isAniList) {
     const isMyAnimeList = details.provider.toLowerCase() === "myanimelist";
+    const isKitsu = details.provider.toLowerCase() === "kitsu";
     const malEntryUrl = safeShowHttpsUrl(details.url);
+    const providerEntryUrl = safeShowHttpsUrl(details.url);
     const nativeEpisodes = episodesState?.items ?? [];
+    const totalKitsuEpisodes =
+      details.episodes && details.episodes > 0
+        ? details.episodes
+        : Number(episodesState?.total || 0);
+    const nextEpisodePage = isKitsu
+      ? nextEpisodesPageToLoad(episodesState)
+      : null;
+    const reachedKitsuPageLimit =
+      isKitsu && hasReachedEpisodesPageLimit(episodesState, totalKitsuEpisodes);
 
     const nativeEpisodeCountText =
-      !episodesSupported && !activeSeasonSummary
-        ? details.episodes && details.episodes > 0
-          ? String(details.episodes)
-          : "Unknown"
-        : resolveSeasonSummaryEpisodeText(
-            details,
-            activeSeasonSummary,
-            episodesState,
-            undefined,
-            episodesRequestExpected,
-          );
+      isKitsu && !activeSeasonSummary
+        ? totalKitsuEpisodes > 0
+          ? String(totalKitsuEpisodes)
+          : episodesState?.status === "ready"
+            ? String(nativeEpisodes.length)
+            : "Unknown"
+        : !episodesSupported && !activeSeasonSummary
+          ? details.episodes && details.episodes > 0
+            ? String(details.episodes)
+            : "Unknown"
+          : resolveSeasonSummaryEpisodeText(
+              details,
+              activeSeasonSummary,
+              episodesState,
+              undefined,
+              episodesRequestExpected,
+            );
     const seasonTitle = activeSeasonSummary?.name?.trim()
       ? activeSeasonSummary.name
       : selectedSeason > 0
@@ -468,7 +489,7 @@ export function ShowDetailsEpisodesTab({
           </div>
         ) : nativeEpisodes.length > 0 ? (
           <>
-            {hasEpisodesError ? (
+            {hasEpisodesError && !isKitsu ? (
               <div
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
                 role="alert"
@@ -486,6 +507,18 @@ export function ShowDetailsEpisodesTab({
                     Retry
                   </button>
                 ) : null}
+              </div>
+            ) : null}
+            {isKitsu ? (
+              <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)] tabular-nums">
+                <span>
+                  Showing {nativeEpisodes.length.toLocaleString()}
+                  {totalKitsuEpisodes > 0
+                    ? ` of ${totalKitsuEpisodes.toLocaleString()}`
+                    : ""}{" "}
+                  episode{nativeEpisodes.length === 1 ? "" : "s"}
+                  {nextEpisodePage !== null ? " · More available" : ""}
+                </span>
               </div>
             ) : null}
             <div className="grid gap-3 md:grid-cols-2">
@@ -601,6 +634,69 @@ export function ShowDetailsEpisodesTab({
                 );
               })}
             </div>
+            {isKitsu && isEpisodesLoading ? (
+              <div
+                className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]"
+                role="status"
+              >
+                <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+                Loading more episodes…
+              </div>
+            ) : null}
+            {isKitsu && hasEpisodesError ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+                role="alert"
+              >
+                <span>
+                  {episodesState?.error || "Failed to load more episodes."}
+                </span>
+                {onRetryEpisodes ? (
+                  <button
+                    type="button"
+                    onClick={onRetryEpisodes}
+                    className="sd-btn"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Retry
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {isKitsu &&
+            nextEpisodePage !== null &&
+            !isEpisodesLoading &&
+            !hasEpisodesError &&
+            onLoadMoreEpisodes ? (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => onLoadMoreEpisodes(nextEpisodePage)}
+                  className="sd-btn"
+                >
+                  Load more episodes
+                </button>
+              </div>
+            ) : null}
+            {reachedKitsuPageLimit ? (
+              <div className="flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12px] text-[var(--muted)]">
+                <span>
+                  Showing the first {nativeEpisodes.length.toLocaleString()} of{" "}
+                  {totalKitsuEpisodes.toLocaleString()} episodes (maximum 100
+                  pages per dialog view).
+                </span>
+                {providerEntryUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => BrowserOpenURL(providerEntryUrl)}
+                    className="sd-btn"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open on Kitsu
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </>
         ) : hasEpisodesError ? (
           <div

@@ -1435,6 +1435,11 @@ func (a *App) LoadShowDetails(providerName, id string, forceRefresh bool) (metad
 	return a.metadata.LoadShowDetailsWithCredential(a.metadataContext(), providerName, id, a.metadataCredential(providerName), forceRefresh)
 }
 
+// LoadShowEpisodesPage reads one bounded episode page without changing selection state.
+func (a *App) LoadShowEpisodesPage(providerName, id, seasonID string, season, page int, forceRefresh bool) (metadata.ShowEpisodes, error) {
+	return a.metadata.LoadShowEpisodesPageWithCredential(a.metadataContext(), providerName, id, seasonID, season, page, a.metadataCredential(providerName), forceRefresh)
+}
+
 // LoadShowEpisodes lazily retrieves episodes for one season without mutating app state.
 func (a *App) LoadShowEpisodes(providerName, id, seasonID string, season int, forceRefresh bool) (metadata.ShowEpisodes, error) {
 	return a.metadata.LoadShowEpisodesWithCredential(a.metadataContext(), providerName, id, seasonID, season, a.metadataCredential(providerName), forceRefresh)

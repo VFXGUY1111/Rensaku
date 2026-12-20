@@ -218,6 +218,10 @@ export type ProviderShowNavEntry = {
 export type EpisodesSeasonState<TEpisode = unknown> = {
   status: PeopleLoadStatus;
   items: TEpisode[];
+  loadedPage?: number;
+  pendingPage?: number;
+  hasNextPage?: boolean;
+  total?: number;
   error: string;
   requestId: number;
 };
@@ -267,6 +271,7 @@ export function createEmptyEpisodesState<
 export function beginEpisodesRequest<TEpisode>(
   state: EpisodesSeasonState<TEpisode> | undefined,
   requestId: number,
+  page?: number,
 ): EpisodesSeasonState<TEpisode>;
 export function completeEpisodesRequest<TEpisode>(
   state: EpisodesSeasonState<TEpisode> | undefined,
@@ -275,11 +280,15 @@ export function completeEpisodesRequest<TEpisode>(
     id?: string;
     season?: number;
     episodes?: TEpisode[];
+    page?: number;
+    hasNextPage?: boolean;
+    total?: number;
   },
   requestId: number,
   expectedId?: string,
   expectedSeason?: number,
   expectedProvider?: string,
+  page?: number,
 ): EpisodesSeasonState<TEpisode>;
 export function failEpisodesRequest<TEpisode>(
   state: EpisodesSeasonState<TEpisode> | undefined,
@@ -547,3 +556,26 @@ export function resolveShowDetailsRetryBusy(options?: {
   feedbackHoldActive?: boolean;
   hasDetails?: boolean;
 }): boolean;
+
+export const EPISODES_MAX_PAGE: number;
+
+export function mergeEpisodesPage<
+  T extends { id?: string; season?: number; number?: number; title?: string },
+>(
+  existingItems: T[] | undefined,
+  incomingItems: T[] | undefined,
+  page?: number,
+): T[];
+
+export function nextEpisodesPageToLoad<T>(
+  state?: EpisodesSeasonState<T> | null,
+): number | null;
+
+export function retryEpisodesPageTarget<T>(
+  state?: EpisodesSeasonState<T> | null,
+): number;
+
+export function hasReachedEpisodesPageLimit<T>(
+  state?: EpisodesSeasonState<T> | null,
+  totalCount?: number,
+): boolean;
