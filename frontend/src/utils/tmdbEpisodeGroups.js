@@ -478,10 +478,15 @@ const ROMAN_AFTER_MARKER = new Map([
   ...UNAMBIGUOUS_ROMAN_NUMERALS,
 ]);
 
+const COMBINING_DIACRITICS_RE = new RegExp(
+  `[${String.fromCharCode(0x0300)}-${String.fromCharCode(0x036f)}]`,
+  "g",
+);
+
 export function normalizeComparableTitle(value) {
   const base = String(value ?? "")
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(COMBINING_DIACRITICS_RE, "")
     .toLowerCase()
     .replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
