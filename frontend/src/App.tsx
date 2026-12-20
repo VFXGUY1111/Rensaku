@@ -40,6 +40,33 @@ import { SidebarEpisodeControls } from "./components/SidebarEpisodeControls";
 import { SidebarNamingControls } from "./components/SidebarNamingControls";
 import { SidebarActions } from "./components/SidebarActions";
 import { type Hit, type SeasonDetail } from "./types/metadata";
+import {
+  EMPTY_ACTIVE_GROUP_DETAILS_STATE,
+  EMPTY_EPISODE_GROUP_STATE,
+  activeEpisodeGroupIdForHit,
+  buildActiveGroupDetailsRequestKey,
+  buildEpisodeGroupWarningDetails,
+  buildImportedRowBaseline,
+  buildSeasonPartMappingSummary,
+  clampSeasonToProviderDetails,
+  createActiveGroupDetailsCoordinator,
+  evaluateEpisodeGroupTitleLoadSafety,
+  isVerifiedMappedSeasonTarget,
+  resolvePreferredMappedSeason,
+  runTMDBTitleLoadBranch,
+  mergeBaselinesForRows,
+  migrateBaselinesAfterRename,
+  normalizeBaselinePath,
+  resetRowToImportedBaseline,
+  resolveAbsoluteCandidateWithGroupSafety,
+  resolveFocusedSeasonHasFiles,
+  shouldDeferTMDBSeasonMismatchForEpisodeGroups,
+  showKeyForHit,
+  type ActiveGroupDetailsState,
+  type EpisodeGroupState,
+  type EpisodeGroupWarningDetails,
+  type ImportedRowBaseline,
+} from "./utils/tmdbEpisodeGroups.js";
 import { providers, type Provider } from "./data/providers";
 import { supportsEpisodeTitles } from "./types/providers";
 import {
@@ -698,8 +725,16 @@ export default function App() {
     useState(false);
   const statusTimerRef = useRef<number | null>(null);
   const statusVersionRef = useRef(0);
+  const [statusWarningDetails, setStatusWarningDetails] =
+    useState<EpisodeGroupWarningDetails | null>(null);
+  const statusWarningDetailsRef = useRef<EpisodeGroupWarningDetails | null>(
+    null,
+  );
 
-  function setStatus(message: string) {
+  function setStatus(
+    message: string,
+    warningDetails: EpisodeGroupWarningDetails | null = null,
+  ) {
     statusVersionRef.current += 1;
 
     if (statusTimerRef.current !== null) {
@@ -707,6 +742,11 @@ export default function App() {
       statusTimerRef.current = null;
     }
 
+    if (!warningDetails && statusWarningDetailsRef.current) {
+      setSeasonOverrideDetailsOpen(false);
+    }
+    statusWarningDetailsRef.current = warningDetails;
+    setStatusWarningDetails(warningDetails);
     setStatusState(message);
   }
 
@@ -786,11 +826,44 @@ export default function App() {
   const [seasonDetails, setSeasonDetails] = useState<SeasonDetail[]>([
     { season: 1, episodes: 0 },
   ]);
+  const [episodeGroupState, setEpisodeGroupState] = useState<EpisodeGroupState>(
+    EMPTY_EPISODE_GROUP_STATE,
+  );
+  const [episodeGroupLoading, setEpisodeGroupLoading] = useState(false);
+  const [tmdbCredentialEpoch, setTmdbCredentialEpoch] = useState(0);
+  const lastTmdbCredentialRef = useRef<string | null>(null);
+  const [groupDetailsRefreshNonce, setGroupDetailsRefreshNonce] = useState(0);
+  const [activeGroupDetailsState, setActiveGroupDetailsState] =
+    useState<ActiveGroupDetailsState>(EMPTY_ACTIVE_GROUP_DETAILS_STATE);
+  const activeGroupDetailsCoordinatorRef = useRef<ReturnType<
+    typeof createActiveGroupDetailsCoordinator
+  > | null>(null);
+  if (!activeGroupDetailsCoordinatorRef.current) {
+    activeGroupDetailsCoordinatorRef.current =
+      createActiveGroupDetailsCoordinator((nextState) => {
+        setActiveGroupDetailsState(nextState);
+      });
+  }
+  const selectedHitRef = useRef<Hit | null>(selectedHit);
+  selectedHitRef.current = selectedHit;
+  const episodeGroupStateRef = useRef<EpisodeGroupState>(episodeGroupState);
+  episodeGroupStateRef.current = episodeGroupState;
+  const activeEpisodeGroupId = activeEpisodeGroupIdForHit(
+    episodeGroupState,
+    selectedHit,
+  );
   const metadataSelectionRequestRef = useRef(0);
   const metadataPreviewRequestRef = useRef(0);
   const previewRequestRef = useRef(0);
   const episodeLoadRequestRef = useRef(0);
   const importedEpisodeTitlesRef = useRef<Map<string, string>>(new Map());
+  const importedBaselinesRef = useRef<Map<string, ImportedRowBaseline>>(
+    new Map(),
+  );
+  const baselinesBeforeRenameRef = useRef<Map<
+    string,
+    ImportedRowBaseline
+  > | null>(null);
   const detectedSubtitlesIgnoredRef = useRef(false);
   const manualTitleRef = useRef(false);
   const folderRefreshPendingRef = useRef(false);
@@ -1165,6 +1238,104 @@ export default function App() {
     [rows, title],
   );
   const importedEvidence = importedInventory.primaryEvidence;
+  const hasAnyRows = rows.length > 0;
+  const detectedSeasonKeys = Object.keys(detectedSeasonCounts(rows))
+    .map(Number)
+    .filter((s) => s > 0);
+  const hasCanonicalSequenceImport =
+    detectedSeasonKeys.length >= 2 || detectedSeasonKeys.some((s) => s > 1);
+  const selectedHitProvider = selectedHit?.provider ?? "";
+  const selectedHitId = selectedHit?.id ?? "";
+  const selectedHitKey = showKeyForHit(selectedHit);
+  const groupCatalogMatchesShow = episodeGroupState.showKey === selectedHitKey;
+  const isSingleCanonicalOriginal =
+    episodeGroupState.originalSeasons.length === 1 &&
+    Number(episodeGroupState.originalSeasons[0].season) === 1 &&
+    Number(episodeGroupState.originalSeasons[0].episodes) > 0;
+  const desiredGroupId =
+    selectedHitProvider === "TheMovieDB" &&
+    selectedHitId &&
+    hasAnyRows &&
+    groupCatalogMatchesShow
+      ? activeEpisodeGroupId
+        ? activeEpisodeGroupId
+        : hasCanonicalSequenceImport && isSingleCanonicalOriginal
+          ? "__original__"
+          : ""
+      : "";
+  const desiredGroupDetailsKey = desiredGroupId
+    ? buildActiveGroupDetailsRequestKey({
+        provider: selectedHitProvider,
+        showId: selectedHitId,
+        groupId: desiredGroupId,
+        credentialEpoch: tmdbCredentialEpoch,
+        refreshNonce: groupDetailsRefreshNonce,
+      })
+    : "";
+
+  const seasonPartMappingSummary = useMemo(() => {
+    const empty = {
+      verified: false,
+      hidePhantomSeasons: false,
+      strategy: "none" as const,
+      partLabelMode: "season" as const,
+      labels: null as Record<number, string> | null,
+      hasFiles: null as Record<number, boolean> | null,
+    };
+    if (!selectedHit || selectedHit.provider !== "TheMovieDB" || !rows.length) {
+      return empty;
+    }
+    const curKey = showKeyForHit(selectedHit);
+    if (episodeGroupState.showKey !== curKey) return empty;
+    if (
+      !desiredGroupDetailsKey ||
+      activeGroupDetailsState.requestKey !== desiredGroupDetailsKey ||
+      activeGroupDetailsState.status !== "ready" ||
+      !activeGroupDetailsState.details
+    ) {
+      return empty;
+    }
+    const origSeasons = episodeGroupState.originalSeasons;
+    const summaryGroup = activeEpisodeGroupId
+      ? (episodeGroupState.groups.find((g) => g.id === activeEpisodeGroupId) ??
+        null)
+      : origSeasons.length === 1 && Number(origSeasons[0].season) === 1
+        ? {
+            id: "original",
+            name: "Original Seasons",
+            type: 1,
+            typeLabel: "Original air date",
+            groupCount: 1,
+            episodeCount: Number(origSeasons[0].episodes || 0),
+          }
+        : null;
+    if (!summaryGroup) return empty;
+    const baselineTitlesByPath = new Map(
+      Array.from(importedBaselinesRef.current.entries()).map(([k, v]) => [
+        k,
+        v.episodeTitle,
+      ]),
+    );
+    return buildSeasonPartMappingSummary({
+      rows,
+      selectedGroup: summaryGroup,
+      groupDetails: activeGroupDetailsState.details,
+      groupSeasons: seasonDetails,
+      originalSeasons: origSeasons,
+      baselineTitlesByPath,
+      fallbackSeason: season,
+    });
+  }, [
+    selectedHit,
+    rows,
+    season,
+    seasonDetails,
+    episodeGroupState,
+    activeEpisodeGroupId,
+    desiredGroupDetailsKey,
+    activeGroupDetailsState,
+  ]);
+
   const mismatchKey = selectedHit
     ? `${selectedHit.provider}:${selectedHit.id}:${season}`
     : "";
@@ -1173,6 +1344,7 @@ export default function App() {
     filenameTemplateKind(selectedHit.mediaType, selectedHit.contentType) !==
       "movie" &&
     evaluateMetadataSeasonMismatch(importedInventory, season) &&
+    !isVerifiedMappedSeasonTarget(season, seasonPartMappingSummary) &&
     mismatchOverrideKey !== mismatchKey,
   );
 
@@ -1261,7 +1433,9 @@ export default function App() {
       !shouldApplyEpisodeRangeValidation(
         libraryPreviewActive,
         activeTemplateKind === "movie",
-      )
+      ) ||
+      (seasonPartMappingSummary.verified &&
+        seasonPartMappingSummary.strategy !== "group-relative")
     ) {
       return null;
     }
@@ -1270,7 +1444,14 @@ export default function App() {
       seasonDetails,
       season,
     );
-  }, [activeTemplateKind, libraryPreviewActive, rows, season, seasonDetails]);
+  }, [
+    activeTemplateKind,
+    libraryPreviewActive,
+    rows,
+    season,
+    seasonDetails,
+    seasonPartMappingSummary,
+  ]);
   const footerOverrideDetails = useMemo(() => {
     if (!selectedSeasonRangeIssue || !importedEvidence) return null;
     const selectedDetail = seasonDetails.find((item) => item.season === season);
@@ -1552,33 +1733,112 @@ export default function App() {
   function rowsWithFilenameTemplateContext(source: FilenameRow[]) {
     return source.map((row) => ({ ...row, ...filenameTemplateContext }));
   }
+  useEffect(() => {
+    const cleanTmdb = settings.tmdb.trim();
+    if (lastTmdbCredentialRef.current === null) {
+      lastTmdbCredentialRef.current = cleanTmdb;
+      return;
+    }
+    if (lastTmdbCredentialRef.current !== cleanTmdb) {
+      lastTmdbCredentialRef.current = cleanTmdb;
+      activeGroupDetailsCoordinatorRef.current?.reset();
+      setTmdbCredentialEpoch((value) => value + 1);
+    }
+  }, [settings.tmdb]);
+
+  useEffect(() => {
+    const coordinator = activeGroupDetailsCoordinatorRef.current;
+    if (!coordinator) return;
+    if (!desiredGroupDetailsKey || !desiredGroupId) {
+      coordinator.reset();
+      return;
+    }
+    void coordinator.ensure({
+      provider: selectedHitProvider,
+      showId: selectedHitId,
+      showKey: selectedHitKey,
+      groupId: desiredGroupId,
+      credentialEpoch: tmdbCredentialEpoch,
+      refreshNonce: groupDetailsRefreshNonce,
+      fetcher: async () => {
+        if (desiredGroupId !== "__original__") {
+          const details = await api.showEpisodeGroup(
+            "TheMovieDB",
+            selectedHitId,
+            desiredGroupId,
+            false,
+          );
+          return (details ?? null) as any;
+        }
+        const loaded = await api.episodes("TheMovieDB", selectedHitId, 1);
+        const eps = Array.isArray(loaded) ? loaded : [];
+        if (!eps.length) return null;
+        return {
+          provider: "TheMovieDB",
+          id: selectedHitId,
+          groupId: "original",
+          name: "Original Seasons",
+          type: 1,
+          typeLabel: "Original air date",
+          seasons: [
+            {
+              summary: {
+                season: 1,
+                name: "Season 1",
+                episodeCount: eps.length,
+              },
+              episodes: eps.map((ep: any) => ({
+                id: String(ep.id || ep.number),
+                season: 1,
+                number: Number(ep.number),
+                originalSeason: 1,
+                originalEpisode: Number(ep.number),
+                title: String(ep.title || ""),
+              })),
+            },
+          ],
+        } as any;
+      },
+    });
+  }, [
+    desiredGroupDetailsKey,
+    desiredGroupId,
+    selectedHitProvider,
+    selectedHitId,
+    selectedHitKey,
+    tmdbCredentialEpoch,
+    groupDetailsRefreshNonce,
+  ]);
+
+  const lastAutoFocusedMappingKeyRef = useRef("");
+  useEffect(() => {
+    if (!desiredGroupDetailsKey) {
+      lastAutoFocusedMappingKeyRef.current = "";
+      return;
+    }
+    if (!seasonPartMappingSummary.verified) return;
+    if (lastAutoFocusedMappingKeyRef.current === desiredGroupDetailsKey) return;
+    lastAutoFocusedMappingKeyRef.current = desiredGroupDetailsKey;
+    const preferred = resolvePreferredMappedSeason(
+      season,
+      seasonPartMappingSummary,
+      seasonDetails,
+    );
+    if (preferred !== season) {
+      setSeason(preferred);
+    }
+  }, [desiredGroupDetailsKey, seasonPartMappingSummary, season, seasonDetails]);
+
   function resolveAbsoluteCandidate(
     row: FilenameRow,
     details: SeasonDetail[],
+    usingEpisodeGroup = Boolean(activeEpisodeGroupId),
   ): FilenameRow {
-    const candidate = row.absoluteCandidate ?? 0;
-    if (candidate <= 0 || !details.length) return row;
-    let consumed = 0;
-    for (const detail of details
-      .filter((item) => item.season > 0)
-      .sort((l, r) => l.season - r.season)) {
-      if (detail.episodes <= 0) return row;
-      if (candidate <= consumed + detail.episodes) {
-        return {
-          ...row,
-          detectedSeason: detail.season,
-          episode: candidate - consumed,
-          detectedEpisode: candidate - consumed,
-          absoluteEpisode: candidate,
-          absoluteEpisodeSource: "filename",
-          numberingKind: "absolute",
-          numberingConfidence: "metadata-resolved",
-          numberingSource: "filename+metadata",
-        };
-      }
-      consumed += detail.episodes;
-    }
-    return row;
+    return resolveAbsoluteCandidateWithGroupSafety(
+      row,
+      details,
+      usingEpisodeGroup,
+    );
   }
   function rowsWithAbsoluteEpisodes(
     source: FilenameRow[],
@@ -1830,12 +2090,46 @@ export default function App() {
     preserveDetectedSubtitlePreference = false,
   ) {
     if (!result) return;
-    const preserveProviderMetadataOnMediaImport = Boolean(
-      selectedHit && seasonDetails.some((item) => item.episodes > 0),
+    const curGroupId = activeEpisodeGroupIdForHit(
+      episodeGroupStateRef.current,
+      selectedHit,
     );
-    const providerSeasonDetailsBeforeImport = seasonDetails;
-    const providerDetectedSeasonsBeforeImport = detectedSeasons;
-    const providerSelectedSeasonBeforeImport = season;
+    const hasSavedOrig =
+      selectedHit?.provider === "TheMovieDB" &&
+      episodeGroupStateRef.current.showKey === showKeyForHit(selectedHit) &&
+      episodeGroupStateRef.current.originalSeasons.length > 0;
+    const preserveProviderMetadataOnMediaImport = Boolean(
+      selectedHit &&
+      (seasonDetails.some((item) => item.episodes > 0) || hasSavedOrig),
+    );
+    if (!preserveDetectedSubtitlePreference) {
+      metadataSelectionRequestRef.current += 1;
+      episodeLoadRequestRef.current += 1;
+      previewRequestRef.current += 1;
+      setEpisodeGroupLoading(false);
+      baselinesBeforeRenameRef.current = null;
+      if (!selectedHit || selectedHit.provider !== "TheMovieDB")
+        setEpisodeGroupState(EMPTY_EPISODE_GROUP_STATE);
+      else if (curGroupId !== "")
+        setEpisodeGroupState((prev) => ({ ...prev, selectedGroupId: "" }));
+    }
+    const providerSeasonDetailsBeforeImport =
+      !preserveDetectedSubtitlePreference && curGroupId !== "" && hasSavedOrig
+        ? episodeGroupStateRef.current.originalSeasons
+        : seasonDetails;
+    const providerDetectedSeasonsBeforeImport =
+      !preserveDetectedSubtitlePreference && curGroupId !== "" && hasSavedOrig
+        ? episodeGroupStateRef.current.originalSeasons.map(
+            (item) => item.season,
+          )
+        : detectedSeasons;
+    const providerSelectedSeasonBeforeImport =
+      !preserveDetectedSubtitlePreference && curGroupId !== "" && hasSavedOrig
+        ? clampSeasonToProviderDetails(
+            season,
+            providerSeasonDetailsBeforeImport,
+          )
+        : season;
     const providerTitleBeforeImport = title;
     const preserveManualTitle =
       manualTitleRef.current && Boolean(providerTitleBeforeImport.trim());
@@ -1893,10 +2187,21 @@ export default function App() {
         : null,
     );
     setVerifiedImportedVerification(null);
+    importedBaselinesRef.current = preserveDetectedSubtitlePreference
+      ? mergeBaselinesForRows(importedBaselinesRef.current, enrichedRows)
+      : new Map(
+          enrichedRows.map((row) => [
+            normalizeBaselinePath(row.fullPath),
+            buildImportedRowBaseline(row),
+          ]),
+        );
     importedEpisodeTitlesRef.current = new Map(
       enrichedRows.map((row) => [
         row.fullPath,
-        row.episodeTitle || `Episode ${row.episode}`,
+        importedBaselinesRef.current.get(normalizeBaselinePath(row.fullPath))
+          ?.episodeTitle ||
+          row.episodeTitle ||
+          `Episode ${row.episode}`,
       ]),
     );
 
@@ -2113,6 +2418,18 @@ export default function App() {
           first: localizedRows[0]?.episode || 1,
           seasons: [1],
         };
+        importedBaselinesRef.current = new Map(
+          localizedRows.map((row) => [
+            normalizeBaselinePath(row.fullPath),
+            buildImportedRowBaseline(row),
+          ]),
+        );
+        importedEpisodeTitlesRef.current = new Map(
+          localizedRows.map((row) => [
+            row.fullPath,
+            row.episodeTitle || `Episode ${row.episode}`,
+          ]),
+        );
         setRows(localizedRows);
         setTitle(context.title);
         setSeason(context.season);
@@ -2730,6 +3047,8 @@ export default function App() {
 
       if (!mergedRows.length) {
         importedEpisodeTitlesRef.current = new Map();
+        importedBaselinesRef.current = new Map();
+        baselinesBeforeRenameRef.current = null;
         setRows([]);
         setCanUndo(false);
         setRowsBeforeRename(null);
@@ -2771,10 +3090,23 @@ export default function App() {
         finalRows = mergedRows;
       }
 
+      const nextBaseMap = new Map<string, ImportedRowBaseline>();
+      for (const sr of scannedRows) {
+        const k = sr.fullPath.replace(/\\/g, "/").toLowerCase();
+        nextBaseMap.set(
+          k,
+          importedBaselinesRef.current.get(k) ?? buildImportedRowBaseline(sr),
+        );
+      }
+      importedBaselinesRef.current = nextBaseMap;
       importedEpisodeTitlesRef.current = new Map(
-        finalRows.map((row) => [
+        scannedRows.map((row) => [
           row.fullPath,
-          row.episodeTitle || `Episode ${row.episode}`,
+          importedBaselinesRef.current.get(
+            row.fullPath.replace(/\\/g, "/").toLowerCase(),
+          )?.episodeTitle ||
+            row.episodeTitle ||
+            `Episode ${row.episode}`,
         ]),
       );
 
@@ -2956,7 +3288,12 @@ export default function App() {
     setVerifiedImportedVerification(null);
     detectedSubtitlesIgnoredRef.current = false;
     manualTitleRef.current = false;
+    metadataSelectionRequestRef.current += 1;
+    episodeLoadRequestRef.current += 1;
+    previewRequestRef.current += 1;
     importedEpisodeTitlesRef.current = new Map();
+    importedBaselinesRef.current = new Map();
+    baselinesBeforeRenameRef.current = null;
     setRows([]);
     setTitle("");
     setHits([]);
@@ -2964,6 +3301,9 @@ export default function App() {
     setPendingHit(null);
     setSearchResult("");
     setMetadataQuery("");
+    setEpisodeGroupState(EMPTY_EPISODE_GROUP_STATE);
+    setEpisodeGroupLoading(false);
+    activeGroupDetailsCoordinatorRef.current?.reset();
     setDetectedSeasons([1]);
     setSeasonDetails([{ season: 1, episodes: 0 }]);
     setSeason(1);
@@ -3093,14 +3433,24 @@ export default function App() {
   async function verifyAmbiguousImportedSeason(
     nextHit: Hit,
     details: SeasonDetail[],
+    targetEpisodeGroupId = "",
+    sourceRows: FilenameRow[] = rows,
+    sourceTitle: string = title,
   ) {
-    if (buildImportedSeasonInventory(rows, title).hasExplicitEvidence)
+    if (
+      buildImportedSeasonInventory(sourceRows, sourceTitle).hasExplicitEvidence
+    )
       return null;
-    const imported = rows
+    const imported = sourceRows
       .filter((row) => row.included)
       .map((row) => ({
         number: row.detectedEpisode || row.episode,
-        title: importedEpisodeTitlesRef.current.get(row.fullPath) || "",
+        title:
+          importedBaselinesRef.current.get(
+            row.fullPath.replace(/\\/g, "/").toLowerCase(),
+          )?.episodeTitle ||
+          importedEpisodeTitlesRef.current.get(row.fullPath) ||
+          "",
       }));
     const comparableCount = imported.filter(
       (episode) =>
@@ -3140,11 +3490,15 @@ export default function App() {
         .filter((item) => item.season > 0)
         .map(async (item) => ({
           season: item.season,
-          episodes: await api.episodes(
-            nextHit.provider,
-            nextHit.id,
-            item.season,
-          ),
+          episodes:
+            nextHit.provider === "TheMovieDB" && targetEpisodeGroupId
+              ? await api.episodesWithGroup(
+                  nextHit.provider,
+                  nextHit.id,
+                  item.season,
+                  targetEpisodeGroupId,
+                )
+              : await api.episodes(nextHit.provider, nextHit.id, item.season),
         })),
     );
     return verifySeasonTitles(imported, seasonEpisodes);
@@ -3284,15 +3638,17 @@ export default function App() {
     const selectionRequest = ++metadataSelectionRequestRef.current;
     episodeLoadRequestRef.current += 1;
     previewRequestRef.current += 1;
+    setEpisodeGroupLoading(false);
+    setGroupDetailsRefreshNonce((value) => value + 1);
 
-    const resetRows = rows.map((row) => ({
-      ...row,
-      episodeTitle:
-        importedEpisodeTitlesRef.current.get(row.fullPath) ||
-        row.episodeTitle ||
-        `Episode ${row.episode}`,
-      newName: row.original,
-    }));
+    const resetRows = rows.map((row) =>
+      resetRowToImportedBaseline(
+        row,
+        importedBaselinesRef.current.get(
+          row.fullPath.replace(/\\/g, "/").toLowerCase(),
+        ),
+      ),
+    );
 
     const nextTemplateKind = filenameTemplateKind(
       nextHit.mediaType,
@@ -3320,6 +3676,7 @@ export default function App() {
       } catch {
         finalRows = movieRows;
       }
+      if (selectionRequest !== metadataSelectionRequestRef.current) return;
       flushSync(() => {
         setRows(finalRows);
         setSearchResult(nextHit.id);
@@ -3331,6 +3688,8 @@ export default function App() {
         setFirst(1);
         setSeasonDetails([]);
         setDetectedSeasons([1]);
+        setEpisodeGroupState(EMPTY_EPISODE_GROUP_STATE);
+        activeGroupDetailsCoordinatorRef.current?.reset();
         setMismatchOpen(false);
         setMetadataDialogOpen(false);
       });
@@ -3340,11 +3699,18 @@ export default function App() {
       return;
     }
     try {
-      const details = await api.seasonDetails(nextHit.provider, nextHit.id);
+      const [details, groupCatalog] = await Promise.all([
+        api.seasonDetails(nextHit.provider, nextHit.id),
+        nextHit.provider === "TheMovieDB"
+          ? api
+              .episodeGroupCatalog(nextHit.provider, nextHit.id)
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
 
       const nextDetails = Array.isArray(details) ? details : [];
-      const inventory = buildImportedSeasonInventory(rows, title);
+      const inventory = buildImportedSeasonInventory(resetRows, filenameTitle);
       const explicitImportedSeason = selectPreferredMetadataSeason(
         nextDetails,
         inventory,
@@ -3387,6 +3753,9 @@ export default function App() {
           verification = await verifyAmbiguousImportedSeason(
             nextHit,
             nextDetails,
+            "",
+            resetRows,
+            filenameTitle,
           );
         } catch {
           verification = null;
@@ -3418,8 +3787,23 @@ export default function App() {
         episodeCount:
           effectiveSeasonDetail?.episodes || resolvedHit.episodeCount || 0,
       };
+      const originalSeasonsForGroupCheck =
+        Array.isArray(groupCatalog?.originalSeasons) &&
+        groupCatalog.originalSeasons.length
+          ? groupCatalog.originalSeasons
+          : nextDetails;
+      const deferMismatchForEpisodeGroups =
+        shouldDeferTMDBSeasonMismatchForEpisodeGroups({
+          provider: nextHit.provider,
+          originalSeasons: originalSeasonsForGroupCheck,
+          groups: groupCatalog?.groups,
+          seasonNumbers: inventory.seasonNumbers,
+          hasExplicitEvidence: inventory.hasExplicitEvidence,
+          nextSeason,
+        });
       if (
         !bypassMismatch &&
+        !deferMismatchForEpisodeGroups &&
         evaluateMetadataSeasonMismatch(inventory, nextSeason) &&
         inventory.primaryEvidence &&
         mismatchOverrideKey !== nextMismatchKey
@@ -3445,7 +3829,7 @@ export default function App() {
         }));
       const selectionRows = resetRows;
       const metadataResolvedRows = selectionRows.map((row) =>
-        resolveAbsoluteCandidate(row, validNextDetails),
+        resolveAbsoluteCandidate(row, validNextDetails, false),
       );
       const resolvedSeasons = Array.from(
         new Set(
@@ -3454,8 +3838,23 @@ export default function App() {
             .filter((v) => v >= 1),
         ),
       );
-      const resolvedSeason =
+      const nextFirst =
+        metadataResolvedRows.some((r) => r.numberingKind === "absolute") ||
+        rows.some((r) => r.numberingKind === "absolute")
+          ? metadataResolvedRows.find(
+              (r) => (r.detectedEpisode || r.episode || 0) > 0,
+            )?.detectedEpisode ||
+            metadataResolvedRows[0]?.episode ||
+            1
+          : first;
+      const candidateSeason =
         resolvedSeasons.length === 1 ? resolvedSeasons[0] : effectiveSeason;
+      const resolvedSeason =
+        deferMismatchForEpisodeGroups &&
+        validNextDetails.length > 0 &&
+        !validNextDetails.some((item) => item.season === candidateSeason)
+          ? validNextDetails[0].season
+          : candidateSeason;
       const absoluteRows = rowsWithAbsoluteEpisodes(
         metadataResolvedRows,
         resolvedSeason,
@@ -3468,7 +3867,7 @@ export default function App() {
           rowsWithFilenameTemplateContext(absoluteRows),
           filenameTitle,
           resolvedSeason,
-          first,
+          nextFirst,
           activeFormat === "custom" ? activeCustomNaming : activeFormat,
           quotes,
         );
@@ -3488,9 +3887,33 @@ export default function App() {
         manualTitleRef.current = false;
         setTitle(filenameTitle);
         setSeason(resolvedSeason);
-        setVerifiedImportedSeason(automaticallyVerifiedSeason);
+        setFirst(nextFirst);
+        setVerifiedImportedSeason(
+          deferMismatchForEpisodeGroups ? null : automaticallyVerifiedSeason,
+        );
         setVerifiedImportedVerification(
-          automaticallyVerifiedSeason ? verification : null,
+          !deferMismatchForEpisodeGroups && automaticallyVerifiedSeason
+            ? verification
+            : null,
+        );
+        setEpisodeGroupState(
+          nextHit.provider === "TheMovieDB"
+            ? {
+                showKey: showKeyForHit(nextHit),
+                groups: Array.isArray(groupCatalog?.groups)
+                  ? groupCatalog.groups
+                  : [],
+                selectedGroupId: "",
+                originalSeasons:
+                  Array.isArray(groupCatalog?.originalSeasons) &&
+                  groupCatalog.originalSeasons.length
+                    ? groupCatalog.originalSeasons
+                    : validNextDetails,
+                originalSpecialsCount: Number(
+                  groupCatalog?.originalSpecialsCount || 0,
+                ),
+              }
+            : EMPTY_EPISODE_GROUP_STATE,
         );
         if (nextDetails.length) {
           setSeasonDetails(
@@ -3509,7 +3932,9 @@ export default function App() {
 
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
       setStatus(
-        `Selected ${nextHit.title}${nextHit.year ? ` (${nextHit.year})` : ""}.`,
+        deferMismatchForEpisodeGroups
+          ? `Selected ${nextHit.title}${nextHit.year ? ` (${nextHit.year})` : ""}. TMDB Original Seasons uses Season 1; choose a Season order for multi-season numbering.`
+          : `Selected ${nextHit.title}${nextHit.year ? ` (${nextHit.year})` : ""}.`,
       );
     } catch (error) {
       if (selectionRequest !== metadataSelectionRequestRef.current) return;
@@ -3521,6 +3946,317 @@ export default function App() {
       });
       setStatus(`Metadata selection failed: ${String(error)}`);
       playErrorSound();
+    }
+  }
+
+  async function applyTMDBEpisodeGroup(nextGroupId: string) {
+    const targetHit = selectedHitRef.current;
+    if (!targetHit || targetHit.provider !== "TheMovieDB") return;
+    const targetShowKey = showKeyForHit(targetHit);
+    const filenameTitle = useFullMetadataTitle
+      ? targetHit.title
+      : filenameTitleForMetadata(targetHit);
+    const templateCtx = {
+      templateYear: targetHit.year || "",
+      templateProvider: targetHit.provider,
+      templateType: targetHit.mediaType || targetHit.contentType || "",
+      templateLanguage: targetHit.language || "",
+    };
+    const tKind = filenameTemplateKind(
+      targetHit.mediaType,
+      targetHit.contentType,
+    );
+    const targetFormat =
+      tKind === "movie"
+        ? movieFormat
+        : tKind === "special"
+          ? specialFormat
+          : format;
+    const targetCustom =
+      tKind === "movie"
+        ? movieCustomNaming
+        : tKind === "special"
+          ? specialCustomNaming
+          : customNaming;
+    const snapshotRows = rows,
+      snapshotFirst = first,
+      snapshotQuotes = quotes;
+    const groupRequest = ++metadataSelectionRequestRef.current;
+    episodeLoadRequestRef.current += 1;
+    previewRequestRef.current += 1;
+    setEpisodeGroupLoading(true);
+    try {
+      let switchGroupError = "";
+      const [details, switchGroupDetails] = await Promise.all([
+        api.seasonDetailsWithGroup(
+          targetHit.provider,
+          targetHit.id,
+          nextGroupId,
+        ),
+        nextGroupId
+          ? api
+              .showEpisodeGroup(
+                targetHit.provider,
+                targetHit.id,
+                nextGroupId,
+                false,
+              )
+              .catch((err) => {
+                switchGroupError = sanitizedDiagnosticReason(err);
+                return null;
+              })
+          : Promise.resolve(null),
+      ]);
+      if (
+        groupRequest !== metadataSelectionRequestRef.current ||
+        showKeyForHit(selectedHitRef.current) !== targetShowKey
+      )
+        return;
+      const validNextDetails = (Array.isArray(details) ? details : [])
+        .filter((item: SeasonDetail) => item.season >= 1)
+        .map((item: SeasonDetail) => ({
+          ...item,
+          season: Math.max(1, item.season || 1),
+        }));
+      const resetRows = snapshotRows.map((row) =>
+        resetRowToImportedBaseline(
+          row,
+          importedBaselinesRef.current.get(
+            row.fullPath.replace(/\\/g, "/").toLowerCase(),
+          ),
+        ),
+      );
+      const metadataResolvedRows = resetRows.map((row) =>
+        resolveAbsoluteCandidate(row, validNextDetails, Boolean(nextGroupId)),
+      );
+      const nextFirst =
+        metadataResolvedRows.some((r) => r.numberingKind === "absolute") ||
+        snapshotRows.some((r) => r.numberingKind === "absolute")
+          ? metadataResolvedRows.find(
+              (r) => (r.detectedEpisode || r.episode || 0) > 0,
+            )?.detectedEpisode ||
+            metadataResolvedRows[0]?.episode ||
+            1
+          : snapshotFirst;
+      const inventory = buildImportedSeasonInventory(
+        metadataResolvedRows,
+        filenameTitle,
+      );
+      const preferredSeason = selectPreferredMetadataSeason(
+        validNextDetails,
+        inventory,
+      );
+      let verification: SeasonVerificationResult | null = null;
+      if (!inventory.hasExplicitEvidence) {
+        try {
+          verification = await verifyAmbiguousImportedSeason(
+            targetHit,
+            validNextDetails,
+            nextGroupId,
+            metadataResolvedRows,
+            filenameTitle,
+          );
+        } catch {
+          verification = null;
+        }
+      }
+      if (
+        groupRequest !== metadataSelectionRequestRef.current ||
+        showKeyForHit(selectedHitRef.current) !== targetShowKey
+      )
+        return;
+      const verifiedSeason = chooseVerifiedSeason(
+        validNextDetails,
+        inventory.hasExplicitEvidence
+          ? { season: inventory.seasonNumbers[0] }
+          : null,
+        verification,
+      );
+      const resolvedSeasons = Array.from(
+        new Set(
+          metadataResolvedRows
+            .map((row) => effectiveRowSeason(row))
+            .filter((v) => v >= 1),
+        ),
+      );
+      const chosenGroupForSwitch = nextGroupId
+        ? (episodeGroupStateRef.current.groups.find(
+            (g) => g.id === nextGroupId,
+          ) ?? null)
+        : null;
+      const rawNextSeason =
+        resolvedSeasons.length === 1
+          ? resolvedSeasons[0]
+          : Math.max(
+              1,
+              verifiedSeason ??
+                preferredSeason ??
+                validNextDetails[0]?.season ??
+                1,
+            );
+      const switchMappingSummary =
+        nextGroupId && chosenGroupForSwitch && switchGroupDetails
+          ? buildSeasonPartMappingSummary({
+              rows: metadataResolvedRows,
+              selectedGroup: chosenGroupForSwitch,
+              groupDetails: switchGroupDetails,
+              groupSeasons: validNextDetails,
+              originalSeasons: episodeGroupStateRef.current.originalSeasons,
+              baselineTitlesByPath: new Map(
+                Array.from(importedBaselinesRef.current.entries()).map(
+                  ([k, v]) => [k, v.episodeTitle],
+                ),
+              ),
+              fallbackSeason: rawNextSeason,
+            })
+          : null;
+      const nextSeason = switchMappingSummary?.verified
+        ? resolvePreferredMappedSeason(
+            rawNextSeason,
+            switchMappingSummary,
+            validNextDetails,
+          )
+        : rawNextSeason;
+      const absoluteRows = rowsWithAbsoluteEpisodes(
+        metadataResolvedRows,
+        nextSeason,
+        validNextDetails,
+        targetHit,
+      );
+      let finalRows = absoluteRows;
+      try {
+        const preview = await buildPreviewWithEffectiveSeasons(
+          absoluteRows.map((row) => ({ ...row, ...templateCtx })),
+          filenameTitle,
+          nextSeason,
+          nextFirst,
+          targetFormat === "custom" ? targetCustom : targetFormat,
+          snapshotQuotes,
+        );
+        if (
+          groupRequest !== metadataSelectionRequestRef.current ||
+          showKeyForHit(selectedHitRef.current) !== targetShowKey
+        )
+          return;
+        finalRows = Array.isArray(preview) ? preview : absoluteRows;
+      } catch {
+        finalRows = absoluteRows;
+      }
+      setMismatchOverrideKey("");
+      setMismatchOpen(false);
+      flushSync(() => {
+        setEpisodeGroupState((prev) =>
+          prev.showKey === targetShowKey
+            ? {
+                ...prev,
+                selectedGroupId: nextGroupId,
+                originalSeasons:
+                  !nextGroupId && validNextDetails.length
+                    ? validNextDetails
+                    : prev.originalSeasons,
+              }
+            : prev,
+        );
+        if (nextGroupId && !switchGroupError) {
+          activeGroupDetailsCoordinatorRef.current?.seedReady({
+            provider: targetHit.provider,
+            showId: targetHit.id,
+            showKey: targetShowKey,
+            groupId: nextGroupId,
+            credentialEpoch: tmdbCredentialEpoch,
+            refreshNonce: groupDetailsRefreshNonce,
+            details: (switchGroupDetails ?? null) as any,
+          });
+        } else if (nextGroupId && switchGroupError) {
+          activeGroupDetailsCoordinatorRef.current?.seedError({
+            provider: targetHit.provider,
+            showId: targetHit.id,
+            showKey: targetShowKey,
+            groupId: nextGroupId,
+            credentialEpoch: tmdbCredentialEpoch,
+            refreshNonce: groupDetailsRefreshNonce,
+            error: switchGroupError,
+          });
+        } else {
+          activeGroupDetailsCoordinatorRef.current?.reset();
+        }
+        setRows((currentRows) => {
+          const incByPath = new Map(
+            currentRows.map((r) => [
+              normalizeBaselinePath(r.fullPath),
+              r.included,
+            ]),
+          );
+          return finalRows.map((r) => {
+            const k = normalizeBaselinePath(r.fullPath);
+            return incByPath.has(k) ? { ...r, included: incByPath.get(k)! } : r;
+          });
+        });
+        setSeason(nextSeason);
+        setFirst(nextFirst);
+        setVerifiedImportedSeason(verifiedSeason);
+        setVerifiedImportedVerification(verifiedSeason ? verification : null);
+        if (validNextDetails.length) {
+          setSeasonDetails(validNextDetails);
+          setDetectedSeasons(validNextDetails.map((item) => item.season));
+        }
+      });
+      const chosenGroup = episodeGroupStateRef.current.groups.find(
+        (g) => g.id === nextGroupId,
+      );
+      let switchStatus =
+        nextGroupId && chosenGroup
+          ? `Applied TMDB season order: ${chosenGroup.name} (${chosenGroup.typeLabel}).`
+          : "Applied TMDB Original Seasons structure.";
+      let switchWarningDetails: EpisodeGroupWarningDetails | null = null;
+      if (nextGroupId && chosenGroup) {
+        const switchSafety = evaluateEpisodeGroupTitleLoadSafety({
+          rows: metadataResolvedRows,
+          selectedGroup: chosenGroup,
+          groupDetails: switchGroupDetails,
+          groupSeasons: validNextDetails,
+          originalSeasons: episodeGroupStateRef.current.originalSeasons,
+          fetchedResults: [],
+          baselineTitlesByPath: new Map(
+            Array.from(importedBaselinesRef.current.entries()).map(([k, v]) => [
+              k,
+              v.episodeTitle,
+            ]),
+          ),
+          fallbackSeason: nextSeason,
+        });
+        if (!switchSafety.safe) {
+          switchWarningDetails =
+            switchSafety.warningDetails ??
+            buildEpisodeGroupWarningDetails({
+              selectedGroup: chosenGroup,
+              groupSeasons: validNextDetails,
+              importedSeasons: importedSeasonNumbers(
+                metadataResolvedRows,
+                nextSeason,
+              ),
+              rangeOverflowSeasons: switchSafety.rangeOverflowSeasons,
+              context: "switch",
+            });
+          switchStatus = switchWarningDetails.shortStatus;
+        }
+      }
+      setStatus(switchStatus, switchWarningDetails);
+    } catch (error) {
+      if (groupRequest !== metadataSelectionRequestRef.current) return;
+      recordDiagnostic({
+        operation: "Switch TMDB episode group",
+        provider: targetHit.provider,
+        query: targetHit.title,
+        reason: sanitizedDiagnosticReason(error),
+      });
+      setStatus(
+        `Season order switch failed: ${sanitizedDiagnosticReason(error)}`,
+      );
+      playErrorSound();
+    } finally {
+      if (groupRequest === metadataSelectionRequestRef.current)
+        setEpisodeGroupLoading(false);
     }
   }
 
@@ -3560,6 +4296,7 @@ export default function App() {
         : `Loading episode titles from ${selectedHit.provider}...`,
     );
     let completionStatus: string | null = null;
+    let completionWarningDetails: EpisodeGroupWarningDetails | null = null;
     try {
       const episodeProvider = selectedHit.provider;
       const episodeShowId = selectedHit.id;
@@ -3578,7 +4315,120 @@ export default function App() {
         );
       }
 
+      const currentGroupId =
+        episodeProvider === "TheMovieDB"
+          ? activeEpisodeGroupIdForHit(
+              episodeGroupStateRef.current,
+              selectedHit,
+            )
+          : "";
+      const activeGroupSummary = currentGroupId
+        ? (episodeGroupStateRef.current.groups.find(
+            (g) => g.id === currentGroupId,
+          ) ?? null)
+        : null;
+      const activeGroupSeasons = currentGroupId ? seasonDetails : [];
+      const activeOriginalSeasons = currentGroupId
+        ? episodeGroupStateRef.current.originalSeasons
+        : [];
+      const canonicalOriginalSeasons =
+        episodeGroupStateRef.current.showKey === showKeyForHit(selectedHit) &&
+        episodeGroupStateRef.current.originalSeasons.length > 0
+          ? episodeGroupStateRef.current.originalSeasons
+          : seasonDetails;
       const targetSeasons = importedSeasonNumbers(rows, season);
+      const allImportedSeasons = Object.keys(detectedSeasonCounts(rows))
+        .map(Number)
+        .filter((s) => s > 0)
+        .sort((a, b) => a - b);
+      const baselineTitlesByPath = new Map(
+        Array.from(importedBaselinesRef.current.entries()).map(([k, v]) => [
+          k,
+          v.episodeTitle,
+        ]),
+      );
+      const applyMappedPreviewRows = (
+        previewByPath: Map<string, FilenameRow>,
+      ) => {
+        setRows((currentRows) =>
+          currentRows.map((currentRow) => {
+            if (currentRow.included === false) return currentRow;
+            const nextRow = previewByPath.get(currentRow.fullPath);
+            if (!nextRow) return currentRow;
+            if (
+              nextRow.episodeTitle === currentRow.episodeTitle &&
+              nextRow.newName === currentRow.newName &&
+              nextRow.absoluteEpisode === currentRow.absoluteEpisode &&
+              nextRow.absoluteEpisodeSource === currentRow.absoluteEpisodeSource
+            )
+              return currentRow;
+            return { ...currentRow, ...nextRow };
+          }),
+        );
+      };
+      const tmdbBranchResult = await runTMDBTitleLoadBranch({
+        rows,
+        episodeProvider,
+        episodeShowId,
+        activeGroupSummary,
+        activeGroupSeasons,
+        activeOriginalSeasons,
+        canonicalOriginalSeasons,
+        allImportedSeasons,
+        baselineTitlesByPath,
+        fallbackSeason: season,
+        loadCanonicalSeason1Episodes: () =>
+          api.episodes(episodeProvider, episodeShowId, 1),
+        loadShowEpisodeGroup: () =>
+          api.showEpisodeGroup(
+            episodeProvider,
+            episodeShowId,
+            currentGroupId,
+            false,
+          ),
+        applyAbsolutes: (nextRows) =>
+          rowsWithAbsoluteEpisodes(nextRows, season, seasonDetails),
+        buildPreview: (nextRows) =>
+          buildPreviewWithEffectiveSeasons(
+            rowsWithFilenameTemplateContext(nextRows),
+            title,
+            season,
+            first,
+            activeFormat === "custom" ? activeCustomNaming : activeFormat,
+            quotes,
+          ),
+        isCurrentOriginal: () =>
+          episodeLoadRequest === episodeLoadRequestRef.current &&
+          activeEpisodeGroupIdForHit(
+            episodeGroupStateRef.current,
+            selectedHitRef.current,
+          ) === "",
+        isCurrentGroup: () =>
+          episodeLoadRequest === episodeLoadRequestRef.current &&
+          activeEpisodeGroupIdForHit(
+            episodeGroupStateRef.current,
+            selectedHitRef.current,
+          ) === currentGroupId,
+        onApplyRows: applyMappedPreviewRows,
+        onDiagnostic: (reason) =>
+          recordDiagnostic({
+            operation: "Load episode titles",
+            provider: episodeProvider,
+            query: title,
+            reason,
+          }),
+        onSuccessSound: playSuccessSound,
+        onErrorSound: playErrorSound,
+      });
+      if (tmdbBranchResult.action === "cancelled") return;
+      if (
+        tmdbBranchResult.action === "blocked" ||
+        tmdbBranchResult.action === "applied"
+      ) {
+        completionWarningDetails = tmdbBranchResult.completionWarningDetails;
+        completionStatus = tmdbBranchResult.completionStatus;
+        return;
+      }
       const results = await Promise.all(
         targetSeasons.map(async (targetSeason) => {
           const seasonHit =
@@ -3592,11 +4442,20 @@ export default function App() {
               error: `No ${episodeProvider} release was found for season ${targetSeason}.`,
             };
           try {
-            const loaded = await api.episodes(
-              episodeProvider,
-              seasonHit.id,
-              targetSeason,
-            );
+            // Use the batch-scoped currentGroupId captured above so every season request stays aligned.
+            const loaded =
+              episodeProvider === "TheMovieDB" && currentGroupId
+                ? await api.episodesWithGroup(
+                    episodeProvider,
+                    seasonHit.id,
+                    targetSeason,
+                    currentGroupId,
+                  )
+                : await api.episodes(
+                    episodeProvider,
+                    seasonHit.id,
+                    targetSeason,
+                  );
             return {
               season: targetSeason,
               episodes: Array.isArray(loaded) ? loaded : [],
@@ -3611,7 +4470,15 @@ export default function App() {
           }
         }),
       );
-      if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
+      if (
+        episodeLoadRequest !== episodeLoadRequestRef.current ||
+        (episodeProvider === "TheMovieDB" &&
+          activeEpisodeGroupIdForHit(
+            episodeGroupStateRef.current,
+            selectedHitRef.current,
+          ) !== currentGroupId)
+      )
+        return;
       const successful = results.filter((result) => result.episodes.length > 0);
       if (!successful.length)
         throw new Error(
@@ -3622,6 +4489,36 @@ export default function App() {
             )
             .join(" "),
         );
+      if (episodeProvider === "TheMovieDB" && activeGroupSummary) {
+        const baselineTitlesByPath = new Map(
+          Array.from(importedBaselinesRef.current.entries()).map(([k, v]) => [
+            k,
+            v.episodeTitle,
+          ]),
+        );
+        const titleSafety = evaluateEpisodeGroupTitleLoadSafety({
+          rows,
+          selectedGroup: activeGroupSummary,
+          groupSeasons: activeGroupSeasons,
+          fetchedResults: successful,
+          baselineTitlesByPath,
+          fallbackSeason: season,
+        });
+        if (!titleSafety.safe) {
+          completionWarningDetails = titleSafety.warningDetails ?? null;
+          completionStatus =
+            completionWarningDetails?.shortStatus ?? titleSafety.reason;
+          recordDiagnostic({
+            operation: "Load episode titles",
+            provider: episodeProvider,
+            query: title,
+            reason:
+              completionWarningDetails?.diagnosticText ?? titleSafety.reason,
+          });
+          playErrorSound();
+          return;
+        }
+      }
       const maps = episodeMapsBySeason(successful);
       const updated = applyEpisodeTitlesBySeason(
         rows,
@@ -3641,6 +4538,7 @@ export default function App() {
         activeFormat === "custom" ? activeCustomNaming : activeFormat,
         quotes,
       );
+      if (episodeLoadRequest !== episodeLoadRequestRef.current) return;
       const previewRows = Array.isArray(preview) ? preview : absoluteRows;
       const previewByPath = new Map(
         previewRows.map((row: FilenameRow, index: number) => [
@@ -3724,7 +4622,8 @@ export default function App() {
         if (episodeLoadRequest === episodeLoadRequestRef.current) {
           setEpisodeTitlesLoading(false);
           episodeLoadStartedAtRef.current = null;
-          if (completionStatus) setStatus(completionStatus);
+          if (completionStatus)
+            setStatus(completionStatus, completionWarningDetails);
         }
       }
     }
@@ -3780,6 +4679,7 @@ export default function App() {
       }
 
       setRowsBeforeRename(previousRows);
+      baselinesBeforeRenameRef.current = new Map(importedBaselinesRef.current);
 
       const renamedByOldPath = new Map<string, string>(
         renamedPairs.map(
@@ -3831,6 +4731,20 @@ export default function App() {
         }),
       );
 
+      importedBaselinesRef.current = migrateBaselinesAfterRename(
+        importedBaselinesRef.current,
+        renamedPairs,
+      );
+      importedEpisodeTitlesRef.current = new Map(
+        Array.from(importedEpisodeTitlesRef.current.entries()).map(
+          ([oldPath, epTitle]) => {
+            const nextPath = renamedByOldPath.get(
+              normalizeBaselinePath(oldPath),
+            );
+            return [nextPath ?? oldPath, epTitle];
+          },
+        ),
+      );
       setCanUndo(true);
 
       const completedAction = pendingFolderOrganization
@@ -3854,6 +4768,7 @@ export default function App() {
     } catch (error) {
       setCanUndo(false);
       setRowsBeforeRename(null);
+      baselinesBeforeRenameRef.current = null;
 
       const pending = rows.find(
         (row) => row.included && row.original !== row.newName,
@@ -3881,15 +4796,27 @@ export default function App() {
       await api.undo();
 
       if (rowsBeforeRename) {
-        setRows(
-          rowsBeforeRename.map((row) => ({
-            ...row,
-          })),
-        );
+        setRows(rowsBeforeRename.map((row) => ({ ...row })));
+        if (baselinesBeforeRenameRef.current) {
+          importedBaselinesRef.current = new Map(
+            baselinesBeforeRenameRef.current,
+          );
+          importedEpisodeTitlesRef.current = new Map(
+            rowsBeforeRename.map((row) => [
+              row.fullPath,
+              importedBaselinesRef.current.get(
+                normalizeBaselinePath(row.fullPath),
+              )?.episodeTitle ||
+                row.episodeTitle ||
+                `Episode ${row.episode}`,
+            ]),
+          );
+        }
       }
 
       setCanUndo(false);
       setRowsBeforeRename(null);
+      baselinesBeforeRenameRef.current = null;
 
       if (status.startsWith("Renamed and organized ")) {
         setStatus("Last rename and organization undone.");
@@ -4491,6 +5418,8 @@ export default function App() {
             ? undefined
             : row.absoluteEpisodeSource,
         episodeTitle:
+          importedBaselinesRef.current.get(normalizeBaselinePath(row.fullPath))
+            ?.episodeTitle ||
           importedEpisodeTitlesRef.current.get(row.fullPath) ||
           `Episode ${row.episode}`,
       })),
@@ -4774,6 +5703,7 @@ export default function App() {
                 focusedSeason={
                   activeTemplateKind !== "movie" ? Math.max(1, season || 1) : 0
                 }
+                focusedEpisodeGroupId={activeEpisodeGroupId}
                 applyingHit={sidebarMetadataApplying}
                 loadingTitles={episodeTitlesLoading}
                 loadingElapsedSeconds={episodeLoadElapsedSeconds}
@@ -4827,7 +5757,18 @@ export default function App() {
               />
               {activeTemplateKind !== "movie" ? (
                 <SidebarEpisodeControls
-                  season={Math.max(1, season || 1)}
+                  season={(() => {
+                    const baseSeason = Math.max(1, season || 1);
+                    if (
+                      seasonPartMappingSummary.verified &&
+                      seasonPartMappingSummary.hidePhantomSeasons &&
+                      seasonDetails.length > 0 &&
+                      !seasonDetails.some((item) => item.season === baseSeason)
+                    ) {
+                      return Math.max(1, seasonDetails[0].season || 1);
+                    }
+                    return baseSeason;
+                  })()}
                   seasons={(() => {
                     const validSeasonDetails = seasonDetails
                       .filter((item) => item.season >= 1)
@@ -4854,6 +5795,15 @@ export default function App() {
                       )
                       .map((value) => ({ season: value, episodes: 0 }));
                     if (
+                      seasonPartMappingSummary.verified &&
+                      seasonPartMappingSummary.hidePhantomSeasons &&
+                      validSeasonDetails.length
+                    ) {
+                      return [...validSeasonDetails].sort(
+                        (a, b) => a.season - b.season,
+                      );
+                    }
+                    if (
                       validSeasonDetails.length ||
                       missingDetectedSeasons.length
                     ) {
@@ -4877,9 +5827,31 @@ export default function App() {
                   selectedShow={selectedHit}
                   importedSeasonTotals={detectedSeasonCounts(rows)}
                   importedSeasonSelected={detectedSeasonCounts(rows, true)}
-                  focusedHasImportedFiles={
-                    (detectedSeasonCounts(rows)[season] ?? 0) > 0
+                  mappedSeasonLabels={
+                    seasonPartMappingSummary.labels ?? undefined
                   }
+                  mappedSeasonHasFiles={
+                    seasonPartMappingSummary.hasFiles ?? undefined
+                  }
+                  seasonPartLabelMode={seasonPartMappingSummary.partLabelMode}
+                  focusedHasImportedFiles={resolveFocusedSeasonHasFiles(
+                    (() => {
+                      const baseSeason = Math.max(1, season || 1);
+                      if (
+                        seasonPartMappingSummary.verified &&
+                        seasonPartMappingSummary.hidePhantomSeasons &&
+                        seasonDetails.length > 0 &&
+                        !seasonDetails.some(
+                          (item) => item.season === baseSeason,
+                        )
+                      ) {
+                        return Math.max(1, seasonDetails[0].season || 1);
+                      }
+                      return baseSeason;
+                    })(),
+                    seasonPartMappingSummary,
+                    detectedSeasonCounts(rows),
+                  )}
                   focusedFirstEpisode={(() => {
                     const focused = rows.filter(
                       (row) =>
@@ -4897,6 +5869,29 @@ export default function App() {
                   })()}
                   firstEpisode={first}
                   maxFirstEpisode={maxFirstEpisode}
+                  episodeGroups={
+                    selectedHit?.provider === "TheMovieDB" &&
+                    episodeGroupState.showKey === showKeyForHit(selectedHit)
+                      ? episodeGroupState.groups
+                      : []
+                  }
+                  episodeGroupId={activeEpisodeGroupId}
+                  episodeGroupLoading={episodeGroupLoading}
+                  originalSeasons={
+                    selectedHit?.provider === "TheMovieDB" &&
+                    episodeGroupState.showKey === showKeyForHit(selectedHit)
+                      ? episodeGroupState.originalSeasons
+                      : []
+                  }
+                  originalSpecialsCount={
+                    selectedHit?.provider === "TheMovieDB" &&
+                    episodeGroupState.showKey === showKeyForHit(selectedHit)
+                      ? episodeGroupState.originalSpecialsCount
+                      : 0
+                  }
+                  onEpisodeGroupChange={(nextGroupId) =>
+                    void applyTMDBEpisodeGroup(nextGroupId)
+                  }
                   disabled={!rows.length || Boolean(sidebarMetadataApplying)}
                   onSeasonChange={(requestedSeason) => {
                     const nextSeason = Math.max(1, requestedSeason || 1);
@@ -4924,15 +5919,31 @@ export default function App() {
                       rows,
                       true,
                     );
-                    const requestedSeasonImported =
+                    const requestedSeasonUnit =
+                      seasonPartMappingSummary.partLabelMode === "part"
+                        ? "Part"
+                        : "Season";
+                    const requestedHasVerifiedMapping = Boolean(
+                      seasonPartMappingSummary.verified &&
+                      seasonPartMappingSummary.hasFiles,
+                    );
+                    const rawSeasonImported =
                       seasonFocusKind(rows, nextSeason) === "imported";
+                    const requestedSeasonImported = requestedHasVerifiedMapping
+                      ? isVerifiedMappedSeasonTarget(
+                          nextSeason,
+                          seasonPartMappingSummary,
+                        )
+                      : rawSeasonImported;
                     if (requestedSeasonImported) {
                       setMismatchVerification(null);
                       setMismatchFromSeasonSelector(false);
                       setMismatchOpen(false);
                       applyApprovedSeason(nextSeason, seasonalHit);
                       setStatus(
-                        `Focused imported Season ${nextSeason}. Imported files and title-loading scope remain unchanged.`,
+                        requestedHasVerifiedMapping && !rawSeasonImported
+                          ? `Focused mapped ${requestedSeasonUnit} ${nextSeason}. Imported files and title-loading scope remain unchanged.`
+                          : `Focused imported ${requestedSeasonUnit} ${nextSeason}. Imported files and title-loading scope remain unchanged.`,
                       );
                       return;
                     }
@@ -5023,12 +6034,14 @@ export default function App() {
 
                     if (
                       evidence &&
-                      (explicitInventory.hasExplicitEvidence
-                        ? evaluateMetadataSeasonMismatch(
-                            explicitInventory,
-                            nextSeason,
-                          )
-                        : evidence.season !== nextSeason) &&
+                      (requestedHasVerifiedMapping
+                        ? !requestedSeasonImported
+                        : explicitInventory.hasExplicitEvidence
+                          ? evaluateMetadataSeasonMismatch(
+                              explicitInventory,
+                              nextSeason,
+                            )
+                          : evidence.season !== nextSeason) &&
                       seasonalHit
                     ) {
                       setMismatchVerification(
@@ -5042,10 +6055,10 @@ export default function App() {
                       setMismatchOpen(true);
                       setStatus(
                         Object.keys(explicitDetectedCounts).length > 0
-                          ? `Season ${nextSeason} has no imported files. Review metadata-only focus.`
+                          ? `${requestedSeasonUnit} ${nextSeason} has no ${requestedHasVerifiedMapping ? "mapped local" : "imported"} files. Review metadata-only focus.`
                           : explicitEvidence
-                            ? `Season mismatch: imported files indicate Season ${evidence.season}, but the selected season is Season ${nextSeason}.`
-                            : `Season mismatch: episode-title verification indicates Season ${evidence.season}, but the selected season is Season ${nextSeason}.`,
+                            ? `Season mismatch: imported files indicate Season ${evidence.season}, but the selected ${requestedSeasonUnit.toLowerCase()} is ${requestedSeasonUnit} ${nextSeason}.`
+                            : `Season mismatch: episode-title verification indicates Season ${evidence.season}, but the selected ${requestedSeasonUnit.toLowerCase()} is ${requestedSeasonUnit} ${nextSeason}.`,
                       );
                       return;
                     }
@@ -5186,7 +6199,10 @@ export default function App() {
               }
               refreshing={manualFolderRefreshing}
               onClear={clearList}
-              onRefresh={() => void refreshWatchedFolder("manual")}
+              onRefresh={() => {
+                setGroupDetailsRefreshNonce((value) => value + 1);
+                void refreshWatchedFolder("manual");
+              }}
               onAddFiles={chooseFiles}
               onAddFolder={chooseFolder}
               onAddSubtitleFolder={chooseSubtitleFolder}
@@ -5253,7 +6269,7 @@ export default function App() {
               : status
           }
           onDetails={
-            footerOverrideDetails
+            footerOverrideDetails || statusWarningDetails
               ? () => setSeasonOverrideDetailsOpen(true)
               : undefined
           }
@@ -5261,6 +6277,7 @@ export default function App() {
         <SeasonOverrideDetailsDialog
           open={seasonOverrideDetailsOpen}
           details={footerOverrideDetails}
+          warningDetails={footerOverrideDetails ? null : statusWarningDetails}
           onOpenChange={setSeasonOverrideDetailsOpen}
         />
         <ProviderErrorDialog
@@ -5320,6 +6337,11 @@ export default function App() {
           importedMetadata={mismatchImportedMetadata}
           selected={mismatchHit}
           selectedSeason={mismatchSeason}
+          selectedUnitLabel={
+            seasonPartMappingSummary.partLabelMode === "part"
+              ? "Part"
+              : "Season"
+          }
           verification={mismatchVerification}
           showChooseAnother={!mismatchFromSeasonSelector}
           onUseImportedSeason={() => {
@@ -5432,7 +6454,7 @@ export default function App() {
               applyApprovedSeason(mismatchSeason, approvedHit);
               setStatus(
                 rows.some((row) => effectiveRowSeason(row) > 0)
-                  ? `Focused Season ${mismatchSeason}. Imported files and title-loading scope remain unchanged.`
+                  ? `Focused ${seasonPartMappingSummary.partLabelMode === "part" ? "Part" : "Season"} ${mismatchSeason}. Imported files and title-loading scope remain unchanged.`
                   : (seasonOverrideFooterStatus(mismatchSeason) ??
                       `Continuing with Season ${mismatchSeason}.`),
               );

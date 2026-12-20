@@ -61,13 +61,15 @@ type ShowDetails struct {
 	Related            []ShowRelated          `json:"related"`
 	Recommendations    []ShowRecommendation   `json:"recommendations"`
 
-	ScoreScale  int                 `json:"scoreScale,omitempty"`
-	Networks    []string            `json:"networks"`
-	Schedule    string              `json:"schedule,omitempty"`
-	ExternalIDs map[string]string   `json:"externalIds,omitempty"`
-	Seasons     []ShowSeasonSummary `json:"seasons"`
-	Attribution *ShowAttribution    `json:"attribution,omitempty"`
-	URL         string              `json:"url"`
+	ScoreScale    int                   `json:"scoreScale,omitempty"`
+	Networks      []string              `json:"networks"`
+	Schedule      string                `json:"schedule,omitempty"`
+	ExternalIDs   map[string]string     `json:"externalIds,omitempty"`
+	Seasons       []ShowSeasonSummary   `json:"seasons"`
+	SpecialsCount int                   `json:"specialsCount,omitempty"`
+	EpisodeGroups []EpisodeGroupSummary `json:"episodeGroups,omitempty"`
+	Attribution   *ShowAttribution      `json:"attribution,omitempty"`
+	URL           string                `json:"url"`
 }
 
 type ShowProviderSection struct {
@@ -99,19 +101,21 @@ type ShowSeasonSummary struct {
 }
 
 type ShowEpisode struct {
-	ID        string  `json:"id,omitempty"`
-	Season    int     `json:"season"`
-	Number    int     `json:"number"`
-	Type      string  `json:"type,omitempty"`
-	Title     string  `json:"title"`
-	Summary   string  `json:"summary,omitempty"`
-	Thumbnail string  `json:"thumbnail,omitempty"`
-	AirDate   string  `json:"airDate,omitempty"`
-	AiringAt  int64   `json:"airingAt,omitempty"`
-	Duration  int     `json:"duration,omitempty"`
-	Score     float64 `json:"score,omitempty"`
-	URL       string  `json:"url,omitempty"`
-	Provider  string  `json:"provider"`
+	ID              string  `json:"id,omitempty"`
+	Season          int     `json:"season"`
+	Number          int     `json:"number"`
+	OriginalSeason  *int    `json:"originalSeason,omitempty"`
+	OriginalEpisode *int    `json:"originalEpisode,omitempty"`
+	Type            string  `json:"type,omitempty"`
+	Title           string  `json:"title"`
+	Summary         string  `json:"summary,omitempty"`
+	Thumbnail       string  `json:"thumbnail,omitempty"`
+	AirDate         string  `json:"airDate,omitempty"`
+	AiringAt        int64   `json:"airingAt,omitempty"`
+	Duration        int     `json:"duration,omitempty"`
+	Score           float64 `json:"score,omitempty"`
+	URL             string  `json:"url,omitempty"`
+	Provider        string  `json:"provider"`
 }
 
 type ShowEpisodes struct {
@@ -119,6 +123,22 @@ type ShowEpisodes struct {
 	ID       string        `json:"id"`
 	Season   int           `json:"season"`
 	Episodes []ShowEpisode `json:"episodes"`
+}
+
+type ShowEpisodeGroupSeason struct {
+	Summary  ShowSeasonSummary `json:"summary"`
+	Episodes []ShowEpisode     `json:"episodes"`
+}
+
+type ShowEpisodeGroupDetails struct {
+	Provider  string                   `json:"provider"`
+	ID        string                   `json:"id"`
+	GroupID   string                   `json:"groupId"`
+	Name      string                   `json:"name"`
+	Type      int                      `json:"type"`
+	TypeLabel string                   `json:"typeLabel"`
+	Seasons   []ShowEpisodeGroupSeason `json:"seasons"`
+	Specials  []ShowEpisode            `json:"specials,omitempty"`
 }
 
 type ShowRelated struct {
@@ -974,6 +994,26 @@ func (s *Service) LoadShowEpisodesWithCredential(ctx context.Context, providerNa
 		return ShowEpisodes{}, err
 	}
 	return raw.(ShowEpisodes), nil
+}
+
+func (s *Service) LoadShowEpisodeGroup(ctx context.Context, providerName, id, groupID string, forceRefresh bool) (ShowEpisodeGroupDetails, error) {
+	return s.LoadShowEpisodeGroupWithCredential(ctx, providerName, id, groupID, "", forceRefresh)
+}
+
+func (s *Service) LoadShowEpisodeGroupWithCredential(ctx context.Context, providerName, id, groupID, legacyCredential string, forceRefresh bool) (ShowEpisodeGroupDetails, error) {
+	providerKey := normalizeProviderName(providerName)
+	if providerKey != "themoviedb" {
+		return ShowEpisodeGroupDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show episode group"}
+	}
+	canonicalID, cleanGroupID, err := validateTMDBShowAndGroupIDs(id, groupID, "show episode group")
+	if err != nil {
+		return ShowEpisodeGroupDetails{}, err
+	}
+	resolved, err := s.loadTMDBEpisodeGroupResolved(ctx, canonicalID, cleanGroupID, legacyCredential, "show episode group", forceRefresh)
+	if err != nil {
+		return ShowEpisodeGroupDetails{}, err
+	}
+	return resolved.ShowGroup, nil
 }
 
 // cleanShowDetailsDescription preserves readable paragraphs without multi-blank-line gaps.

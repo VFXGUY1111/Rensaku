@@ -5,6 +5,10 @@ import { Check, ChevronDown, Info } from "lucide-react";
 import { MetadataArtwork } from "./MetadataArtwork";
 import { SeasonMetadataPreview } from "./SeasonMetadataPreview";
 import type { Hit, SeasonDetail } from "../types/metadata";
+import {
+  formatSeasonSecondaryLine,
+  type SeasonPartLabelMode,
+} from "../utils/tmdbEpisodeGroups.js";
 
 type Props = {
   disabled?: boolean;
@@ -13,6 +17,9 @@ type Props = {
   show: Hit | null;
   importedSeasonTotals?: Record<number, number>;
   importedSeasonSelected?: Record<number, number>;
+  mappedSeasonLabels?: Record<number, string>;
+  mappedSeasonHasFiles?: Record<number, boolean>;
+  partLabelMode?: SeasonPartLabelMode;
   onChange: (season: number) => void;
 };
 
@@ -38,6 +45,9 @@ export function SeasonSelect({
   show,
   importedSeasonTotals = {},
   importedSeasonSelected = {},
+  mappedSeasonLabels,
+  mappedSeasonHasFiles,
+  partLabelMode = "season",
   onChange,
   disabled = false,
 }: Props) {
@@ -50,8 +60,45 @@ export function SeasonSelect({
   const [previewStyle, setPreviewStyle] = useState<CSSProperties>({});
   const selected = seasons.find((item) => item.season === value) || null;
   const importedSeasonTotal = Object.keys(importedSeasonTotals).length;
-  const importedFileCount = importedSeasonTotals[value] ?? 0;
+  const hasMappedLabels = Boolean(
+    mappedSeasonLabels && Object.keys(mappedSeasonLabels).length > 0,
+  );
+  const showImportedMeta = importedSeasonTotal > 1 || hasMappedLabels;
+  const hasFilesForSeason = (targetSeason: number) =>
+    mappedSeasonHasFiles &&
+    Object.prototype.hasOwnProperty.call(mappedSeasonHasFiles, targetSeason)
+      ? Boolean(mappedSeasonHasFiles[targetSeason])
+      : (importedSeasonTotals[targetSeason] ?? 0) > 0;
+  const importedFileCount = hasFilesForSeason(value) ? 1 : 0;
+  const unitLabel = partLabelMode === "part" ? "Part" : "Season";
+  const isSplitReleaseSegment = (label: string) =>
+    /(?:\b(?:season\s+\d+|final\s+season)\b.*\bpart\s+\d+\b|\bthe\s+final\s+chapters\b)/i.test(
+      label,
+    );
+  const secondaryLine = (
+    item: SeasonDetail,
+    episodesText: string,
+    year: string | undefined,
+  ) => {
+    const label = compactSeasonName(item.name, show?.title, item.season);
+    if (unitLabel === "Season" && isSplitReleaseSegment(label)) {
+      return [year, episodesText].filter(Boolean).join(" · ");
+    }
+    return formatSeasonSecondaryLine({
+      displayName: label,
+      unitLabel,
+      number: item.season,
+      year,
+      episodesText,
+    });
+  };
   const selectedCountLabel = (targetSeason: number) => {
+    if (
+      mappedSeasonLabels &&
+      Object.prototype.hasOwnProperty.call(mappedSeasonLabels, targetSeason)
+    ) {
+      return mappedSeasonLabels[targetSeason];
+    }
     const total = importedSeasonTotals[targetSeason] ?? 0;
     const selected = importedSeasonSelected[targetSeason] ?? 0;
     if (total === 0) return "No local files";
@@ -199,17 +246,21 @@ export function SeasonSelect({
                   )}
                 </strong>
                 <small className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[11px]! leading-[14px]! text-[var(--muted)]!">
-                  {compactSeasonName(
-                    selected.name,
-                    show?.title,
-                    selected.season,
-                  ) !== `Season ${selected.season}`
-                    ? `Season ${selected.season} · `
-                    : ""}
-                  {selected.year || "Year TBD"} · {selected.episodes || "?"} eps
+                  {secondaryLine(
+                    selected,
+                    `${selected.episodes || "?"} eps`,
+                    selected.year || "Year TBD",
+                  )}
                 </small>
-                {importedSeasonTotal > 1 ? (
-                  <small className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[10.5px]! leading-[14px]! text-[var(--muted)]!">
+                {showImportedMeta ? (
+                  <small
+                    className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[10.5px]! leading-[14px]! text-[var(--muted)]!"
+                    title={
+                      importedFileCount > 0
+                        ? selectedCountLabel(value)
+                        : "No local files"
+                    }
+                  >
                     {importedFileCount > 0
                       ? selectedCountLabel(value)
                       : "No local files"}
@@ -220,10 +271,19 @@ export function SeasonSelect({
           ) : (
             <span className="grid w-full min-w-0 gap-0.5 overflow-hidden pl-[2px]! text-left!">
               <span className="w-full! min-w-0! justify-self-stretch! overflow-hidden! text-ellipsis! whitespace-nowrap! text-[11px]! font-[650]!">
-                Season {value} (S{String(value).padStart(2, "0")})
+                {partLabelMode === "part"
+                  ? `Part ${value} (P${String(value).padStart(2, "0")})`
+                  : `Season ${value} (S${String(value).padStart(2, "0")})`}
               </span>
-              {importedSeasonTotal > 1 ? (
-                <small className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[10.5px]! leading-[14px]! text-[var(--muted)]!">
+              {showImportedMeta ? (
+                <small
+                  className="max-w-full! overflow-hidden! text-ellipsis! whitespace-nowrap text-[10.5px]! leading-[14px]! text-[var(--muted)]!"
+                  title={
+                    importedFileCount > 0
+                      ? selectedCountLabel(value)
+                      : "No local files"
+                  }
+                >
                   {importedFileCount > 0
                     ? selectedCountLabel(value)
                     : "No local files"}
@@ -244,7 +304,7 @@ export function SeasonSelect({
             collisionPadding={12}
             avoidCollisions
           >
-            <Select.Viewport className="polished-select-viewport max-h-[min(252px,calc(100vh-36px))]! overflow-x-hidden! overflow-y-auto!">
+            <Select.Viewport className="polished-select-viewport max-h-[min(272px,calc(100vh-36px))]! overflow-x-hidden! overflow-y-auto!">
               {seasons.map((item) => {
                 const richItem = Boolean(
                   show &&
@@ -255,7 +315,7 @@ export function SeasonSelect({
                     item.summary ||
                     item.episodes > 0),
                 );
-                const imported = (importedSeasonTotals[item.season] ?? 0) > 0;
+                const imported = hasFilesForSeason(item.season);
                 return (
                   <Select.Item
                     key={item.season}
@@ -293,22 +353,25 @@ export function SeasonSelect({
                         </strong>
                         <small className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[11px]! leading-[14px]!">
                           {richItem
-                            ? [
-                                `Season ${item.season}`,
-                                item.year,
+                            ? secondaryLine(
+                                item,
                                 `${item.episodes} episodes`,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")
-                            : `S${String(item.season).padStart(2, "0")}`}
+                                item.year,
+                              )
+                            : partLabelMode === "part"
+                              ? `P${String(item.season).padStart(2, "0")}`
+                              : `S${String(item.season).padStart(2, "0")}`}
                         </small>
-                        {importedSeasonTotal > 1 && imported ? (
+                        {showImportedMeta && imported ? (
                           <small className="flex! min-w-0 items-center! gap-1.5! overflow-hidden! whitespace-nowrap! text-[10px]! leading-[13px]! text-[var(--muted)]!">
                             <span
                               aria-hidden="true"
                               className="inline-block! h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
                             />
-                            <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                            <span
+                              className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+                              title={selectedCountLabel(item.season)}
+                            >
                               {selectedCountLabel(item.season)}
                             </span>
                           </small>
@@ -331,7 +394,7 @@ export function SeasonSelect({
           type="button"
           className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
           disabled={disabled}
-          aria-label={`Show details for season ${selected.season}`}
+          aria-label={`Show details for ${unitLabel.toLowerCase()} ${selected.season}`}
           aria-pressed={previewPinned}
           title="Show season details"
           onClick={(event) => {
