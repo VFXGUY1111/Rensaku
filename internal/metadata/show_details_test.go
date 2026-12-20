@@ -871,3 +871,37 @@ func TestTMDBCanceledSeasonlessSpecialsAndInvalidSeasonID(t *testing.T) {
 		t.Fatalf("expected negative season ErrorBadResponse, got %#v", negSeasonErr)
 	}
 }
+
+func TestTMDBShowDetailsIncludesEpisodeGroupsInSingleCall(t *testing.T) {
+	var tvCalls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/tv/95479" {
+			tvCalls++
+			if r.URL.Query().Get("append_to_response") != "external_ids,videos,episode_groups" {
+				t.Fatalf("expected external_ids,videos,episode_groups in append_to_response, got %q", r.URL.RawQuery)
+			}
+			_, _ = w.Write([]byte(`{
+				"id": 95479,
+				"name": "JUJUTSU KAISEN",
+				"status": "Returning Series",
+				"in_production": true,
+				"seasons": [{"id": 175591, "season_number": 0, "name": "Specials", "episode_count": 10}, {"id": 135856, "season_number": 1, "name": "Season 1", "episode_count": 59, "air_date": "2020-10-03"}],
+				"episode_groups": {"results": [{"id": "6a6495cf8020f8fcaabac062", "name": "Seasons", "type": 6, "group_count": 4, "episode_count": 69}]}
+			}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+	det, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheMovieDB", "95479", "eyJ.valid.token", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tvCalls != 1 || det.SpecialsCount != 10 || len(det.EpisodeGroups) != 1 || det.EpisodeGroups[0].ID != "6a6495cf8020f8fcaabac062" || det.EpisodeGroups[0].TypeLabel != "Production" {
+		t.Fatalf("expected single-call episodeGroups on ShowDetails, calls=%d groups=%+v", tvCalls, det.EpisodeGroups)
+	}
+}

@@ -1,5 +1,6 @@
 import {
   Calendar,
+  ChevronDown,
   Clock,
   ExternalLink,
   Film,
@@ -29,6 +30,14 @@ import {
   showSectionSupported,
   type EpisodesSeasonState,
 } from "../../utils/showDetails.js";
+import {
+  buildCanonicalEpisodeDisplayMap,
+  buildEpisodeGroupSelectOptions,
+  episodeGroupSelectValue,
+  normalizeEpisodeGroupSelection,
+  resolveEpisodeGroupCardBadges,
+  showEpisodesSeasonCacheKey,
+} from "../../utils/tmdbEpisodeGroups.js";
 
 type Props = {
   details: metadata.ShowDetails;
@@ -36,6 +45,12 @@ type Props = {
   episodesState?: EpisodesSeasonState<metadata.ShowEpisode>;
   episodesBySeason?: Record<string, EpisodesSeasonState<metadata.ShowEpisode>>;
   episodesRequestExpected?: boolean;
+  originalSeasons?: metadata.ShowSeasonSummary[];
+  originalSpecialsCount?: number;
+  resolvedEpisodeGroupsById?: Record<string, metadata.ShowEpisodeGroupDetails>;
+  selectedEpisodeGroupId?: string;
+  episodeGroupLoading?: boolean;
+  onSelectEpisodeGroup?: (groupId: string) => void;
   onSelectSeason?: (season: number) => void;
   onRetryEpisodes?: () => void;
 };
@@ -46,11 +61,67 @@ export function ShowDetailsEpisodesTab({
   episodesState,
   episodesBySeason,
   episodesRequestExpected = false,
+  originalSeasons = details.seasons,
+  originalSpecialsCount = details.specialsCount ?? 0,
+  resolvedEpisodeGroupsById,
+  selectedEpisodeGroupId = "",
+  episodeGroupLoading = false,
+  onSelectEpisodeGroup,
   onSelectSeason,
   onRetryEpisodes,
 }: Props) {
+  const episodeGroups = details.episodeGroups ?? [];
+  const episodeGroupOptions = useMemo(
+    () =>
+      buildEpisodeGroupSelectOptions(
+        episodeGroups,
+        originalSeasons?.map((s) => ({
+          season: s.season,
+          episodeCount: s.episodeCount,
+        })),
+        originalSpecialsCount,
+        resolvedEpisodeGroupsById,
+      ),
+    [
+      episodeGroups,
+      originalSeasons,
+      originalSpecialsCount,
+      resolvedEpisodeGroupsById,
+    ],
+  );
+  const groupedOptionBuckets = useMemo(() => {
+    const canonical = episodeGroupOptions.filter(
+      (opt) => opt.group === "Canonical",
+    );
+    const otherGroups = new Map<string, typeof episodeGroupOptions>();
+    for (const opt of episodeGroupOptions) {
+      if (opt.group === "Canonical") continue;
+      const list = otherGroups.get(opt.group) ?? [];
+      list.push(opt);
+      otherGroups.set(opt.group, list);
+    }
+    return { canonical, otherGroups: Array.from(otherGroups.entries()) };
+  }, [episodeGroupOptions]);
   const isAniList = details.provider.toLowerCase() === "anilist";
   const seasons = details.seasons ?? [];
+  const hasActiveEpisodeGroup = Boolean(
+    normalizeEpisodeGroupSelection(selectedEpisodeGroupId),
+  );
+  const activeEpisodeGroupIdClean = normalizeEpisodeGroupSelection(
+    selectedEpisodeGroupId,
+  );
+  const canonicalDisplayMap = useMemo(() => {
+    if (!hasActiveEpisodeGroup) return null;
+    const resolved = resolvedEpisodeGroupsById?.[activeEpisodeGroupIdClean];
+    return resolved
+      ? buildCanonicalEpisodeDisplayMap(resolved, originalSeasons)
+      : null;
+  }, [
+    hasActiveEpisodeGroup,
+    resolvedEpisodeGroupsById,
+    activeEpisodeGroupIdClean,
+    originalSeasons,
+  ]);
   const activeSeasonSummary = useMemo(
     () => seasons.find((s) => s.season === selectedSeason),
     [seasons, selectedSeason],
@@ -183,6 +254,49 @@ export function ShowDetailsEpisodesTab({
           </div>
         ) : null}
 
+        {episodeGroups.length > 0 && onSelectEpisodeGroup ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
+            <span className="inline-flex items-center gap-2 text-[11.5px] font-[600] text-[var(--secondary)]">
+              <span>Season order</span>
+              {episodeGroupLoading ? (
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+              ) : null}
+            </span>
+            <div className="relative max-w-full min-w-[220px]">
+              <select
+                aria-label="Show Details season order"
+                aria-busy={episodeGroupLoading || undefined}
+                value={episodeGroupSelectValue(selectedEpisodeGroupId)}
+                onChange={(event) =>
+                  onSelectEpisodeGroup(
+                    normalizeEpisodeGroupSelection(event.target.value),
+                  )
+                }
+                className="peer h-[30px]! w-full! appearance-none! rounded-[6px]! border! border-[var(--border)]! bg-[var(--panel)]! py-0! pr-8! pl-2.5! text-[12px]! text-[var(--text)]! focus:border-[var(--accent)]! focus:outline-none! disabled:cursor-not-allowed! disabled:opacity-55!"
+              >
+                {groupedOptionBuckets.canonical.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+                {groupedOptionBuckets.otherGroups.map(([grp, opts]) => (
+                  <optgroup key={grp} label={grp}>
+                    {opts.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <ChevronDown
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)] peer-disabled:opacity-55"
+              />
+            </div>
+          </div>
+        ) : null}
+
         {seasons.length > 0 ? (
           <div
             className="flex flex-wrap items-center gap-1.5"
@@ -191,7 +305,13 @@ export function ShowDetailsEpisodesTab({
           >
             {seasons.map((item) => {
               const active = item.season === selectedSeason;
-              const cachedSeason = episodesBySeason?.[String(item.season)];
+              const cachedSeason =
+                episodesBySeason?.[
+                  showEpisodesSeasonCacheKey(
+                    selectedEpisodeGroupId,
+                    item.season,
+                  )
+                ];
               const badgeInfo = resolveSeasonPillBadge(
                 details,
                 item,
@@ -203,6 +323,11 @@ export function ShowDetailsEpisodesTab({
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  title={
+                    hasActiveEpisodeGroup && item.name?.trim()
+                      ? item.name.trim()
+                      : undefined
+                  }
                   onClick={() => onSelectSeason?.(item.season)}
                   className={`inline-flex! h-[30px]! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
                     active
@@ -210,7 +335,11 @@ export function ShowDetailsEpisodesTab({
                       : "border-[var(--border)]! bg-[var(--surface)]! text-[var(--secondary)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
                   }`}
                 >
-                  <span>Season {item.season}</span>
+                  <span>
+                    {hasActiveEpisodeGroup && item.name?.trim()
+                      ? item.name.trim()
+                      : `Season ${item.season}`}
+                  </span>
                   {badgeInfo.label ? (
                     <span className="text-[10.5px] text-[var(--muted)]">
                       ({badgeInfo.label})
@@ -312,10 +441,15 @@ export function ShowDetailsEpisodesTab({
               {nativeEpisodes.map((ep, idx) => {
                 const thumbUrl = safeShowHttpsUrl(ep.thumbnail);
                 const epUrl = safeShowHttpsUrl(ep.url);
-                const badge =
-                  ep.number > 0
-                    ? `S${String(ep.season || selectedSeason || 1).padStart(2, "0")}E${String(ep.number).padStart(2, "0")}`
-                    : "Special";
+                const { badge, canonicalLabel } = resolveEpisodeGroupCardBadges(
+                  {
+                    episode: ep,
+                    selectedSeason,
+                    hasActiveEpisodeGroup,
+                    originalSeasons,
+                    canonicalDisplayMap,
+                  },
+                );
                 const airDateText = ep.airDate
                   ? formatDisplayDate(ep.airDate)
                   : ep.airingAt
@@ -338,7 +472,17 @@ export function ShowDetailsEpisodesTab({
 
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="sd-episode-badge">{badge}</span>
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <span className="sd-episode-badge">{badge}</span>
+                          {canonicalLabel ? (
+                            <span
+                              className="rounded border border-[var(--border)] bg-[var(--panel)] px-1.5 py-0.5 text-[10px] font-[550] text-[var(--muted)] tabular-nums"
+                              title="Canonical TMDB season and episode number"
+                            >
+                              {canonicalLabel}
+                            </span>
+                          ) : null}
+                        </span>
                         <div className="flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
                           {ep.score ? (
                             <span className="inline-flex items-center gap-1 text-[var(--secondary)]">

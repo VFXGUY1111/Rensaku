@@ -1,6 +1,13 @@
 import { EpisodeNumberInput } from "./EpisodeNumberInput";
+import { PolishedSelect } from "./PolishedSelect";
 import { SeasonSelect } from "./SeasonSelect";
-import type { Hit, SeasonDetail } from "../types/metadata";
+import type { EpisodeGroupSummary, Hit, SeasonDetail } from "../types/metadata";
+import {
+  buildEpisodeGroupSelectOptions,
+  episodeGroupSelectValue,
+  normalizeEpisodeGroupSelection,
+  type SeasonPartLabelMode,
+} from "../utils/tmdbEpisodeGroups.js";
 
 type SidebarEpisodeControlsProps = {
   season: number;
@@ -8,13 +15,22 @@ type SidebarEpisodeControlsProps = {
   selectedShow: Hit | null;
   importedSeasonTotals: Record<number, number>;
   importedSeasonSelected: Record<number, number>;
+  mappedSeasonLabels?: Record<number, string>;
+  mappedSeasonHasFiles?: Record<number, boolean>;
+  seasonPartLabelMode?: SeasonPartLabelMode;
   focusedHasImportedFiles: boolean;
   focusedFirstEpisode: number;
   firstEpisode: number;
   maxFirstEpisode: number;
+  episodeGroups?: EpisodeGroupSummary[];
+  episodeGroupId?: string;
+  episodeGroupLoading?: boolean;
+  originalSeasons?: SeasonDetail[];
+  originalSpecialsCount?: number;
   disabled: boolean;
   onSeasonChange: (season: number) => void;
   onFirstEpisodeChange: (episode: number) => void;
+  onEpisodeGroupChange?: (groupId: string) => void;
 };
 
 const fieldClass =
@@ -26,18 +42,69 @@ export function SidebarEpisodeControls({
   selectedShow,
   importedSeasonTotals,
   importedSeasonSelected,
+  mappedSeasonLabels,
+  mappedSeasonHasFiles,
+  seasonPartLabelMode = "season",
   focusedHasImportedFiles,
   focusedFirstEpisode,
   firstEpisode,
   maxFirstEpisode,
+  episodeGroups = [],
+  episodeGroupId = "",
+  episodeGroupLoading = false,
+  originalSeasons = [],
+  originalSpecialsCount = 0,
   disabled,
   onSeasonChange,
   onFirstEpisodeChange,
+  onEpisodeGroupChange,
 }: SidebarEpisodeControlsProps) {
+  const showEpisodeGroupSelect = Boolean(
+    selectedShow?.provider === "TheMovieDB" &&
+    episodeGroups.length > 0 &&
+    onEpisodeGroupChange,
+  );
   return (
     <>
       <hr className="my-[4px] w-full border-0 border-t border-[var(--border)]" />
       <div className="grid w-full min-w-0 grid-cols-1 gap-[12px] overflow-visible">
+        {showEpisodeGroupSelect ? (
+          <div className={fieldClass}>
+            <span className="flex min-h-[16px] items-center justify-between gap-2">
+              <span>Season order</span>
+              {episodeGroupLoading ? (
+                <span className="text-[10.5px] text-[var(--muted)]">
+                  Loading…
+                </span>
+              ) : null}
+            </span>
+            <PolishedSelect
+              value={episodeGroupSelectValue(episodeGroupId)}
+              disabled={disabled}
+              placeholder="Original Seasons"
+              ariaLabel="Season order"
+              triggerLabelOnly
+              options={buildEpisodeGroupSelectOptions(
+                episodeGroups,
+                originalSeasons,
+                originalSpecialsCount,
+              ).map((opt) => ({
+                value: opt.value,
+                group: opt.group,
+                label: opt.displayName,
+                detail: opt.metaDetail,
+                title: opt.title,
+                itemTitle: opt.itemTitle,
+              }))}
+              onChange={(nextValue) => {
+                if (disabled) return;
+                onEpisodeGroupChange?.(
+                  normalizeEpisodeGroupSelection(nextValue),
+                );
+              }}
+            />
+          </div>
+        ) : null}
         <div className={fieldClass}>
           <span className="flex min-h-[16px] items-center justify-between gap-2">
             <span>Season</span>
@@ -54,6 +121,9 @@ export function SidebarEpisodeControls({
             show={selectedShow}
             importedSeasonTotals={importedSeasonTotals}
             importedSeasonSelected={importedSeasonSelected}
+            mappedSeasonLabels={mappedSeasonLabels}
+            mappedSeasonHasFiles={mappedSeasonHasFiles}
+            partLabelMode={seasonPartLabelMode}
             onChange={onSeasonChange}
           />
         </div>

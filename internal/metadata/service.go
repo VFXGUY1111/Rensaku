@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,8 +39,15 @@ func (s *Service) ProviderDescriptors() []ProviderDescriptor {
 	return Descriptors()
 }
 
+func (s *Service) resolveProvider(providerName string) (Provider, error) {
+	if normalizeProviderName(providerName) == "themoviedb" {
+		return s.newTMDBAdapter(), nil
+	}
+	return Resolve(providerName, s.client)
+}
+
 func (s *Service) Validate(ctx context.Context, providerName, legacyCredential string) error {
-	provider, err := Resolve(providerName, s.client)
+	provider, err := s.resolveProvider(providerName)
 	if err != nil {
 		return err
 	}
@@ -51,7 +59,7 @@ func (s *Service) Search(ctx context.Context, providerName, query, legacyCredent
 	if query == "" {
 		return nil, &ProviderError{Code: ErrorNoResults, Provider: providerName, Operation: "search", Err: errEnterTitle}
 	}
-	provider, err := Resolve(providerName, s.client)
+	provider, err := s.resolveProvider(providerName)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +67,7 @@ func (s *Service) Search(ctx context.Context, providerName, query, legacyCredent
 }
 
 func (s *Service) LoadSeasons(ctx context.Context, providerName, id, legacyCredential string) ([]int, error) {
-	provider, err := Resolve(providerName, s.client)
+	provider, err := s.resolveProvider(providerName)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +91,7 @@ func (s *Service) LoadSeasonDetails(ctx context.Context, providerName, id, legac
 		}
 		return details, nil
 	}
-	provider, err := Resolve(providerName, s.client)
+	provider, err := s.resolveProvider(providerName)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +99,7 @@ func (s *Service) LoadSeasonDetails(ctx context.Context, providerName, id, legac
 }
 
 func (s *Service) LoadEpisodes(ctx context.Context, providerName, id string, season int, legacyCredential string) ([]EpisodeInfo, error) {
-	provider, err := Resolve(providerName, s.client)
+	provider, err := s.resolveProvider(providerName)
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +107,179 @@ func (s *Service) LoadEpisodes(ctx context.Context, providerName, id string, sea
 }
 
 func (s *Service) LoadEpisodesWithCredentials(ctx context.Context, providerName, id string, season int, credentials Credentials) ([]EpisodeInfo, error) {
-	provider, err := Resolve(providerName, s.client)
+	provider, err := s.resolveProvider(providerName)
 	if err != nil {
 		return nil, err
 	}
 	return provider.LoadEpisodes(ctx, id, season, credentials)
+}
+
+func validateTMDBShowID(id, operation string) (string, error) {
+	number, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || number <= 0 {
+		return "", &ProviderError{Code: ErrorBadResponse, Provider: "TheMovieDB", Operation: operation, Err: fmt.Errorf("invalid TheMovieDB TV series ID")}
+	}
+	return strconv.Itoa(number), nil
+}
+
+func validateTMDBShowAndGroupIDs(id, groupID, operation string) (string, string, error) {
+	canonicalID, err := validateTMDBShowID(id, operation)
+	if err != nil {
+		return "", "", err
+	}
+	cleanGroup := strings.TrimSpace(groupID)
+	if !tmdbEpisodeGroupIDPattern.MatchString(cleanGroup) {
+		return "", "", &ProviderError{Code: ErrorBadResponse, Provider: "TheMovieDB", Operation: operation, Err: fmt.Errorf("invalid TheMovieDB episode group ID")}
+	}
+	return canonicalID, cleanGroup, nil
+}
+
+func (s *Service) LoadEpisodeGroupCatalog(ctx context.Context, providerName, id, legacyCredential string) (EpisodeGroupCatalog, error) {
+	if normalizeProviderName(providerName) != "themoviedb" {
+		return EpisodeGroupCatalog{OriginalSeasons: []SeasonDetail{}, Groups: []EpisodeGroupSummary{}}, nil
+	}
+	canonicalID, err := validateTMDBShowID(id, "episode groups")
+	if err != nil {
+		return EpisodeGroupCatalog{}, err
+	}
+	catalog, err := s.loadTMDBEpisodeGroupCatalog(ctx, canonicalID, legacyCredential, "episode groups", false)
+	if err != nil {
+		return EpisodeGroupCatalog{}, err
+	}
+	orig := make([]SeasonDetail, len(catalog.OriginalSeasons))
+	copy(orig, catalog.OriginalSeasons)
+	groups := make([]EpisodeGroupSummary, len(catalog.Groups))
+	copy(groups, catalog.Groups)
+	return EpisodeGroupCatalog{OriginalSeasons: orig, OriginalSpecialsCount: catalog.OriginalSpecialsCount, Groups: groups}, nil
+}
+
+func (s *Service) LoadEpisodeGroups(ctx context.Context, providerName, id, legacyCredential string) ([]EpisodeGroupSummary, error) {
+	cat, err := s.LoadEpisodeGroupCatalog(ctx, providerName, id, legacyCredential)
+	if err != nil {
+		return nil, err
+	}
+	return cat.Groups, nil
+}
+
+func (s *Service) LoadSeasonDetailsWithEpisodeGroup(ctx context.Context, providerName, id, episodeGroupID, legacyCredential string) ([]SeasonDetail, error) {
+	cleanGroup := strings.TrimSpace(episodeGroupID)
+	if cleanGroup == "" {
+		return s.LoadSeasonDetails(ctx, providerName, id, legacyCredential)
+	}
+	if normalizeProviderName(providerName) != "themoviedb" {
+		return nil, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "load season details"}
+	}
+	canonicalID, validGroup, err := validateTMDBShowAndGroupIDs(id, cleanGroup, "load season details")
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := s.loadTMDBEpisodeGroupResolved(ctx, canonicalID, validGroup, legacyCredential, "load season details", false)
+	if err != nil {
+		return nil, err
+	}
+	if len(resolved.RenamerSeasons) == 0 {
+		return nil, &ProviderError{Code: ErrorNoSeasons, Provider: "TheMovieDB", Operation: "load season details"}
+	}
+	out := make([]SeasonDetail, len(resolved.RenamerSeasons))
+	copy(out, resolved.RenamerSeasons)
+	return out, nil
+}
+
+func (s *Service) LoadEpisodesWithEpisodeGroup(ctx context.Context, providerName, id string, season int, episodeGroupID, legacyCredential string) ([]EpisodeInfo, error) {
+	cleanGroup := strings.TrimSpace(episodeGroupID)
+	if cleanGroup == "" {
+		return s.LoadEpisodes(ctx, providerName, id, season, legacyCredential)
+	}
+	if normalizeProviderName(providerName) != "themoviedb" {
+		return nil, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "load episodes"}
+	}
+	canonicalID, validGroup, err := validateTMDBShowAndGroupIDs(id, cleanGroup, "load episodes")
+	if err != nil {
+		return nil, err
+	}
+	if season <= 0 {
+		return nil, &ProviderError{Code: ErrorNoEpisodes, Provider: "TheMovieDB", Operation: "load episodes"}
+	}
+	resolved, err := s.loadTMDBEpisodeGroupResolved(ctx, canonicalID, validGroup, legacyCredential, "load episodes", false)
+	if err != nil {
+		return nil, err
+	}
+	eps := resolved.RenamerEpisodes[season]
+	if len(eps) == 0 {
+		return nil, &ProviderError{Code: ErrorNoEpisodes, Provider: "TheMovieDB", Operation: "load episodes"}
+	}
+	out := make([]EpisodeInfo, len(eps))
+	copy(out, eps)
+	return out, nil
+}
+
+func (s *Service) loadTMDBEpisodeGroupCatalog(ctx context.Context, canonicalID, legacyCredential, operation string, forceRefresh bool) (tmdbEpisodeGroupCatalog, error) {
+	if err := ctx.Err(); err != nil {
+		return tmdbEpisodeGroupCatalog{}, err
+	}
+	scopeKey := "themoviedb:" + canonicalID
+	cacheKey := "epgroups:" + scopeKey
+	prep, err := s.prepareTMDBShowCall(legacyCredential, operation, canonicalID, scopeKey, cacheKey, forceRefresh, false)
+	if err != nil {
+		return tmdbEpisodeGroupCatalog{}, err
+	}
+	if prep.hit {
+		return prep.cached.(tmdbEpisodeGroupCatalog), nil
+	}
+	flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", cacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+	raw, err := prep.flights.DoFor(ctx, flightKey, "TheMovieDB", operation, func(callCtx context.Context) (any, error) {
+		cat, err := s.newTMDBAdapter().loadEpisodeGroupCatalogWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+		if err != nil {
+			return tmdbEpisodeGroupCatalog{}, err
+		}
+		prep.cache.SetIfGenerationsAndEpoch("themoviedb", prep.providerEpoch, scopeKey, prep.scopeGen, cacheKey, prep.keyGen, cat)
+		return cat, nil
+	})
+	if err != nil {
+		return tmdbEpisodeGroupCatalog{}, err
+	}
+	return raw.(tmdbEpisodeGroupCatalog), nil
+}
+
+func (s *Service) loadTMDBEpisodeGroupResolved(ctx context.Context, canonicalID, cleanGroupID, legacyCredential, operation string, forceRefresh bool) (tmdbResolvedEpisodeGroup, error) {
+	if err := ctx.Err(); err != nil {
+		return tmdbResolvedEpisodeGroup{}, err
+	}
+	catalog, err := s.loadTMDBEpisodeGroupCatalog(ctx, canonicalID, legacyCredential, operation, forceRefresh)
+	if err != nil {
+		return tmdbResolvedEpisodeGroup{}, err
+	}
+	if !catalog.HasGroup(cleanGroupID) {
+		return tmdbResolvedEpisodeGroup{}, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  "TheMovieDB",
+			Operation: operation,
+			Err:       fmt.Errorf("episode group %q does not belong to TheMovieDB series %s", cleanGroupID, canonicalID),
+		}
+	}
+
+	scopeKey := "themoviedb:" + canonicalID
+	cacheKey := fmt.Sprintf("epgroup:%s:%s", scopeKey, cleanGroupID)
+	prep, err := s.prepareTMDBShowCall(legacyCredential, operation, canonicalID, scopeKey, cacheKey, forceRefresh, false)
+	if err != nil {
+		return tmdbResolvedEpisodeGroup{}, err
+	}
+	if prep.hit {
+		return prep.cached.(tmdbResolvedEpisodeGroup), nil
+	}
+	flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", cacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+	raw, err := prep.flights.DoFor(ctx, flightKey, "TheMovieDB", operation, func(callCtx context.Context) (any, error) {
+		resolved, err := s.newTMDBAdapter().loadEpisodeGroupWithGate(callCtx, canonicalID, cleanGroupID, catalog, prep.creds, prep.gate)
+		if err != nil {
+			return tmdbResolvedEpisodeGroup{}, err
+		}
+		prep.cache.SetIfGenerationsAndEpoch("themoviedb", prep.providerEpoch, scopeKey, prep.scopeGen, cacheKey, prep.keyGen, resolved)
+		return resolved, nil
+	})
+	if err != nil {
+		return tmdbResolvedEpisodeGroup{}, err
+	}
+	return raw.(tmdbResolvedEpisodeGroup), nil
 }
 
 func (s *Service) ensureShowStateFor(providerName string) (*showSessionCache, *showRateGate, *showFlightGroup) {

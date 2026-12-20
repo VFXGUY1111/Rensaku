@@ -1204,3 +1204,74 @@ func TestShowJSONGetTMDBRetryRateGateSingleflightAndIsolation(t *testing.T) {
 		}
 	})
 }
+
+func TestTMDBEpisodeGroupCacheIsolationRotationAndConcurrentSingleflight(t *testing.T) {
+	var grpCalls atomic.Int32
+	var tvCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/95479":
+			n := tvCalls.Add(1)
+			_, _ = fmt.Fprintf(w, `{
+				"id": 95479,
+				"status": "Ended",
+				"seasons": [{"season_number": 1}],
+				"episode_groups": {"results": [{"id": "64a3fc4fe9da6900ae2fa807", "name": "Seasons v%d", "type": 6, "group_count": 2, "episode_count": 2}]}
+			}`, n)
+		case "/tv/episode_group/64a3fc4fe9da6900ae2fa807":
+			n := grpCalls.Add(1)
+			_, _ = fmt.Fprintf(w, `{
+				"id": "64a3fc4fe9da6900ae2fa807",
+				"name": "Seasons",
+				"type": 6,
+				"groups": [
+					{"id": "g1", "name": "Season 1", "order": 1, "episodes": [{"id": 1, "show_id": 95479, "season_number": 1, "episode_number": 1, "order": 0, "name": "S1E1 v%d"}]},
+					{"id": "g2", "name": "Season 2", "order": 2, "episodes": [{"id": 2, "show_id": 95479, "season_number": 1, "episode_number": 2, "order": 0, "name": "S2E1 v%d"}]}
+				]
+			}`, n, n)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+
+	// Concurrent requests across Seasons 1 & 2 coalesce into 1 HTTP request for the group!
+	var wg sync.WaitGroup
+	var e1, e2 []EpisodeInfo
+	var err1, err2 error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		e1, err1 = svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", 1, "64a3fc4fe9da6900ae2fa807", "key-a")
+	}()
+	go func() {
+		defer wg.Done()
+		e2, err2 = svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", 2, "64a3fc4fe9da6900ae2fa807", "key-a")
+	}()
+	wg.Wait()
+	if err1 != nil || err2 != nil || len(e1) != 1 || len(e2) != 1 || e1[0].Title != "S1E1 v1" || e2[0].Title != "S2E1 v1" || grpCalls.Load() != 1 {
+		t.Fatalf("expected coalesced single group HTTP fetch; grpCalls=%d e1=%+v (%v) e2=%+v (%v)", grpCalls.Load(), e1, err1, e2, err2)
+	}
+
+	// Rotating TMDB credential invalidates cached epgroups & epgroup entries immediately!
+	eFresh, err := svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", 1, "64a3fc4fe9da6900ae2fa807", "key-b")
+	if err != nil || eFresh[0].Title != "S1E1 v2" || grpCalls.Load() != 2 || tvCalls.Load() < 2 {
+		t.Fatalf("expected credential rotation to evict epgroup cache; got %+v grpCalls=%d tvCalls=%d err=%v", eFresh, grpCalls.Load(), tvCalls.Load(), err)
+	}
+
+	catAfter, err := svc.LoadEpisodeGroupCatalog(context.Background(), "TheMovieDB", "95479", "key-b")
+	if err != nil || len(catAfter.OriginalSeasons) != 1 || catAfter.Groups[0].Name != "Seasons v2" {
+		t.Fatalf("expected rotated catalog: %+v (%v)", catAfter, err)
+	}
+	// ShowDetails InvalidateShow (forceRefresh=true) also invalidates epgroup caches.
+	if _, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "95479", "64a3fc4fe9da6900ae2fa807", "key-b", true); err != nil {
+		t.Fatal(err)
+	}
+	if grpCalls.Load() != 3 {
+		t.Fatalf("expected forceRefresh on LoadShowEpisodeGroup to re-fetch v3, grpCalls=%d", grpCalls.Load())
+	}
+}

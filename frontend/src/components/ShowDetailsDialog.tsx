@@ -36,6 +36,16 @@ import {
   type ProviderShowCacheEntry,
   type ProviderShowNavEntry,
 } from "../utils/showDetails.js";
+import {
+  clearAllTMDBEpisodeGroupsCache,
+  clearAllTMDBShowEntries,
+  clearEpisodeGroupsCacheForShow,
+  normalizeEpisodeGroupSelection,
+  populateGroupEpisodesIntoEntry,
+  resolveEffectiveShowDetailsForGroup,
+  resolveGroupEpisodesTabState,
+  showEpisodesSeasonCacheKey,
+} from "../utils/tmdbEpisodeGroups.js";
 import "./show-details/showDetails.css";
 import {
   ShowDetailsHeader,
@@ -94,6 +104,7 @@ export function ShowDetailsDialog({
   id,
   title,
   focusedSeason = 0,
+  focusedEpisodeGroupId = "",
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
@@ -101,12 +112,30 @@ export function ShowDetailsDialog({
   id: string;
   title: string;
   focusedSeason?: number;
+  focusedEpisodeGroupId?: string;
 }) {
   const [navStack, setNavStack] = useState<ProviderShowNavEntry[]>(() =>
     id ? [{ provider, id, title }] : [],
   );
   const [tab, setTab] = useState<Tab>("overview");
   const [selectedEpisodeSeason, setSelectedEpisodeSeason] = useState<number>(0);
+  const [selectedEpisodeGroupId, setSelectedEpisodeGroupId] = useState<string>(
+    () => normalizeEpisodeGroupSelection(focusedEpisodeGroupId),
+  );
+  const [episodeGroupsCache, setEpisodeGroupsCache] = useState<
+    Record<string, metadata.ShowEpisodeGroupDetails>
+  >({});
+  const [episodeGroupStatus, setEpisodeGroupStatus] = useState<
+    "idle" | "loading" | "ready" | "error"
+  >("idle");
+  const [episodeGroupError, setEpisodeGroupError] = useState("");
+  const episodeGroupRequestRef = useRef(0);
+  const inFlightGroupRef = useRef<{
+    reqId: number;
+    showKey: string;
+    groupId: string;
+    forceRefresh: boolean;
+  } | null>(null);
   const [entries, setEntries] = useState<EntryMap>({});
 
   const entriesRef = useRef<EntryMap>(entries);
@@ -137,6 +166,12 @@ export function ShowDetailsDialog({
   activeKeyRef.current = activeKey;
   const selectedEpisodeSeasonRef = useRef<number>(selectedEpisodeSeason);
   selectedEpisodeSeasonRef.current = selectedEpisodeSeason;
+  const selectedEpisodeGroupIdRef = useRef<string>(selectedEpisodeGroupId);
+  selectedEpisodeGroupIdRef.current = selectedEpisodeGroupId;
+  const episodeGroupsCacheRef = useRef(episodeGroupsCache);
+  episodeGroupsCacheRef.current = episodeGroupsCache;
+  const openRef = useRef<boolean>(open);
+  openRef.current = open;
 
   const activeEntry = useMemo(
     () =>
@@ -152,17 +187,29 @@ export function ShowDetailsDialog({
   );
 
   const loadDetailsFor = useCallback(
-    (targetProvider: string, targetId: string, forceRefresh: boolean) => {
+    (
+      targetProvider: string,
+      targetId: string,
+      forceRefresh: boolean,
+      revalidateSession = false,
+    ) => {
       const targetKey = showEntryKey(targetProvider, targetId);
       if (!targetKey || !targetId) return;
       const existing = entriesRef.current[targetKey];
       if (
         !forceRefresh &&
+        !revalidateSession &&
         existing &&
         (existing.detailsStatus === "ready" ||
           existing.detailsStatus === "loading")
-      ) {
+      )
         return;
+      if (forceRefresh) {
+        episodeGroupRequestRef.current += 1;
+        inFlightGroupRef.current = null;
+        setEpisodeGroupsCache((prev) =>
+          clearEpisodeGroupsCacheForShow(prev, targetKey),
+        );
       }
 
       const reqId = ++requestCounterRef.current;
@@ -218,7 +265,7 @@ export function ShowDetailsDialog({
       void api
         .showDetails(targetProvider, targetId, forceRefresh)
         .then((result) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || !openRef.current) return;
           setEntries((prev) => {
             const cur = prev[targetKey];
             if (!cur || cur.detailsRequestId !== reqId) return prev;
@@ -237,7 +284,8 @@ export function ShowDetailsDialog({
                   : cur.staff,
                 episodesBySeason: (() => {
                   if (!forceRefresh) return cur.episodesBySeason;
-                  const activeSeasonKey = String(
+                  const activeSeasonKey = showEpisodesSeasonCacheKey(
+                    selectedEpisodeGroupIdRef.current,
                     selectedEpisodeSeasonRef.current,
                   );
                   const prevSeason = cur.episodesBySeason?.[activeSeasonKey];
@@ -261,17 +309,22 @@ export function ShowDetailsDialog({
               },
             };
           });
-          setNavStack((prev) =>
-            updateProviderShowNavTitle(
-              prev,
-              targetProvider,
-              targetId,
-              result.title,
-            ),
-          );
+          if (
+            openRef.current &&
+            entriesRef.current[targetKey]?.detailsRequestId === reqId
+          ) {
+            setNavStack((prev) =>
+              updateProviderShowNavTitle(
+                prev,
+                targetProvider,
+                targetId,
+                result.title,
+              ),
+            );
+          }
         })
         .catch((reason: unknown) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || !openRef.current) return;
           const errText = messageFromError(reason);
           setEntries((prev) => {
             const cur = prev[targetKey];
@@ -375,7 +428,7 @@ export function ShowDetailsDialog({
     ) => {
       const targetKey = showEntryKey(targetProvider, targetId);
       if (!targetKey || !targetId || seasonNumber < 0) return;
-      const seasonKey = String(seasonNumber);
+      const seasonKey = showEpisodesSeasonCacheKey("", seasonNumber);
       const reqId = ++requestCounterRef.current;
 
       setEntries((prev) => {
@@ -519,18 +572,51 @@ export function ShowDetailsDialog({
     rootKeyRef.current = incomingKey;
 
     if (!open) {
-      if (activeKey) {
-        cancelActivePeople(activeKey);
-      }
+      requestCounterRef.current += 1;
+      episodeGroupRequestRef.current += 1;
+      inFlightGroupRef.current = null;
+      if (activeKey) cancelActivePeople(activeKey);
+      const nextEntries = clearAllTMDBShowEntries(entriesRef.current);
+      entriesRef.current = nextEntries;
+      setEntries((prev) => clearAllTMDBShowEntries(prev));
+      const nextGroups = clearAllTMDBEpisodeGroupsCache(
+        episodeGroupsCacheRef.current,
+      );
+      episodeGroupsCacheRef.current = nextGroups;
+      setEpisodeGroupsCache((prev) => clearAllTMDBEpisodeGroupsCache(prev));
+      setEpisodeGroupStatus("idle");
+      setEpisodeGroupError("");
       return;
     }
-
     if (justOpened || rootChangedWhileOpen) {
+      episodeGroupRequestRef.current += 1;
+      inFlightGroupRef.current = null;
       setNavStack(id ? [{ provider, id, title }] : []);
       setTab("overview");
       setSelectedEpisodeSeason(0);
-      if (id) {
-        loadDetailsFor(provider, id, false);
+      setSelectedEpisodeGroupId(
+        provider.toLowerCase() === "themoviedb"
+          ? normalizeEpisodeGroupSelection(focusedEpisodeGroupId)
+          : "",
+      );
+      setEpisodeGroupStatus("idle");
+      setEpisodeGroupError("");
+      if (justOpened && provider.toLowerCase() === "themoviedb") {
+        const nextEntries = clearAllTMDBShowEntries(entriesRef.current);
+        entriesRef.current = nextEntries;
+        setEntries((prev) => clearAllTMDBShowEntries(prev));
+        const nextGroups = clearAllTMDBEpisodeGroupsCache(
+          episodeGroupsCacheRef.current,
+        );
+        episodeGroupsCacheRef.current = nextGroups;
+        setEpisodeGroupsCache((prev) => clearAllTMDBEpisodeGroupsCache(prev));
+        if (id) loadDetailsFor(provider, id, false, true);
+      } else {
+        if (rootChangedWhileOpen)
+          setEpisodeGroupsCache((prev) =>
+            clearEpisodeGroupsCacheForShow(prev, incomingKey),
+          );
+        if (id) loadDetailsFor(provider, id, false);
       }
       return;
     }
@@ -546,19 +632,159 @@ export function ShowDetailsDialog({
     activeKey,
     activeProvider,
     activeID,
+    focusedEpisodeGroupId,
     loadDetailsFor,
     cancelActivePeople,
   ]);
+
+  const activeGroupKey =
+    activeKey && selectedEpisodeGroupId
+      ? `${activeKey}:eg:${selectedEpisodeGroupId}`
+      : "";
+  const activeGroupDetails = activeGroupKey
+    ? (episodeGroupsCache[activeGroupKey] ?? null)
+    : null;
+
+  const loadEpisodeGroupFor = useCallback(
+    (
+      targetProvider: string,
+      targetId: string,
+      groupId: string,
+      forceRefresh = false,
+    ) => {
+      const cleanGroup = normalizeEpisodeGroupSelection(groupId);
+      const tKey = showEntryKey(targetProvider, targetId);
+      if (!tKey || !targetId || !cleanGroup) return;
+      const gKey = `${tKey}:eg:${cleanGroup}`;
+      const existingFlight = inFlightGroupRef.current;
+      if (
+        !forceRefresh &&
+        existingFlight &&
+        existingFlight.reqId === episodeGroupRequestRef.current &&
+        existingFlight.showKey === tKey &&
+        existingFlight.groupId === cleanGroup
+      )
+        return;
+      const cachedGroup = episodeGroupsCacheRef.current[gKey];
+      if (!forceRefresh && cachedGroup) {
+        ++episodeGroupRequestRef.current;
+        inFlightGroupRef.current = null;
+        setEntries((prev) =>
+          prev[tKey]
+            ? {
+                ...prev,
+                [tKey]: populateGroupEpisodesIntoEntry(
+                  prev[tKey],
+                  cleanGroup,
+                  cachedGroup,
+                ),
+              }
+            : prev,
+        );
+        setEpisodeGroupStatus("ready");
+        setEpisodeGroupError("");
+        return;
+      }
+      if (forceRefresh)
+        setEpisodeGroupsCache((prev) =>
+          clearEpisodeGroupsCacheForShow(prev, tKey),
+        );
+      const req = ++episodeGroupRequestRef.current;
+      inFlightGroupRef.current = {
+        reqId: req,
+        showKey: tKey,
+        groupId: cleanGroup,
+        forceRefresh,
+      };
+      setEpisodeGroupStatus("loading");
+      setEpisodeGroupError("");
+      void api
+        .showEpisodeGroup(targetProvider, targetId, cleanGroup, forceRefresh)
+        .then((res) => {
+          if (inFlightGroupRef.current?.reqId === req)
+            inFlightGroupRef.current = null;
+          if (!mountedRef.current || req !== episodeGroupRequestRef.current)
+            return;
+          setEpisodeGroupsCache((prev) => ({ ...prev, [gKey]: res }));
+          setEntries((prev) =>
+            prev[tKey]
+              ? {
+                  ...prev,
+                  [tKey]: populateGroupEpisodesIntoEntry(
+                    prev[tKey],
+                    cleanGroup,
+                    res,
+                  ),
+                }
+              : prev,
+          );
+          if (
+            openRef.current &&
+            activeKeyRef.current === tKey &&
+            selectedEpisodeGroupIdRef.current === cleanGroup
+          ) {
+            setEpisodeGroupStatus("ready");
+            setEpisodeGroupError("");
+          }
+        })
+        .catch((reason: unknown) => {
+          if (inFlightGroupRef.current?.reqId === req)
+            inFlightGroupRef.current = null;
+          if (
+            !mountedRef.current ||
+            req !== episodeGroupRequestRef.current ||
+            !openRef.current ||
+            activeKeyRef.current !== tKey ||
+            selectedEpisodeGroupIdRef.current !== cleanGroup
+          )
+            return;
+          setEpisodeGroupStatus("error");
+          setEpisodeGroupError(messageFromError(reason));
+        });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (
       !open ||
       !activeEntry?.details ||
-      activeEntry.detailsStatus !== "ready"
+      activeEntry.detailsStatus !== "ready" ||
+      activeProvider.toLowerCase() !== "themoviedb" ||
+      !selectedEpisodeGroupId
     ) {
       return;
     }
-    const seasons = activeEntry.details.seasons ?? [];
+    loadEpisodeGroupFor(
+      activeProvider,
+      activeID,
+      selectedEpisodeGroupId,
+      false,
+    );
+  }, [
+    open,
+    activeEntry?.details,
+    activeEntry?.detailsStatus,
+    activeProvider,
+    activeID,
+    selectedEpisodeGroupId,
+    loadEpisodeGroupFor,
+  ]);
+
+  const effectiveDetails = useMemo(
+    () =>
+      resolveEffectiveShowDetailsForGroup(
+        activeEntry?.details ?? null,
+        selectedEpisodeGroupId ? activeGroupDetails : null,
+      ),
+    [activeEntry?.details, selectedEpisodeGroupId, activeGroupDetails],
+  );
+
+  useEffect(() => {
+    if (!open || !effectiveDetails || activeEntry?.detailsStatus !== "ready") {
+      return;
+    }
+    const seasons = effectiveDetails.seasons ?? [];
     if (!seasons.length) {
       setSelectedEpisodeSeason(0);
       return;
@@ -573,7 +799,7 @@ export function ShowDetailsDialog({
     open,
     activeKey,
     activeEntry?.detailsStatus,
-    activeEntry?.details,
+    effectiveDetails,
     focusedSeason,
   ]);
 
@@ -602,6 +828,12 @@ export function ShowDetailsDialog({
     if (!open || !activeKey || !activeID || tab !== "episodes") return;
     const cur = entriesRef.current[activeKey];
     if (!cur?.details || cur.detailsStatus !== "ready") return;
+    if (
+      cur.details.provider.toLowerCase() === "themoviedb" &&
+      selectedEpisodeGroupId
+    ) {
+      return;
+    }
     const usesLazyEpisodes =
       cur.details.provider.toLowerCase() !== "anilist" &&
       showSectionSupported(cur.details, "episodes");
@@ -612,7 +844,10 @@ export function ShowDetailsDialog({
         ? selectedEpisodeSeason
         : pickInitialShowSeason(seasons, focusedSeason);
     const seasonSummary = seasons.find((s) => s.season === targetSeason);
-    const seasonState = cur.episodesBySeason?.[String(targetSeason)];
+    const seasonState =
+      cur.episodesBySeason?.[
+        showEpisodesSeasonCacheKey(selectedEpisodeGroupId, targetSeason)
+      ];
     if (!seasonState || seasonState.status === "idle") {
       loadEpisodesForSeason(
         activeProvider,
@@ -631,10 +866,11 @@ export function ShowDetailsDialog({
     selectedEpisodeSeason,
     focusedSeason,
     activeEntry?.detailsStatus,
+    selectedEpisodeGroupId,
     loadEpisodesForSeason,
   ]);
 
-  const details = activeEntry?.details ?? null;
+  const details = effectiveDetails ?? null;
   const isInitialLoading = activeEntry?.detailsStatus === "loading" && !details;
   const isRefreshing = activeEntry?.detailsStatus === "loading" && !!details;
   const detailsError = activeEntry?.detailsError ?? "";
@@ -688,8 +924,13 @@ export function ShowDetailsDialog({
     setNavStack((prev) =>
       pushProviderShowNav(prev, nextProvider, nextId, nextTitle),
     );
+    episodeGroupRequestRef.current += 1;
+    inFlightGroupRef.current = null;
     setTab("overview");
     setSelectedEpisodeSeason(0);
+    setSelectedEpisodeGroupId("");
+    setEpisodeGroupStatus("idle");
+    setEpisodeGroupError("");
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -701,9 +942,14 @@ export function ShowDetailsDialog({
     if (activeKey) {
       cancelActivePeople(activeKey);
     }
+    episodeGroupRequestRef.current += 1;
+    inFlightGroupRef.current = null;
     setNavStack(popped.stack);
     setTab("overview");
     setSelectedEpisodeSeason(0);
+    setSelectedEpisodeGroupId("");
+    setEpisodeGroupStatus("idle");
+    setEpisodeGroupError("");
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
@@ -711,7 +957,24 @@ export function ShowDetailsDialog({
 
   const handleRefreshShow = () => {
     if (!activeID) return;
+    episodeGroupRequestRef.current += 1;
+    inFlightGroupRef.current = null;
+    if (activeKey)
+      setEpisodeGroupsCache((prev) =>
+        clearEpisodeGroupsCacheForShow(prev, activeKey),
+      );
     loadDetailsFor(activeProvider, activeID, true);
+    if (
+      selectedEpisodeGroupId &&
+      activeProvider.toLowerCase() === "themoviedb"
+    ) {
+      loadEpisodeGroupFor(
+        activeProvider,
+        activeID,
+        selectedEpisodeGroupId,
+        true,
+      );
+    }
   };
 
   const tabDefinitions = useMemo(() => {
@@ -788,8 +1051,19 @@ export function ShowDetailsDialog({
     activeEntry?.staff.items.length,
   ]);
 
-  const activeEpisodeSeasonState =
-    activeEntry?.episodesBySeason?.[String(selectedEpisodeSeason)];
+  const rawActiveEpisodeSeasonState =
+    activeEntry?.episodesBySeason?.[
+      showEpisodesSeasonCacheKey(selectedEpisodeGroupId, selectedEpisodeSeason)
+    ];
+  const activeEpisodeSeasonState = resolveGroupEpisodesTabState(
+    rawActiveEpisodeSeasonState,
+    {
+      selectedEpisodeGroupId,
+      episodeGroupStatus,
+      episodeGroupError,
+      activeDetailsSeasonsCount: details?.seasons?.length ?? 0,
+    },
+  );
   const expectsEpisodesRequest = Boolean(
     details &&
     details.provider.toLowerCase() !== "anilist" &&
@@ -802,7 +1076,8 @@ export function ShowDetailsDialog({
     expectsEpisodesRequest &&
     (!activeEpisodeSeasonState ||
       activeEpisodeSeasonState.status === "idle" ||
-      activeEpisodeSeasonState.status === "loading"),
+      activeEpisodeSeasonState.status === "loading" ||
+      (Boolean(selectedEpisodeGroupId) && episodeGroupStatus === "loading")),
   );
 
   return (
@@ -914,14 +1189,53 @@ export function ShowDetailsDialog({
                     <ShowDetailsEpisodesTab
                       key={activeKey}
                       details={details}
+                      originalSeasons={activeEntry?.details?.seasons}
+                      originalSpecialsCount={
+                        activeEntry?.details?.specialsCount ?? 0
+                      }
+                      resolvedEpisodeGroupsById={(() => {
+                        const map: Record<
+                          string,
+                          metadata.ShowEpisodeGroupDetails
+                        > = {};
+                        const prefix = `${activeKey}:eg:`;
+                        for (const [k, v] of Object.entries(
+                          episodeGroupsCache,
+                        )) {
+                          if (k.startsWith(prefix) && v?.groupId)
+                            map[v.groupId] = v;
+                        }
+                        return map;
+                      })()}
                       selectedSeason={selectedEpisodeSeason}
                       episodesState={activeEpisodeSeasonState}
                       episodesBySeason={activeEntry?.episodesBySeason}
                       episodesRequestExpected={expectsEpisodesRequest}
+                      selectedEpisodeGroupId={selectedEpisodeGroupId}
+                      episodeGroupLoading={episodeGroupStatus === "loading"}
+                      onSelectEpisodeGroup={(nextGroupId) => {
+                        const cleanNext =
+                          normalizeEpisodeGroupSelection(nextGroupId);
+                        episodeGroupRequestRef.current += 1;
+                        inFlightGroupRef.current = null;
+                        setSelectedEpisodeGroupId(cleanNext);
+                        setEpisodeGroupStatus("idle");
+                        setEpisodeGroupError("");
+                        setSelectedEpisodeSeason(0);
+                      }}
                       onSelectSeason={(nextSeason) =>
                         setSelectedEpisodeSeason(nextSeason)
                       }
                       onRetryEpisodes={() => {
+                        if (selectedEpisodeGroupId) {
+                          loadEpisodeGroupFor(
+                            activeProvider,
+                            activeID,
+                            selectedEpisodeGroupId,
+                            true,
+                          );
+                          return;
+                        }
                         const seasonSummary = details.seasons?.find(
                           (item) => item.season === selectedEpisodeSeason,
                         );

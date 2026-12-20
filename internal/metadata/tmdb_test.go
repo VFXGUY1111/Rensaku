@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -124,7 +125,7 @@ func TestTMDBNativeShowDetailsEpisodesAggregateCreditsAndSecrets(t *testing.T) {
 			switch r.URL.Path {
 			case "/tv/95479":
 				detailsCalls++
-				if r.URL.Query().Get("append_to_response") != "external_ids,videos" {
+				if r.URL.Query().Get("append_to_response") != "external_ids,videos,episode_groups" {
 					t.Fatalf("unexpected append_to_response: %q", r.URL.RawQuery)
 				}
 				_, _ = w.Write([]byte(`{
@@ -730,4 +731,745 @@ func TestTMDBClientTrailingJSONValidation(t *testing.T) {
 			t.Fatalf("expected valid non-TMDB response with trailing newline to pass, got %v", err)
 		}
 	})
+}
+
+func TestTMDBEpisodeGroupsJJKAttackOnTitanBreakingBadAndSafeguards(t *testing.T) {
+	t.Run("Jujutsu Kaisen 95479 keeps Original Seasons default, discovers both type=6 Seasons groups, maps canonical S01E25 to S02E01, and preserves canonical IDs/URLs", func(t *testing.T) {
+		var groupFetchCalls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/tv/95479":
+				_, _ = w.Write([]byte(`{
+					"id": 95479,
+					"name": "JUJUTSU KAISEN",
+					"status": "Returning Series",
+					"in_production": true,
+					"poster_path": "/jjk.jpg",
+					"seasons": [
+						{"id": 175591, "season_number": 0, "name": "Specials", "episode_count": 10, "air_date": "2021-01-09"},
+						{"id": 135856, "season_number": 1, "name": "Season 1", "episode_count": 59, "air_date": "2020-10-03"}
+					],
+					"episode_groups": {
+						"results": [
+							{"id": "69be1c7638042a2e610e2852", "name": "Italian Parts", "type": 4, "group_count": 3, "episode_count": 59},
+							{"id": "64a3fc4fe9da6900ae2fa807", "name": "Seasons", "type": 6, "group_count": 4, "episode_count": 64},
+							{"id": "6a6495cf8020f8fcaabac062", "name": "Seasons", "type": 6, "group_count": 4, "episode_count": 69},
+							{"id": "000000000000000000000000", "name": "Empty Broken", "type": 6, "group_count": 0, "episode_count": 0}
+						]
+					}
+				}`))
+			case "/tv/95479/season/1":
+				_, _ = w.Write([]byte(`{"episodes":[{"episode_number":1,"name":"Ryomen Sukuna"},{"episode_number":25,"name":"Hidden Inventory"}]}`))
+			case "/tv/episode_group/6a6495cf8020f8fcaabac062":
+				groupFetchCalls.Add(1)
+				_, _ = w.Write([]byte(`{
+					"id": "6a6495cf8020f8fcaabac062",
+					"name": "Seasons",
+					"type": 6,
+					"group_count": 4,
+					"episode_count": 69,
+					"groups": [
+						{"id": "p2", "name": "Season 2", "order": 2, "episodes": [
+							{"id": 4562709, "show_id": 95479, "name": "Hidden Inventory 2", "season_number": 1, "episode_number": 26, "order": 1, "episode_type": "standard", "air_date": "2023-07-13", "runtime": 24, "still_path": "/e26.jpg", "vote_average": 7.9},
+							{"id": 4562708, "show_id": 95479, "name": "Hidden Inventory", "season_number": 1, "episode_number": 25, "order": 0, "episode_type": "standard", "air_date": "2023-07-06", "runtime": 24, "still_path": "/e25.jpg", "vote_average": 8.3}
+						]},
+						{"id": "p1", "name": "Season 1", "order": 1, "episodes": [
+							{"id": 1984409, "show_id": 95479, "name": "Ryomen Sukuna", "season_number": 1, "episode_number": 1, "order": 0, "episode_type": "standard", "air_date": "2020-10-03", "runtime": 24}
+						]},
+						{"id": "p0", "name": "Specials", "order": 0, "episodes": [
+							{"id": 2623889, "show_id": 95479, "name": "New Year's Special", "season_number": 0, "episode_number": 1, "order": 0, "episode_type": "standard", "air_date": "2021-01-09"}
+						]},
+						{"id": "p3", "name": "Season 3: Part 1", "order": 3, "episodes": [
+							{"id": 6663903, "show_id": 95479, "name": "Execution", "season_number": 1, "episode_number": 48, "order": 0, "episode_type": "standard", "air_date": "2026-01-09", "runtime": 24}
+						]}
+					]
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.tmdbURL = server.URL
+		tok := "eyJ.valid.token"
+
+		// Original Seasons remains default and untouched.
+		origSeasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", "", tok)
+		if err != nil || len(origSeasons) != 1 || origSeasons[0].Season != 1 || origSeasons[0].Episodes != 59 {
+			t.Fatalf("expected Original Seasons=1(59), got %+v (%v)", origSeasons, err)
+		}
+
+		// Discovery filters empty group and exposes both competing type=6 Seasons groups + Digital.
+		groups, err := svc.LoadEpisodeGroups(context.Background(), "TheMovieDB", "95479", tok)
+		if err != nil || len(groups) != 3 {
+			t.Fatalf("expected 3 non-empty episode groups, got %+v (%v)", groups, err)
+		}
+		if groups[0].ID != "6a6495cf8020f8fcaabac062" || groups[1].ID != "64a3fc4fe9da6900ae2fa807" || groups[2].Type != 4 {
+			t.Fatalf("unexpected deterministic group ranking: %+v", groups)
+		}
+
+		// Loading Seasons 1, 2, 3 via selected group fetches episode_group ONCE and maps canonical S01E25 -> group S02E01.
+		grpSeasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", "6a6495cf8020f8fcaabac062", tok)
+		if err != nil || len(grpSeasons) != 3 || grpSeasons[0].Season != 1 || grpSeasons[1].Season != 2 || grpSeasons[2].Season != 3 {
+			t.Fatalf("expected 3 group seasons (1..3), got %+v (%v)", grpSeasons, err)
+		}
+		if grpSeasons[0].EpisodeCountProvisional || grpSeasons[1].EpisodeCountProvisional || !grpSeasons[2].EpisodeCountProvisional {
+			t.Fatalf("expected S1/S2 verified and S3 provisional on Returning Series: %+v", grpSeasons)
+		}
+		// Fixture contains 4 sampled episodes out of canonical 59: group loads cleanly with AbsoluteVerified=false.
+		if grpSeasons[1].AbsoluteVerified == nil || *grpSeasons[1].AbsoluteVerified {
+			t.Fatalf("expected incomplete fixture AbsoluteVerified=false, got %+v", grpSeasons[1])
+		}
+
+		s2Eps, err := svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", 2, "6a6495cf8020f8fcaabac062", tok)
+		if err != nil || len(s2Eps) != 2 || groupFetchCalls.Load() != 1 {
+			t.Fatalf("expected 2 cached group S2 eps with 1 HTTP call, got len=%d calls=%d err=%v", len(s2Eps), groupFetchCalls.Load(), err)
+		}
+		if s2Eps[0].ID != "4562708" || s2Eps[0].Number != 1 || s2Eps[0].OriginalSeason == nil || *s2Eps[0].OriginalSeason != 1 || s2Eps[0].OriginalEpisode == nil || *s2Eps[0].OriginalEpisode != 25 || s2Eps[0].AbsoluteEpisode != 0 || s2Eps[0].Title != "Hidden Inventory" {
+			t.Fatalf("unexpected canonical/group mapping on JJK S02E01: %+v", s2Eps[0])
+		}
+
+		// ShowDetails includes EpisodeGroups and LoadShowEpisodeGroup preserves canonical episode URL (/season/1/episode/25).
+		showGrp, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "95479", "6a6495cf8020f8fcaabac062", tok, false)
+		if err != nil || len(showGrp.Seasons) != 3 || len(showGrp.Specials) != 1 {
+			t.Fatalf("unexpected ShowEpisodeGroupDetails: seasons=%d specials=%d err=%v", len(showGrp.Seasons), len(showGrp.Specials), err)
+		}
+		ep0 := showGrp.Seasons[1].Episodes[0]
+		if ep0.Season != 2 || ep0.Number != 1 || ep0.OriginalSeason == nil || *ep0.OriginalSeason != 1 || ep0.OriginalEpisode == nil || *ep0.OriginalEpisode != 25 || ep0.URL != "https://www.themoviedb.org/tv/95479/season/1/episode/25" {
+			t.Fatalf("canonical URL/identity broken in ShowEpisodeGroup: %+v", ep0)
+		}
+	})
+
+	t.Run("Attack on Titan 1429 preserves promoted Specials inside regular seasons and avoids false absolute numbering", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/tv/1429":
+				_, _ = w.Write([]byte(`{
+					"id": 1429,
+					"name": "Attack on Titan",
+					"status": "Ended",
+					"in_production": false,
+					"seasons": [
+						{"season_number": 0, "episode_count": 37},
+						{"season_number": 1, "episode_count": 25},
+						{"season_number": 2, "episode_count": 12},
+						{"season_number": 3, "episode_count": 22},
+						{"season_number": 4, "episode_count": 28}
+					],
+					"episode_groups": {
+						"results": [
+							{"id": "61dc7c554da3d400192ee3ff", "name": "Original Production + OVAs", "type": 6, "group_count": 8, "episode_count": 136},
+							{"id": "645589ac5b4fed0185ce7d2b", "name": "Original Production by Seasons", "type": 6, "group_count": 5, "episode_count": 124}
+						]
+					}
+				}`))
+			case "/tv/episode_group/61dc7c554da3d400192ee3ff":
+				_, _ = w.Write([]byte(`{
+					"id": "61dc7c554da3d400192ee3ff",
+					"name": "Original Production + OVAs",
+					"type": 6,
+					"groups": [
+						{"id": "aot1", "name": "Season 1", "order": 1, "episodes": [{"id": 65480, "show_id": 1429, "season_number": 1, "episode_number": 1, "order": 0, "name": "To You, in 2000 Years", "air_date": "2013-04-07"}]},
+						{"id": "aot2", "name": "Season 2", "order": 2, "episodes": [{"id": 1265623, "show_id": 1429, "season_number": 2, "episode_number": 1, "order": 0, "name": "Beast Titan", "air_date": "2017-04-01"}]},
+						{"id": "aot7", "name": "Final Season THE FINAL CHAPTERS", "order": 7, "episodes": [
+							{"id": 4271770, "show_id": 1429, "season_number": 0, "episode_number": 36, "order": 0, "episode_type": "standard", "name": "The Final Chapters Special (1)", "air_date": "2023-03-04"},
+							{"id": 4271771, "show_id": 1429, "season_number": 0, "episode_number": 37, "order": 1, "episode_type": "standard", "name": "The Final Chapters Special (2)", "air_date": "2023-11-05"}
+						]},
+						{"id": "aot0", "name": "Specials", "order": 0, "episodes": [{"id": 1029382, "show_id": 1429, "season_number": 0, "episode_number": 1, "order": 0, "name": "Since That Day", "air_date": "2013-07-07"}]}
+					]
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.tmdbURL = server.URL
+		tok := "eyJ.valid.token"
+
+		aotSeasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "1429", "61dc7c554da3d400192ee3ff", tok)
+		if err != nil || len(aotSeasons) != 3 || aotSeasons[2].Season != 7 || aotSeasons[2].Episodes != 2 {
+			t.Fatalf("expected sparse orders 1,2,7 preserved with Final Chapters=2 eps, got %+v (%v)", aotSeasons, err)
+		}
+		if aotSeasons[2].AbsoluteVerified == nil || *aotSeasons[2].AbsoluteVerified {
+			t.Fatalf("Final Chapters with promoted Season 0 Specials and sparse order must have AbsoluteVerified=false, got %+v", aotSeasons[2])
+		}
+
+		// Canonical S2E1 must NOT get AbsoluteEpisode=1 on multi-season canonical AOT!
+		s2, err := svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "1429", 2, "61dc7c554da3d400192ee3ff", tok)
+		if err != nil || len(s2) != 1 || s2[0].AbsoluteEpisode != 0 || s2[0].OriginalSeason == nil || *s2[0].OriginalSeason != 2 || s2[0].OriginalEpisode == nil || *s2[0].OriginalEpisode != 1 {
+			t.Fatalf("AOT S2 must not emit wrong AbsoluteEpisode=1: %+v (%v)", s2, err)
+		}
+
+		// Promoted Season 0 Specials inside Part 7 stay preserved as group Number 1 & 2 with canonical URLs /season/0/episode/36..37.
+		showGrp, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "1429", "61dc7c554da3d400192ee3ff", tok, false)
+		if err != nil || len(showGrp.Seasons) != 3 || len(showGrp.Seasons[2].Episodes) != 2 {
+			t.Fatalf("expected Part 7 promoted specials preserved, got %+v (%v)", showGrp, err)
+		}
+		fc1 := showGrp.Seasons[2].Episodes[0]
+		if fc1.ID != "4271770" || fc1.Season != 7 || fc1.Number != 1 || fc1.OriginalSeason == nil || *fc1.OriginalSeason != 0 || fc1.OriginalEpisode == nil || *fc1.OriginalEpisode != 36 || fc1.URL != "https://www.themoviedb.org/tv/1429/season/0/episode/36" {
+			t.Fatalf("promoted special canonical identity broken: %+v", fc1)
+		}
+	})
+
+	t.Run("Breaking Bad 1396 keeps Original Seasons unchanged and never auto-selects DVD/PVOD", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/tv/1396":
+				_, _ = w.Write([]byte(`{
+					"id": 1396,
+					"name": "Breaking Bad",
+					"status": "Ended",
+					"seasons": [
+						{"season_number": 0, "episode_count": 9},
+						{"season_number": 1, "episode_count": 7, "air_date": "2008-01-20"},
+						{"season_number": 2, "episode_count": 13, "air_date": "2009-03-08"}
+					],
+					"episode_groups": {"results": [{"id": "69f50757054263b7bc87e32a", "name": "DVD / PVOD", "type": 3, "group_count": 6, "episode_count": 62}]}
+				}`))
+			case "/tv/episode_group/69f50757054263b7bc87e32a":
+				t.Fatal("DVD/PVOD group must NEVER be fetched automatically when groupID is empty")
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.tmdbURL = server.URL
+		seasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "1396", "", "eyJ.valid.token")
+		if err != nil || len(seasons) != 2 || seasons[0].Episodes != 7 || seasons[1].Episodes != 13 {
+			t.Fatalf("expected Breaking Bad Original Seasons unchanged, got %+v (%v)", seasons, err)
+		}
+	})
+
+	t.Run("zero-order regular parts, duplicate orders, cross-show IDs, empty groups, and cancellation", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/tv/500":
+				_, _ = w.Write([]byte(`{
+					"id": 500,
+					"status": "Ended",
+					"seasons": [{"season_number": 1}],
+					"episode_groups": {"results": [
+						{"id": "111111111111111111111111", "name": "ZeroAndDupOrders", "type": 6, "group_count": 3, "episode_count": 3},
+						{"id": "222222222222222222222222", "name": "CrossShowAttack", "type": 6, "group_count": 1, "episode_count": 1},
+						{"id": "333333333333333333333333", "name": "EmptyGroup", "type": 6, "group_count": 1, "episode_count": 1}
+					]}
+				}`))
+			case "/tv/episode_group/111111111111111111111111":
+				// Part order=0 with canonical season 1 episodes MUST NOT be misclassified as Specials!
+				// Duplicate order=1 across Part B & Part C falls back safely to sequential 1, 2, 3.
+				_, _ = w.Write([]byte(`{
+					"id": "111111111111111111111111",
+					"name": "ZeroAndDupOrders",
+					"type": 6,
+					"groups": [
+						{"id": "p0", "name": "Opening Arc", "order": 0, "episodes": [{"id": 10, "show_id": 500, "season_number": 1, "episode_number": 1, "order": 0, "name": "Ep 1"}]},
+						{"id": "p1a", "name": "Arc Two", "order": 1, "episodes": [{"id": 11, "show_id": 500, "season_number": 1, "episode_number": 2, "order": 0, "name": "Ep 2"}]},
+						{"id": "p1b", "name": "Arc Three", "order": 1, "episodes": [{"id": 12, "show_id": 500, "season_number": 1, "episode_number": 3, "order": 0, "name": "Ep 3"}]}
+					]
+				}`))
+			case "/tv/episode_group/222222222222222222222222":
+				// Contains episodes from wrong show_id 999!
+				_, _ = w.Write([]byte(`{
+					"id": "222222222222222222222222",
+					"name": "CrossShowAttack",
+					"type": 6,
+					"groups": [{"id": "px", "name": "Season 1", "order": 1, "episodes": [{"id": 77, "show_id": 999, "season_number": 1, "episode_number": 1, "name": "Wrong Show"}]}]
+				}`))
+			case "/tv/episode_group/333333333333333333333333":
+				_, _ = w.Write([]byte(`{"id": "333333333333333333333333", "name": "EmptyGroup", "type": 6, "groups": [{"id": "pe", "name": "Empty", "order": 1, "episodes": []}]}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.tmdbURL = server.URL
+		tok := "eyJ.valid.token"
+
+		// Zero-order regular part becomes Season 1; duplicate orders re-index cleanly to 1, 2, 3!
+		seasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "500", "111111111111111111111111", tok)
+		if err != nil || len(seasons) != 3 || seasons[0].Season != 1 || seasons[0].Name != "Opening Arc" || seasons[1].Season != 2 || seasons[2].Season != 3 {
+			t.Fatalf("expected zero-order & duplicate orders normalized cleanly to S1..S3, got %+v (%v)", seasons, err)
+		}
+
+		// Cross-show foreign group ID rejected (not in catalog).
+		_, foreignErr := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "500", "64a3fc4fe9da6900ae2fa807", tok)
+		var pe *ProviderError
+		if !errors.As(foreignErr, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("expected foreign groupID rejected with ErrorBadResponse, got %#v", foreignErr)
+		}
+
+		// Group payload containing mismatched show_id rejected.
+		_, mismatchShowErr := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "500", "222222222222222222222222", tok)
+		if !errors.As(mismatchShowErr, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("expected show_id mismatch rejected with ErrorBadResponse, got %#v", mismatchShowErr)
+		}
+
+		// Malformed group ID rejected.
+		_, badFmtErr := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "500", "../bad", tok)
+		if !errors.As(badFmtErr, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("expected malformed groupID rejected, got %#v", badFmtErr)
+		}
+
+		// Empty group returns ErrorNoSeasons in Renamer and 0 seasons in Show Details.
+		_, emptyRenamerErr := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "500", "333333333333333333333333", tok)
+		if !errors.As(emptyRenamerErr, &pe) || pe.Code != ErrorNoSeasons {
+			t.Fatalf("expected empty group ErrorNoSeasons, got %#v", emptyRenamerErr)
+		}
+
+		// Non-existent season in group returns ErrorNoEpisodes.
+		_, noEpErr := svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "500", 9, "111111111111111111111111", tok)
+		if !errors.As(noEpErr, &pe) || pe.Code != ErrorNoEpisodes {
+			t.Fatalf("expected missing season ErrorNoEpisodes, got %#v", noEpErr)
+		}
+
+		// Context cancellation aborts cleanly.
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, cErr := svc.LoadEpisodeGroups(ctx, "TheMovieDB", "500", tok); !errors.Is(cErr, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", cErr)
+		}
+	})
+}
+
+func TestTMDBCanonicalSeason0JSONRoundTripAndDuplicateOrderSafeguards(t *testing.T) {
+	s0, e36 := 0, 36
+	rawInfo, err := json.Marshal(EpisodeInfo{ID: "4271770", Number: 1, OriginalSeason: &s0, OriginalEpisode: &e36, Title: "Final Special"})
+	if err != nil || !strings.Contains(string(rawInfo), `"originalSeason":0`) {
+		t.Fatalf("EpisodeInfo marshal dropped 0: %s (%v)", rawInfo, err)
+	}
+	var rInfo EpisodeInfo
+	if err := json.Unmarshal(rawInfo, &rInfo); err != nil || rInfo.OriginalSeason == nil || *rInfo.OriginalSeason != 0 || rInfo.OriginalEpisode == nil || *rInfo.OriginalEpisode != 36 {
+		t.Fatalf("EpisodeInfo round-trip failed: %+v", rInfo)
+	}
+	rawEp, err := json.Marshal(ShowEpisode{ID: "4271770", Season: 7, Number: 1, OriginalSeason: &s0, OriginalEpisode: &e36, Title: "Final Special", Provider: "TheMovieDB"})
+	if err != nil || !strings.Contains(string(rawEp), `"originalSeason":0`) {
+		t.Fatalf("ShowEpisode marshal dropped 0: %s (%v)", rawEp, err)
+	}
+	var rEp ShowEpisode
+	if err := json.Unmarshal(rawEp, &rEp); err != nil || rEp.OriginalSeason == nil || *rEp.OriginalSeason != 0 || rEp.OriginalEpisode == nil || *rEp.OriginalEpisode != 36 {
+		t.Fatalf("ShowEpisode round-trip failed: %+v", rEp)
+	}
+	rawPlain, _ := json.Marshal(EpisodeInfo{Number: 1, Title: "Plain"})
+	if strings.Contains(string(rawPlain), "originalSeason") {
+		t.Fatalf("nil OriginalSeason should stay omitted: %s", rawPlain)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/95479":
+			_, _ = w.Write([]byte(`{"id":95479,"status":"Returning Series","in_production":true,"seasons":[{"season_number":0,"episode_count":10},{"season_number":1,"name":"Season 1","episode_count":59,"air_date":"2020-10-03"}],"episode_groups":{"results":[{"id":"444444444444444444444444","name":"DupParts","type":6,"group_count":2,"episode_count":2},{"id":"555555555555555555555555","name":"DupEps","type":6,"group_count":2,"episode_count":3}]}}`))
+		case "/tv/episode_group/444444444444444444444444":
+			_, _ = w.Write([]byte(`{"id":"444444444444444444444444","name":"DupParts","type":6,"groups":[{"id":"dp1","name":"Part A","order":1,"episodes":[{"id":1,"show_id":95479,"season_number":1,"episode_number":1,"order":0,"name":"E1"}]},{"id":"dp2","name":"Part B","order":1,"episodes":[{"id":2,"show_id":95479,"season_number":1,"episode_number":2,"order":0,"name":"E2"}]}]}`))
+		case "/tv/episode_group/555555555555555555555555":
+			_, _ = w.Write([]byte(`{"id":"555555555555555555555555","name":"DupEps","type":6,"groups":[{"id":"de1","name":"Part 1","order":1,"episodes":[{"id":1,"show_id":95479,"season_number":1,"episode_number":1,"order":0,"name":"E1"},{"id":2,"show_id":95479,"season_number":1,"episode_number":2,"order":0,"name":"E2"}]},{"id":"de2","name":"Part 2","order":2,"episodes":[{"id":3,"show_id":95479,"season_number":1,"episode_number":3,"order":0,"name":"E3"}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+	tok := "eyJ.valid.token"
+	cat, err := svc.LoadEpisodeGroupCatalog(context.Background(), "TheMovieDB", "95479", tok)
+	if err != nil || len(cat.OriginalSeasons) != 1 || cat.OriginalSeasons[0].Episodes != 59 || cat.OriginalSpecialsCount != 10 {
+		t.Fatalf("unexpected catalog: %+v (%v)", cat, err)
+	}
+	dupParts, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", "444444444444444444444444", tok)
+	if err != nil || *dupParts[0].AbsoluteVerified || *dupParts[1].AbsoluteVerified {
+		t.Fatalf("duplicate part orders must reject AbsoluteVerified: %+v (%v)", dupParts, err)
+	}
+	dupEps, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", "555555555555555555555555", tok)
+	if err != nil || *dupEps[0].AbsoluteVerified || *dupEps[1].AbsoluteVerified {
+		t.Fatalf("duplicate episode orders must reject AbsoluteVerified: %+v (%v)", dupEps, err)
+	}
+}
+
+func TestTMDBLocalizedSpecialsAndIncompleteGroupSafety(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/95479":
+			_, _ = w.Write([]byte(`{
+				"id": 95479, "status": "Returning Series", "in_production": true,
+				"seasons": [{"season_number": 0, "episode_count": 2}, {"season_number": 1, "episode_count": 5, "air_date": "2020-10-03"}],
+				"episode_groups": {"results": [
+					{"id": "aaaaaaaaaaaaaaaaaaaaaaaa", "name": "Saga Española", "type": 5, "group_count": 4, "episode_count": 7},
+					{"id": "bbbbbbbbbbbbbbbbbbbbbbbb", "name": "CompleteProduction", "type": 6, "group_count": 3, "episode_count": 5},
+					{"id": "cccccccccccccccccccccccc", "name": "IncompleteProduction", "type": 6, "group_count": 2, "episode_count": 4},
+					{"id": "dddddddddddddddddddddddd", "name": "MixedEspeciales", "type": 6, "group_count": 2, "episode_count": 3}
+				]}
+			}`))
+		case "/tv/episode_group/aaaaaaaaaaaaaaaaaaaaaaaa":
+			_, _ = w.Write([]byte(`{"id":"aaaaaaaaaaaaaaaaaaaaaaaa","name":"Saga Española","type":5,"groups":[
+				{"id":"es0","name":"Especiales","order":0,"episodes":[{"id":90,"show_id":95479,"season_number":0,"episode_number":1,"order":0,"name":"Sp1"},{"id":91,"show_id":95479,"season_number":0,"episode_number":2,"order":1,"name":"Sp2"}]},
+				{"id":"es1","name":"Temporada 1","order":1,"episodes":[{"id":1,"show_id":95479,"season_number":1,"episode_number":1,"order":0,"name":"E1"},{"id":2,"show_id":95479,"season_number":1,"episode_number":2,"order":1,"name":"E2"}]},
+				{"id":"es2","name":"Temporada 2","order":2,"episodes":[{"id":3,"show_id":95479,"season_number":1,"episode_number":3,"order":0,"name":"E3"},{"id":4,"show_id":95479,"season_number":1,"episode_number":4,"order":1,"name":"E4"}]},
+				{"id":"es3","name":"Temporada 3","order":3,"episodes":[{"id":5,"show_id":95479,"season_number":1,"episode_number":5,"order":0,"name":"E5"}]}
+			]}`))
+		case "/tv/episode_group/bbbbbbbbbbbbbbbbbbbbbbbb":
+			_, _ = w.Write([]byte(`{"id":"bbbbbbbbbbbbbbbbbbbbbbbb","name":"CompleteProduction","type":6,"groups":[
+				{"id":"c1","name":"Season 1","order":1,"episodes":[{"id":1,"show_id":95479,"season_number":1,"episode_number":1,"order":0,"name":"E1"},{"id":2,"show_id":95479,"season_number":1,"episode_number":2,"order":1,"name":"E2"}]},
+				{"id":"c2","name":"Season 2","order":2,"episodes":[{"id":3,"show_id":95479,"season_number":1,"episode_number":3,"order":0,"name":"E3"},{"id":4,"show_id":95479,"season_number":1,"episode_number":4,"order":1,"name":"E4"}]},
+				{"id":"c3","name":"Season 3","order":3,"episodes":[{"id":5,"show_id":95479,"season_number":1,"episode_number":5,"order":0,"name":"E5"}]}
+			]}`))
+		case "/tv/episode_group/cccccccccccccccccccccccc":
+			_, _ = w.Write([]byte(`{"id":"cccccccccccccccccccccccc","name":"IncompleteProduction","type":6,"groups":[
+				{"id":"i1","name":"Season 1","order":1,"episodes":[{"id":1,"show_id":95479,"season_number":1,"episode_number":1,"order":0,"name":"E1"},{"id":2,"show_id":95479,"season_number":1,"episode_number":2,"order":1,"name":"E2"}]},
+				{"id":"i2","name":"Season 2","order":2,"episodes":[{"id":4,"show_id":95479,"season_number":1,"episode_number":4,"order":0,"name":"E4"},{"id":5,"show_id":95479,"season_number":1,"episode_number":5,"order":1,"name":"E5"}]}
+			]}`))
+		case "/tv/episode_group/dddddddddddddddddddddddd":
+			_, _ = w.Write([]byte(`{"id":"dddddddddddddddddddddddd","name":"MixedEspeciales","type":6,"groups":[
+				{"id":"m0","name":"Especiales","order":0,"episodes":[{"id":90,"show_id":95479,"season_number":0,"episode_number":1,"order":0,"name":"Sp1"},{"id":1,"show_id":95479,"season_number":1,"episode_number":1,"order":1,"name":"Reg1"}]},
+				{"id":"m1","name":"Season 2","order":1,"episodes":[{"id":2,"show_id":95479,"season_number":1,"episode_number":2,"order":0,"name":"Reg2"}]}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+	tok := "eyJ.valid.token"
+
+	// 1. Saga Española separates Especiales (all Season 0) into Specials; Temporada 1/2/3 become Seasons 1/2/3.
+	saga, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "95479", "aaaaaaaaaaaaaaaaaaaaaaaa", tok, false)
+	if err != nil || len(saga.Specials) != 2 || len(saga.Seasons) != 3 || saga.Seasons[0].Summary.Name != "Temporada 1" || saga.Seasons[0].Summary.Season != 1 || saga.Seasons[1].Summary.Season != 2 {
+		t.Fatalf("Saga Española failed to separate Especiales: specials=%d seasons=%+v err=%v", len(saga.Specials), saga.Seasons, err)
+	}
+	if saga.Seasons[1].Episodes[0].OriginalEpisode == nil || *saga.Seasons[1].Episodes[0].OriginalEpisode != 3 {
+		t.Fatalf("expected Temporada 2 E1 canonical=3: %+v", saga.Seasons[1].Episodes[0])
+	}
+
+	// 2. Complete contiguous Production group verifies absolute numbering (S02E01 -> abs 3).
+	compSeasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", "bbbbbbbbbbbbbbbbbbbbbbbb", tok)
+	if err != nil || !*compSeasons[0].AbsoluteVerified || !*compSeasons[1].AbsoluteVerified || !*compSeasons[2].AbsoluteVerified {
+		t.Fatalf("expected complete Production group verified: %+v (%v)", compSeasons, err)
+	}
+	compS2, err := svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", 2, "bbbbbbbbbbbbbbbbbbbbbbbb", tok)
+	if err != nil || compS2[0].AbsoluteEpisode != 3 {
+		t.Fatalf("expected complete S02E01 AbsoluteEpisode=3, got %+v (%v)", compS2, err)
+	}
+
+	// 3. Incomplete Production group (missing ep 3 of canonical 5) STILL LOADS cleanly with AbsoluteVerified=false & AbsoluteEpisode=0.
+	incSeasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", "cccccccccccccccccccccccc", tok)
+	if err != nil || len(incSeasons) != 2 || *incSeasons[0].AbsoluteVerified || *incSeasons[1].AbsoluteVerified {
+		t.Fatalf("expected incomplete group loadable with AbsoluteVerified=false: %+v (%v)", incSeasons, err)
+	}
+	incS2, err := svc.LoadEpisodesWithEpisodeGroup(context.Background(), "TheMovieDB", "95479", 2, "cccccccccccccccccccccccc", tok)
+	if err != nil || incS2[0].AbsoluteEpisode != 0 || incS2[0].Title != "E4" {
+		t.Fatalf("expected incomplete S02E01 loaded without fabricated absolute: %+v (%v)", incS2, err)
+	}
+
+	// 4. Part named "Especiales" containing a regular Season 1 episode is NOT dropped into Specials.
+	mixed, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "95479", "dddddddddddddddddddddddd", tok, false)
+	if err != nil || len(mixed.Specials) != 0 || len(mixed.Seasons) != 2 {
+		t.Fatalf("mixed Especiales containing regular episode must not be hidden: %+v (%v)", mixed, err)
+	}
+}
+
+func TestTMDBZeroOrderOADOVASpecialsClassification(t *testing.T) {
+	makeEps := func(startID, seasonNum, startEp, count int) string {
+		parts := make([]string, 0, count)
+		for i := 0; i < count; i++ {
+			epNum := startEp + i
+			parts = append(parts, fmt.Sprintf(`{"id":%d,"show_id":1429,"season_number":%d,"episode_number":%d,"order":%d,"name":"S%02dE%02d"}`, startID+i, seasonNum, epNum, i, seasonNum, epNum))
+		}
+		return strings.Join(parts, ",")
+	}
+	s0_26 := makeEps(5000, 0, 2, 26)
+	s1_25 := makeEps(1000, 1, 1, 25)
+	s2_12 := makeEps(2000, 2, 1, 12)
+	s3_22 := makeEps(3000, 3, 1, 22)
+	s4_30 := makeEps(4000, 4, 1, 28) +
+		`,{"id":4271770,"show_id":1429,"season_number":0,"episode_number":36,"order":28,"episode_type":"standard","name":"The Final Chapters Special (1)","air_date":"2023-03-04"}` +
+		`,{"id":4271771,"show_id":1429,"season_number":0,"episode_number":37,"order":29,"episode_type":"standard","name":"The Final Chapters Special (2)","air_date":"2023-11-05"}`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/1429":
+			_, _ = w.Write([]byte(`{
+				"id": 1429,
+				"name": "Attack on Titan",
+				"status": "Ended",
+				"in_production": false,
+				"seasons": [
+					{"season_number": 0, "episode_count": 37},
+					{"season_number": 1, "episode_count": 25},
+					{"season_number": 2, "episode_count": 12},
+					{"season_number": 3, "episode_count": 22},
+					{"season_number": 4, "episode_count": 28}
+				],
+				"episode_groups": {
+					"results": [
+						{"id": "66cd15ff5b846d32524101ec", "name": "Seasons+OAD+OVA+SP", "type": 6, "group_count": 5, "episode_count": 115},
+						{"id": "111111111111111111111112", "name": "MixedOAD", "type": 6, "group_count": 2, "episode_count": 3},
+						{"id": "222222222222222222222223", "name": "PositiveOrderOAD", "type": 2, "group_count": 2, "episode_count": 4},
+						{"id": "333333333333333333333334", "name": "ZeroOrderOVAs", "type": 6, "group_count": 2, "episode_count": 3}
+					]
+				}
+			}`))
+		case "/tv/episode_group/66cd15ff5b846d32524101ec":
+			_, _ = fmt.Fprintf(w, `{"id":"66cd15ff5b846d32524101ec","name":"Seasons+OAD+OVA+SP","type":6,"groups":[
+				{"id":"oad0","name":"OAD","order":0,"episodes":[%s]},
+				{"id":"s1","name":"S01","order":1,"episodes":[%s]},
+				{"id":"s2","name":"S02","order":2,"episodes":[%s]},
+				{"id":"s3","name":"S03","order":3,"episodes":[%s]},
+				{"id":"s4","name":"S04","order":4,"episodes":[%s]}
+			]}`, s0_26, s1_25, s2_12, s3_22, s4_30)
+		case "/tv/episode_group/111111111111111111111112":
+			_, _ = w.Write([]byte(`{"id":"111111111111111111111112","name":"MixedOAD","type":6,"groups":[
+				{"id":"m0","name":"OAD","order":0,"episodes":[
+					{"id":9001,"show_id":1429,"season_number":0,"episode_number":7,"order":0,"name":"Sp7"},
+					{"id":9002,"show_id":1429,"season_number":1,"episode_number":1,"order":1,"name":"Reg1"}
+				]},
+				{"id":"m1","name":"S01","order":1,"episodes":[{"id":9003,"show_id":1429,"season_number":1,"episode_number":2,"order":0,"name":"Reg2"}]}
+			]}`))
+		case "/tv/episode_group/222222222222222222222223":
+			_, _ = w.Write([]byte(`{"id":"222222222222222222222223","name":"PositiveOrderOAD","type":2,"groups":[
+				{"id":"p1","name":"Season 1","order":1,"episodes":[{"id":9101,"show_id":1429,"season_number":1,"episode_number":1,"order":0,"name":"Reg1"}]},
+				{"id":"p9","name":"OAD","order":9,"episodes":[
+					{"id":9102,"show_id":1429,"season_number":0,"episode_number":7,"order":0,"name":"Oad1"},
+					{"id":9103,"show_id":1429,"season_number":0,"episode_number":13,"order":1,"name":"Oad2"},
+					{"id":9104,"show_id":1429,"season_number":0,"episode_number":14,"order":2,"name":"Oad3"}
+				]}
+			]}`))
+		case "/tv/episode_group/333333333333333333333334":
+			_, _ = w.Write([]byte(`{"id":"333333333333333333333334","name":"ZeroOrderOVAs","type":6,"groups":[
+				{"id":"v0","name":"OVAs","order":0,"episodes":[
+					{"id":9201,"show_id":1429,"season_number":0,"episode_number":15,"order":0,"name":"Ova1"},
+					{"id":9202,"show_id":1429,"season_number":0,"episode_number":16,"order":1,"name":"Ova2"}
+				]},
+				{"id":"v1","name":"Season 1","order":1,"episodes":[{"id":9203,"show_id":1429,"season_number":1,"episode_number":1,"order":0,"name":"Reg1"}]}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+	tok := "eyJ.valid.token"
+
+	// 1. Seasons+OAD+OVA+SP: 26-ep order=0 OAD (all Season 0) goes to Specials; regular seasons stay 1..4 (25/12/22/30).
+	showGrp, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "1429", "66cd15ff5b846d32524101ec", tok, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(showGrp.Specials) != 26 || len(showGrp.Seasons) != 4 {
+		t.Fatalf("expected 26 Specials and 4 regular seasons, got specials=%d seasons=%d", len(showGrp.Specials), len(showGrp.Seasons))
+	}
+	wantCounts := []int{25, 12, 22, 30}
+	for i, want := range wantCounts {
+		sum := showGrp.Seasons[i].Summary
+		if sum.Season != i+1 || sum.EpisodeCount != want {
+			t.Fatalf("season index %d: want S%d (%d eps), got S%d (%d eps, name=%q)", i, i+1, want, sum.Season, sum.EpisodeCount, sum.Name)
+		}
+	}
+	s4Eps := showGrp.Seasons[3].Episodes
+	if s4Eps[28].OriginalSeason == nil || *s4Eps[28].OriginalSeason != 0 || s4Eps[28].OriginalEpisode == nil || *s4Eps[28].OriginalEpisode != 36 {
+		t.Fatalf("expected S04E29 to map to canonical S00E36, got %+v", s4Eps[28])
+	}
+	if s4Eps[29].OriginalSeason == nil || *s4Eps[29].OriginalSeason != 0 || s4Eps[29].OriginalEpisode == nil || *s4Eps[29].OriginalEpisode != 37 {
+		t.Fatalf("expected S04E30 to map to canonical S00E37, got %+v", s4Eps[29])
+	}
+	renamerSeasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "1429", "66cd15ff5b846d32524101ec", tok)
+	if err != nil || len(renamerSeasons) != 4 || renamerSeasons[0].Season != 1 || renamerSeasons[3].Season != 4 || renamerSeasons[3].Episodes != 30 {
+		t.Fatalf("renamer seasons shifted unexpectedly: %+v (%v)", renamerSeasons, err)
+	}
+
+	// 2. Mixed order=0 OAD containing a regular Season 1 episode MUST remain a regular part.
+	mixed, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "1429", "111111111111111111111112", tok, false)
+	if err != nil || len(mixed.Specials) != 0 || len(mixed.Seasons) != 2 {
+		t.Fatalf("mixed OAD must not be classified as Specials: specials=%d seasons=%d err=%v", len(mixed.Specials), len(mixed.Seasons), err)
+	}
+
+	// 3. Positive-order OAD (order=9) MUST remain a regular part even when all episodes are Season 0.
+	pos, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "1429", "222222222222222222222223", tok, false)
+	if err != nil || len(pos.Specials) != 0 || len(pos.Seasons) != 2 || pos.Seasons[1].Summary.Season != 9 || pos.Seasons[1].Summary.Name != "OAD" {
+		t.Fatalf("positive-order OAD must remain regular part 9: specials=%d seasons=%+v err=%v", len(pos.Specials), pos.Seasons, err)
+	}
+
+	// 4. Zero-order OVAs (all Season 0) classifies cleanly into Specials, keeping Season 1 as Season 1.
+	ovas, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "1429", "333333333333333333333334", tok, false)
+	if err != nil || len(ovas.Specials) != 2 || len(ovas.Seasons) != 1 || ovas.Seasons[0].Summary.Season != 1 {
+		t.Fatalf("zero-order OVAs should go to Specials: specials=%d seasons=%+v err=%v", len(ovas.Specials), ovas.Seasons, err)
+	}
+
+	// Direct unit matrix for label variants.
+	for _, lbl := range []string{"OAD", "oads", "OVA", "OVAs"} {
+		if !isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 0, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}}}) {
+			t.Fatalf("expected order=0 all-S0 %q to be Specials", lbl)
+		}
+		if isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 1, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}}}) {
+			t.Fatalf("expected order=1 %q to remain regular", lbl)
+		}
+	}
+}
+
+func TestTMDBEnglishAndLocalizedSpecialsMixedEpisodeSafeguard(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/9001":
+			_, _ = w.Write([]byte(`{
+				"id": 9001,
+				"name": "Specials Guard Test",
+				"status": "Ended",
+				"in_production": false,
+				"seasons": [
+					{"season_number": 0, "episode_count": 2},
+					{"season_number": 1, "episode_count": 2}
+				],
+				"episode_groups": {
+					"results": [
+						{"id": "a00000000000000000000001", "name": "EnglishS0Specials", "type": 6, "group_count": 2, "episode_count": 3},
+						{"id": "a00000000000000000000002", "name": "EnglishMixedSpecials", "type": 6, "group_count": 2, "episode_count": 3},
+						{"id": "a00000000000000000000003", "name": "EnglishMixedSpecial", "type": 6, "group_count": 2, "episode_count": 3},
+						{"id": "a00000000000000000000004", "name": "LocalizedMixedSpecials", "type": 6, "group_count": 2, "episode_count": 3},
+						{"id": "a00000000000000000000005", "name": "PositiveOrderOADAndOVA", "type": 6, "group_count": 3, "episode_count": 3}
+					]
+				}
+			}`))
+		case "/tv/episode_group/a00000000000000000000001":
+			_, _ = w.Write([]byte(`{"id":"a00000000000000000000001","name":"EnglishS0Specials","type":6,"groups":[
+				{"id":"s0","name":"Specials","order":0,"episodes":[
+					{"id":101,"show_id":9001,"season_number":0,"episode_number":1,"order":0,"name":"Sp1"},
+					{"id":102,"show_id":9001,"season_number":0,"episode_number":2,"order":1,"name":"Sp2"}
+				]},
+				{"id":"s1","name":"Season 1","order":1,"episodes":[
+					{"id":103,"show_id":9001,"season_number":1,"episode_number":1,"order":0,"name":"Reg1"}
+				]}
+			]}`))
+		case "/tv/episode_group/a00000000000000000000002":
+			_, _ = w.Write([]byte(`{"id":"a00000000000000000000002","name":"EnglishMixedSpecials","type":6,"groups":[
+				{"id":"ms0","name":"Specials","order":0,"episodes":[
+					{"id":201,"show_id":9001,"season_number":0,"episode_number":1,"order":0,"name":"Sp1"},
+					{"id":202,"show_id":9001,"season_number":1,"episode_number":1,"order":1,"name":"Reg1"}
+				]},
+				{"id":"ms1","name":"Season 1","order":1,"episodes":[
+					{"id":203,"show_id":9001,"season_number":1,"episode_number":2,"order":0,"name":"Reg2"}
+				]}
+			]}`))
+		case "/tv/episode_group/a00000000000000000000003":
+			_, _ = w.Write([]byte(`{"id":"a00000000000000000000003","name":"EnglishMixedSpecial","type":6,"groups":[
+				{"id":"ms2","name":"Special","order":0,"episodes":[
+					{"id":301,"show_id":9001,"season_number":0,"episode_number":1,"order":0,"name":"Sp1"},
+					{"id":302,"show_id":9001,"season_number":1,"episode_number":1,"order":1,"name":"Reg1"}
+				]},
+				{"id":"ms3","name":"Season 1","order":1,"episodes":[
+					{"id":303,"show_id":9001,"season_number":1,"episode_number":2,"order":0,"name":"Reg2"}
+				]}
+			]}`))
+		case "/tv/episode_group/a00000000000000000000004":
+			_, _ = w.Write([]byte(`{"id":"a00000000000000000000004","name":"LocalizedMixedSpecials","type":6,"groups":[
+				{"id":"ls0","name":"Especiales","order":0,"episodes":[
+					{"id":401,"show_id":9001,"season_number":0,"episode_number":1,"order":0,"name":"Sp1"},
+					{"id":402,"show_id":9001,"season_number":1,"episode_number":1,"order":1,"name":"Reg1"}
+				]},
+				{"id":"ls1","name":"Temporada 1","order":1,"episodes":[
+					{"id":403,"show_id":9001,"season_number":1,"episode_number":2,"order":0,"name":"Reg2"}
+				]}
+			]}`))
+		case "/tv/episode_group/a00000000000000000000005":
+			_, _ = w.Write([]byte(`{"id":"a00000000000000000000005","name":"PositiveOrderOADAndOVA","type":6,"groups":[
+				{"id":"p1","name":"Season 1","order":1,"episodes":[
+					{"id":501,"show_id":9001,"season_number":1,"episode_number":1,"order":0,"name":"Reg1"}
+				]},
+				{"id":"p2","name":"OAD","order":2,"episodes":[
+					{"id":502,"show_id":9001,"season_number":0,"episode_number":1,"order":0,"name":"Oad1"}
+				]},
+				{"id":"p3","name":"OVA","order":3,"episodes":[
+					{"id":503,"show_id":9001,"season_number":0,"episode_number":2,"order":0,"name":"Ova1"}
+				]}
+			]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tmdbURL = server.URL
+	tok := "eyJ.valid.token"
+
+	// 1. English Specials containing only Season 0 episodes stays classified as Specials.
+	s0Only, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "9001", "a00000000000000000000001", tok, false)
+	if err != nil || len(s0Only.Specials) != 2 || len(s0Only.Seasons) != 1 || s0Only.Seasons[0].Summary.Season != 1 {
+		t.Fatalf("expected all-S0 English Specials separated cleanly: specials=%d seasons=%+v err=%v", len(s0Only.Specials), s0Only.Seasons, err)
+	}
+
+	// 2. English Specials / Special and localized Especiales with mixed Season 0 + regular episodes remain regular parts.
+	for _, tc := range []struct {
+		groupID  string
+		wantName string
+	}{
+		{"a00000000000000000000002", "Specials"},
+		{"a00000000000000000000003", "Special"},
+		{"a00000000000000000000004", "Especiales"},
+	} {
+		mixed, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "9001", tc.groupID, tok, false)
+		if err != nil || len(mixed.Specials) != 0 || len(mixed.Seasons) != 2 {
+			t.Fatalf("%s mixed bucket must stay regular: specials=%d seasons=%+v err=%v", tc.wantName, len(mixed.Specials), mixed.Seasons, err)
+		}
+		if mixed.Seasons[0].Summary.Name != tc.wantName || mixed.Seasons[0].Summary.Season != 1 || mixed.Seasons[1].Summary.Season != 2 {
+			t.Fatalf("%s mixed bucket ordering unexpected: %+v", tc.wantName, mixed.Seasons)
+		}
+		renamerSeasons, err := svc.LoadSeasonDetailsWithEpisodeGroup(context.Background(), "TheMovieDB", "9001", tc.groupID, tok)
+		if err != nil || len(renamerSeasons) != 2 || renamerSeasons[0].Episodes != 2 {
+			t.Fatalf("%s mixed bucket dropped regular episode from renamer seasons: %+v (%v)", tc.wantName, renamerSeasons, err)
+		}
+	}
+
+	// 3. Positive-order OAD/OVA parts remain regular parts even when all episodes are Season 0.
+	pos, err := svc.LoadShowEpisodeGroupWithCredential(context.Background(), "TheMovieDB", "9001", "a00000000000000000000005", tok, false)
+	if err != nil || len(pos.Specials) != 0 || len(pos.Seasons) != 3 {
+		t.Fatalf("positive-order OAD/OVA must remain regular parts: specials=%d seasons=%+v err=%v", len(pos.Specials), pos.Seasons, err)
+	}
+	if pos.Seasons[1].Summary.Season != 2 || pos.Seasons[1].Summary.Name != "OAD" || pos.Seasons[2].Summary.Season != 3 || pos.Seasons[2].Summary.Name != "OVA" {
+		t.Fatalf("unexpected positive-order OAD/OVA seasons: %+v", pos.Seasons)
+	}
+
+	// Direct unit matrix for English/localized Specials labels and OAD/OVA labels.
+	for _, lbl := range []string{"Specials", "Special", "Especiales", "Spéciaux", "特別編"} {
+		if !isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 0, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}}}) {
+			t.Fatalf("expected order=0 all-S0 %q to be Specials", lbl)
+		}
+		if !isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 1, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}}}) {
+			t.Fatalf("expected order=1 all-S0 %q to be Specials", lbl)
+		}
+		if isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 0, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}, {SeasonNumber: 1}}}) {
+			t.Fatalf("expected mixed %q to remain regular", lbl)
+		}
+		if isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 0, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 1}}}) {
+			t.Fatalf("expected regular-only %q to remain regular", lbl)
+		}
+		if isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 0, Episodes: nil}) {
+			t.Fatalf("expected empty %q not to classify as Specials", lbl)
+		}
+	}
+	for _, lbl := range []string{"OAD", "oads", "OVA", "OVAs"} {
+		if !isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 0, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}}}) {
+			t.Fatalf("expected order=0 all-S0 %q to be Specials", lbl)
+		}
+		if isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 1, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}}}) {
+			t.Fatalf("expected order=1 %q to remain regular", lbl)
+		}
+		if isTMDBSpecialsGroupPart(tmdbGroupPartRaw{Name: lbl, Order: 0, Episodes: []tmdbGroupEpisodeRaw{{SeasonNumber: 0}, {SeasonNumber: 1}}}) {
+			t.Fatalf("expected mixed %q to remain regular", lbl)
+		}
+	}
 }

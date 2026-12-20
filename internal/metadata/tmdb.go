@@ -235,9 +235,10 @@ func (p *TMDB) posterURL(path string) string {
 }
 
 var (
-	tmdbIMDbIDPattern     = regexp.MustCompile(`^tt\d+$`)
-	tmdbWikidataIDPattern = regexp.MustCompile(`^Q\d+$`)
-	tmdbSocialHandleRx    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	tmdbIMDbIDPattern         = regexp.MustCompile(`^tt\d+$`)
+	tmdbWikidataIDPattern     = regexp.MustCompile(`^Q\d+$`)
+	tmdbSocialHandleRx        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	tmdbEpisodeGroupIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{16,64}$`)
 )
 
 func (p *TMDB) safeDetailImageURL(rawPath, size string) string {
@@ -376,9 +377,12 @@ func (p *TMDB) loadShowDetailsWithGate(ctx context.Context, id string, credentia
 				Official bool   `json:"official"`
 			} `json:"results"`
 		} `json:"videos"`
+		EpisodeGroups *struct {
+			Results []tmdbRawEpisodeGroupSummary `json:"results"`
+		} `json:"episode_groups"`
 	}
 
-	path := "/tv/" + url.PathEscape(canonicalID) + "?language=en-US&append_to_response=external_ids,videos"
+	path := "/tv/" + url.PathEscape(canonicalID) + "?language=en-US&append_to_response=external_ids,videos,episode_groups"
 	requestURL, headers, reqErr := p.authenticatedRequest(path, credentials)
 	if reqErr != nil {
 		return ShowDetails{}, reqErr
@@ -565,9 +569,16 @@ func (p *TMDB) loadShowDetailsWithGate(ctx context.Context, id string, credentia
 		nextEpisodeSeason = raw.NextEpisodeToAir.SeasonNumber
 	}
 
+	specialsCount := 0
 	seasons := make([]ShowSeasonSummary, 0, len(raw.Seasons))
 	for _, s := range raw.Seasons {
-		if s.SeasonNumber <= 0 {
+		if s.SeasonNumber == 0 {
+			if s.EpisodeCount > 0 {
+				specialsCount += s.EpisodeCount
+			}
+			continue
+		}
+		if s.SeasonNumber < 0 {
 			continue
 		}
 		seasonID := ""
@@ -620,6 +631,10 @@ func (p *TMDB) loadShowDetailsWithGate(ctx context.Context, id string, credentia
 	}
 
 	showURL := fmt.Sprintf("https://www.themoviedb.org/tv/%d", raw.ID)
+	var episodeGroups []EpisodeGroupSummary
+	if raw.EpisodeGroups != nil {
+		episodeGroups = mapAndSortTMDBEpisodeGroups(raw.EpisodeGroups.Results)
+	}
 
 	return ShowDetails{
 		Provider:           p.Name(),
@@ -647,6 +662,8 @@ func (p *TMDB) loadShowDetailsWithGate(ctx context.Context, id string, credentia
 		Networks:           networks,
 		ExternalIDs:        externalIDs,
 		Seasons:            seasons,
+		SpecialsCount:      specialsCount,
+		EpisodeGroups:      episodeGroups,
 		Tags:               []ShowTag{},
 		Rankings:           []ShowRanking{},
 		Links:              links,
@@ -965,4 +982,589 @@ func (p *TMDB) loadShowPeopleWithGate(
 		}
 	}
 	return out, nil
+}
+
+type tmdbRawEpisodeGroupSummary struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Type         int    `json:"type"`
+	GroupCount   int    `json:"group_count"`
+	EpisodeCount int    `json:"episode_count"`
+	Network      *struct {
+		Name string `json:"name"`
+	} `json:"network"`
+}
+
+type tmdbEpisodeGroupCatalog struct {
+	ShowID                     string
+	Status                     string
+	InProduction               bool
+	PosterPath                 string
+	CanonicalRegularSeasons    int
+	CanonicalRegularEpisodes   int
+	HasCompleteCanonicalCounts bool
+	OriginalSpecialsCount      int
+	OriginalSeasons            []SeasonDetail
+	Groups                     []EpisodeGroupSummary
+}
+
+func (c tmdbEpisodeGroupCatalog) HasGroup(groupID string) bool {
+	for _, g := range c.Groups {
+		if g.ID == groupID {
+			return true
+		}
+	}
+	return false
+}
+
+type tmdbResolvedEpisodeGroup struct {
+	ShowGroup       ShowEpisodeGroupDetails
+	RenamerSeasons  []SeasonDetail
+	RenamerEpisodes map[int][]EpisodeInfo
+}
+
+func tmdbEpisodeGroupTypeLabel(groupType int) string {
+	switch groupType {
+	case 1:
+		return "Original air date"
+	case 2:
+		return "Absolute"
+	case 3:
+		return "DVD"
+	case 4:
+		return "Digital"
+	case 5:
+		return "Story arc"
+	case 6:
+		return "Production"
+	case 7:
+		return "TV"
+	default:
+		return "Alternative"
+	}
+}
+
+func tmdbEpisodeGroupTypeRank(groupType int) int {
+	switch groupType {
+	case 6:
+		return 0
+	case 7:
+		return 1
+	case 1:
+		return 2
+	case 3:
+		return 3
+	case 4:
+		return 4
+	case 5:
+		return 5
+	case 2:
+		return 6
+	default:
+		return 7
+	}
+}
+
+func mapAndSortTMDBEpisodeGroups(raw []tmdbRawEpisodeGroupSummary) []EpisodeGroupSummary {
+	out := make([]EpisodeGroupSummary, 0, len(raw))
+	seen := map[string]bool{}
+	for _, item := range raw {
+		id := strings.TrimSpace(item.ID)
+		name := strings.TrimSpace(item.Name)
+		if !tmdbEpisodeGroupIDPattern.MatchString(id) || name == "" || item.GroupCount <= 0 || item.EpisodeCount <= 0 {
+			continue
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		netName := ""
+		if item.Network != nil {
+			netName = strings.TrimSpace(item.Network.Name)
+		}
+		out = append(out, EpisodeGroupSummary{
+			ID:           id,
+			Name:         name,
+			Description:  strings.TrimSpace(item.Description),
+			Type:         item.Type,
+			TypeLabel:    tmdbEpisodeGroupTypeLabel(item.Type),
+			GroupCount:   item.GroupCount,
+			EpisodeCount: item.EpisodeCount,
+			Network:      netName,
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := tmdbEpisodeGroupTypeRank(out[i].Type), tmdbEpisodeGroupTypeRank(out[j].Type)
+		if ri != rj {
+			return ri < rj
+		}
+		if out[i].EpisodeCount != out[j].EpisodeCount {
+			return out[i].EpisodeCount > out[j].EpisodeCount
+		}
+		if out[i].GroupCount != out[j].GroupCount {
+			return out[i].GroupCount < out[j].GroupCount
+		}
+		li, lj := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func (p *TMDB) loadEpisodeGroupCatalogWithGate(ctx context.Context, canonicalID string, credentials Credentials, gate *showRateGate) (tmdbEpisodeGroupCatalog, error) {
+	var raw struct {
+		ID           int    `json:"id"`
+		Status       string `json:"status"`
+		InProduction bool   `json:"in_production"`
+		PosterPath   string `json:"poster_path"`
+		Seasons      []struct {
+			SeasonNumber int    `json:"season_number"`
+			Name         string `json:"name"`
+			EpisodeCount int    `json:"episode_count"`
+			AirDate      string `json:"air_date"`
+			PosterPath   string `json:"poster_path"`
+			Overview     string `json:"overview"`
+		} `json:"seasons"`
+		EpisodeGroups *struct {
+			Results []tmdbRawEpisodeGroupSummary `json:"results"`
+		} `json:"episode_groups"`
+	}
+	path := "/tv/" + url.PathEscape(canonicalID) + "?language=en-US&append_to_response=episode_groups"
+	requestURL, headers, reqErr := p.authenticatedRequest(path, credentials)
+	if reqErr != nil {
+		return tmdbEpisodeGroupCatalog{}, reqErr
+	}
+	if err := doShowJSONGetWithOptions(ctx, p.client, requestURL, p.Name(), "episode groups", gate, &raw, showJSONRequestOptions{
+		Headers:                    headers,
+		Treat401And403AsCredential: true,
+		MaxAttempts:                tmdbMaxGetAttempts,
+	}); err != nil {
+		return tmdbEpisodeGroupCatalog{}, err
+	}
+	numID, _ := strconv.Atoi(canonicalID)
+	if raw.ID <= 0 || raw.ID != numID {
+		return tmdbEpisodeGroupCatalog{}, &ProviderError{Code: ErrorNoResults, Provider: p.Name(), Operation: "episode groups"}
+	}
+	canonicalRegular, canonicalRegularEps, originalSpecials := 0, 0, 0
+	hasCompleteCanonicalCounts := true
+	originalSeasons := make([]SeasonDetail, 0, len(raw.Seasons))
+	for _, s := range raw.Seasons {
+		if s.SeasonNumber == 0 {
+			if s.EpisodeCount > 0 {
+				originalSpecials += s.EpisodeCount
+			}
+			continue
+		}
+		if s.SeasonNumber > 0 {
+			canonicalRegular++
+			if s.EpisodeCount > 0 {
+				canonicalRegularEps += s.EpisodeCount
+			} else {
+				hasCompleteCanonicalCounts = false
+			}
+			year := ""
+			if len(s.AirDate) >= 4 {
+				year = s.AirDate[:4]
+			}
+			originalSeasons = append(originalSeasons, SeasonDetail{Season: s.SeasonNumber, Name: strings.TrimSpace(s.Name), Episodes: s.EpisodeCount, Year: year, Premiered: strings.TrimSpace(s.AirDate), Poster: p.posterURL(s.PosterPath), Summary: strings.TrimSpace(s.Overview)})
+		}
+	}
+	sort.Slice(originalSeasons, func(i, j int) bool { return originalSeasons[i].Season < originalSeasons[j].Season })
+	var groups []EpisodeGroupSummary
+	if raw.EpisodeGroups != nil {
+		groups = mapAndSortTMDBEpisodeGroups(raw.EpisodeGroups.Results)
+	}
+	return tmdbEpisodeGroupCatalog{ShowID: canonicalID, Status: strings.TrimSpace(raw.Status), InProduction: raw.InProduction, PosterPath: strings.TrimSpace(raw.PosterPath), CanonicalRegularSeasons: canonicalRegular, CanonicalRegularEpisodes: canonicalRegularEps, HasCompleteCanonicalCounts: hasCompleteCanonicalCounts && canonicalRegular > 0, OriginalSpecialsCount: originalSpecials, OriginalSeasons: originalSeasons, Groups: groups}, nil
+}
+
+type tmdbGroupEpisodeRaw struct {
+	ID            int     `json:"id"`
+	ShowID        int     `json:"show_id"`
+	SeasonNumber  int     `json:"season_number"`
+	EpisodeNumber int     `json:"episode_number"`
+	Order         int     `json:"order"`
+	EpisodeType   string  `json:"episode_type"`
+	Name          string  `json:"name"`
+	Overview      string  `json:"overview"`
+	AirDate       string  `json:"air_date"`
+	Runtime       int     `json:"runtime"`
+	StillPath     string  `json:"still_path"`
+	VoteAverage   float64 `json:"vote_average"`
+}
+
+type tmdbGroupPartRaw struct {
+	ID       string                `json:"id"`
+	Name     string                `json:"name"`
+	Order    int                   `json:"order"`
+	Episodes []tmdbGroupEpisodeRaw `json:"episodes"`
+}
+
+func allTMDBEpisodesAreSeason0(eps []tmdbGroupEpisodeRaw) bool {
+	if len(eps) == 0 {
+		return false
+	}
+	for _, ep := range eps {
+		if ep.SeasonNumber != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func isLocalizedTMDBSpecialsName(lower string) bool {
+	switch lower {
+	case "specials", "special", "especiales", "especial", "spéciaux", "speciaux", "spécial",
+		"speciali", "speciale", "spezials", "spezial", "especiais", "specjalne",
+		"speciály", "specialy", "özel", "ozel", "특별", "特別", "特別編", "特別篇",
+		"特番", "番外編", "特辑", "спецвыпуски", "спецэпизоды", "специальные", "особые":
+		return true
+	default:
+		return false
+	}
+}
+
+func isZeroOrderSpecialsLabel(lower string) bool {
+	switch lower {
+	case "", "oad", "oads", "ova", "ovas":
+		return true
+	default:
+		return false
+	}
+}
+
+func isTMDBSpecialsGroupPart(part tmdbGroupPartRaw) bool {
+	name := strings.TrimSpace(part.Name)
+	lower := strings.ToLower(name)
+	// Never classify a zero-order or Specials-named part solely by label or order.
+	// English/localized Specials labels and unnamed or zero-order OAD/OVA labels qualify ONLY when every episode is canonical Season 0.
+	if allTMDBEpisodesAreSeason0(part.Episodes) {
+		if part.Order == 0 && isZeroOrderSpecialsLabel(lower) {
+			return true
+		}
+		if isLocalizedTMDBSpecialsName(lower) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *TMDB) loadEpisodeGroupWithGate(
+	ctx context.Context,
+	canonicalShowID string,
+	groupID string,
+	catalog tmdbEpisodeGroupCatalog,
+	credentials Credentials,
+	gate *showRateGate,
+) (tmdbResolvedEpisodeGroup, error) {
+	var raw struct {
+		ID           string             `json:"id"`
+		Name         string             `json:"name"`
+		Description  string             `json:"description"`
+		Type         int                `json:"type"`
+		GroupCount   int                `json:"group_count"`
+		EpisodeCount int                `json:"episode_count"`
+		Groups       []tmdbGroupPartRaw `json:"groups"`
+	}
+
+	path := "/tv/episode_group/" + url.PathEscape(groupID) + "?language=en-US"
+	requestURL, headers, reqErr := p.authenticatedRequest(path, credentials)
+	if reqErr != nil {
+		return tmdbResolvedEpisodeGroup{}, reqErr
+	}
+	if err := doShowJSONGetWithOptions(ctx, p.client, requestURL, p.Name(), "episode group", gate, &raw, showJSONRequestOptions{
+		Headers:                    headers,
+		Treat401And403AsCredential: true,
+		MaxAttempts:                tmdbMaxGetAttempts,
+	}); err != nil {
+		return tmdbResolvedEpisodeGroup{}, err
+	}
+	if strings.TrimSpace(raw.ID) == "" || strings.TrimSpace(raw.ID) != groupID {
+		return tmdbResolvedEpisodeGroup{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "episode group", Err: fmt.Errorf("mismatched episode group ID")}
+	}
+
+	showNum, _ := strconv.Atoi(canonicalShowID)
+	var specialsRaw []tmdbGroupEpisodeRaw
+	regularParts := make([]tmdbGroupPartRaw, 0, len(raw.Groups))
+	for _, part := range raw.Groups {
+		for _, ep := range part.Episodes {
+			if ep.ShowID > 0 && ep.ShowID != showNum {
+				return tmdbResolvedEpisodeGroup{}, &ProviderError{
+					Code:      ErrorBadResponse,
+					Provider:  p.Name(),
+					Operation: "episode group",
+					Err:       fmt.Errorf("episode group %q contains episodes from show %d instead of %d", groupID, ep.ShowID, showNum),
+				}
+			}
+		}
+		if isTMDBSpecialsGroupPart(part) {
+			specialsRaw = append(specialsRaw, part.Episodes...)
+			continue
+		}
+		if len(part.Episodes) == 0 {
+			continue
+		}
+		regularParts = append(regularParts, part)
+	}
+
+	sort.SliceStable(regularParts, func(i, j int) bool {
+		if regularParts[i].Order != regularParts[j].Order {
+			return regularParts[i].Order < regularParts[j].Order
+		}
+		return strings.TrimSpace(regularParts[i].ID) < strings.TrimSpace(regularParts[j].ID)
+	})
+
+	allUniquePositiveOrders := len(regularParts) > 0
+	seenOrder := map[int]bool{}
+	for _, part := range regularParts {
+		if part.Order <= 0 || seenOrder[part.Order] {
+			allUniquePositiveOrders = false
+			break
+		}
+		seenOrder[part.Order] = true
+	}
+
+	nowFn := p.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	now := nowFn()
+	utcToday := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
+	isFinalized := !catalog.InProduction && isTMDBStatusFinalized(catalog.Status)
+	isOngoing := catalog.InProduction || isTMDBStatusOngoing(catalog.Status)
+	seriesPoster := p.posterURL(catalog.PosterPath)
+
+	mapEpisodeList := func(eps []tmdbGroupEpisodeRaw, assignedSeason int, isSpecialBucket bool) ([]ShowEpisode, []EpisodeInfo, string, string, bool, bool, bool) {
+		sorted := make([]tmdbGroupEpisodeRaw, len(eps))
+		copy(sorted, eps)
+		sort.SliceStable(sorted, func(i, j int) bool {
+			if sorted[i].Order != sorted[j].Order {
+				return sorted[i].Order < sorted[j].Order
+			}
+			if sorted[i].SeasonNumber != sorted[j].SeasonNumber {
+				return sorted[i].SeasonNumber < sorted[j].SeasonNumber
+			}
+			if sorted[i].EpisodeNumber != sorted[j].EpisodeNumber {
+				return sorted[i].EpisodeNumber < sorted[j].EpisodeNumber
+			}
+			return sorted[i].ID < sorted[j].ID
+		})
+
+		seenEpID := map[int]bool{}
+		seenEpOrder := map[int]bool{}
+		showEps := make([]ShowEpisode, 0, len(sorted))
+		infoEps := make([]EpisodeInfo, 0, len(sorted))
+		earliestDate := ""
+		latestDate := ""
+		hasUndatedRegular := false
+		hasPromotedSpecial := false
+		hasAmbiguousEpisodeOrder := false
+
+		for _, ep := range sorted {
+			if ep.ID > 0 {
+				if seenEpID[ep.ID] {
+					continue
+				}
+				seenEpID[ep.ID] = true
+			}
+			if !isSpecialBucket {
+				if ep.Order < 0 || seenEpOrder[ep.Order] || ep.EpisodeNumber <= 0 {
+					hasAmbiguousEpisodeOrder = true
+				}
+				seenEpOrder[ep.Order] = true
+			}
+			groupEpNum := len(showEps) + 1
+			if isSpecialBucket {
+				groupEpNum = 0
+			}
+
+			origSeason := ep.SeasonNumber
+			origEpisode := ep.EpisodeNumber
+			if origSeason <= 0 && !isSpecialBucket {
+				hasPromotedSpecial = true
+			}
+
+			epURL := ""
+			if origSeason >= 0 && origEpisode > 0 {
+				epURL = safeShowExternalURL(fmt.Sprintf("https://www.themoviedb.org/tv/%d/season/%d/episode/%d", showNum, origSeason, origEpisode))
+			}
+
+			epType := strings.TrimSpace(ep.EpisodeType)
+			if epType == "" {
+				if origSeason <= 0 {
+					epType = "special"
+				} else {
+					epType = "regular"
+				}
+			}
+
+			airDate := strings.TrimSpace(ep.AirDate)
+			if parsedAir, ok := parseTMDBDate(airDate); ok {
+				if earliestDate == "" || airDate < earliestDate {
+					earliestDate = airDate
+				}
+				if latestDate == "" || airDate > latestDate {
+					latestDate = airDate
+				}
+				if !isSpecialBucket && origSeason > 0 && parsedAir.After(utcToday) {
+					hasUndatedRegular = true
+				}
+			} else if !isSpecialBucket && origSeason > 0 {
+				hasUndatedRegular = true
+			}
+
+			var origSeasonPtr, origEpisodePtr *int
+			if origSeason >= 0 {
+				sVal := origSeason
+				origSeasonPtr = &sVal
+			}
+			if origEpisode > 0 {
+				eVal := origEpisode
+				origEpisodePtr = &eVal
+			}
+			epIDStr := ""
+			if ep.ID > 0 {
+				epIDStr = strconv.Itoa(ep.ID)
+			}
+			showEps = append(showEps, ShowEpisode{ID: epIDStr, Season: assignedSeason, Number: groupEpNum, OriginalSeason: origSeasonPtr, OriginalEpisode: origEpisodePtr, Type: epType, Title: strings.TrimSpace(ep.Name), Summary: strings.TrimSpace(ep.Overview), Thumbnail: p.safeDetailImageURL(ep.StillPath, "w300"), AirDate: airDate, AiringAt: 0, Duration: ep.Runtime, Score: roundTMDBScore(ep.VoteAverage), URL: epURL, Provider: p.Name()})
+			if !isSpecialBucket {
+				infoEps = append(infoEps, EpisodeInfo{ID: epIDStr, Number: groupEpNum, OriginalSeason: origSeasonPtr, OriginalEpisode: origEpisodePtr, Title: strings.TrimSpace(ep.Name)})
+			}
+		}
+
+		return showEps, infoEps, earliestDate, latestDate, hasUndatedRegular, hasPromotedSpecial, hasAmbiguousEpisodeOrder
+	}
+
+	specialsList, _, _, _, _, _, _ := mapEpisodeList(specialsRaw, 0, true)
+
+	renamerSeasons := make([]SeasonDetail, 0, len(regularParts))
+	renamerEpisodes := make(map[int][]EpisodeInfo, len(regularParts))
+	showSeasons := make([]ShowEpisodeGroupSeason, 0, len(regularParts))
+
+	canonicalEpisodeCountByKey := map[string]int{}
+	uniqueRegularCanonicalCount := 0
+	hasDuplicateCanonicalAcrossParts := false
+	for _, part := range regularParts {
+		for _, ep := range part.Episodes {
+			if ep.ID > 0 {
+				k := strconv.Itoa(ep.ID)
+				canonicalEpisodeCountByKey[k]++
+				if canonicalEpisodeCountByKey[k] == 1 && ep.SeasonNumber > 0 {
+					uniqueRegularCanonicalCount++
+				} else if canonicalEpisodeCountByKey[k] > 1 {
+					hasDuplicateCanonicalAcrossParts = true
+				}
+			}
+		}
+	}
+	canonicalComplete := catalog.HasCompleteCanonicalCounts &&
+		catalog.CanonicalRegularEpisodes > 0 &&
+		uniqueRegularCanonicalCount == catalog.CanonicalRegularEpisodes
+
+	typeEligible := raw.Type == 1 || raw.Type == 2 || raw.Type == 6 || raw.Type == 7
+	priorPartUnverified := false
+	cumulativeGroupEp := 0
+	for idx, part := range regularParts {
+		displayedSeason := idx + 1
+		if allUniquePositiveOrders {
+			displayedSeason = part.Order
+		}
+		showEps, infoEps, earliestDate, latestDate, hasUndatedRegular, hasPromotedSpecial, hasAmbiguousEpisodeOrder := mapEpisodeList(part.Episodes, displayedSeason, false)
+		year := ""
+		if len(earliestDate) >= 4 {
+			year = earliestDate[:4]
+		}
+		isFinalSeason := idx == len(regularParts)-1
+		provisional := len(showEps) == 0 || hasUndatedRegular || (isOngoing && isFinalSeason) || (!isFinalized && isFinalSeason)
+		endDate := ""
+		if !provisional && latestDate != "" {
+			if parsedEnd, ok := parseTMDBDate(latestDate); ok && !parsedEnd.After(utcToday) {
+				endDate = latestDate
+			}
+		}
+		singleSeasonCanonicalContiguous := true
+		if catalog.CanonicalRegularSeasons == 1 {
+			for i := range infoEps {
+				expected := cumulativeGroupEp + i + 1
+				if infoEps[i].OriginalSeason == nil || *infoEps[i].OriginalSeason != 1 || infoEps[i].OriginalEpisode == nil || *infoEps[i].OriginalEpisode != expected {
+					singleSeasonCanonicalContiguous = false
+					break
+				}
+			}
+		}
+		singleAbsOK := raw.Type == 2 && len(regularParts) == 1 && canonicalComplete && !hasPromotedSpecial && !hasDuplicateCanonicalAcrossParts && !hasAmbiguousEpisodeOrder
+		multiPartOK := allUniquePositiveOrders && displayedSeason == idx+1 && canonicalComplete && singleSeasonCanonicalContiguous && !hasPromotedSpecial && !hasDuplicateCanonicalAcrossParts && !hasAmbiguousEpisodeOrder && !priorPartUnverified
+		// Incomplete or ambiguous groups remain loadable; only unsafe automatic absolute derivation is disabled.
+		absOK := typeEligible && (singleAbsOK || multiPartOK)
+		if !absOK {
+			priorPartUnverified = true
+		}
+		absVerifiedPtr := absOK
+		if absOK {
+			for i := range infoEps {
+				if raw.Type == 2 && len(regularParts) == 1 {
+					infoEps[i].AbsoluteEpisode = infoEps[i].Number
+				} else if catalog.CanonicalRegularSeasons == 1 && infoEps[i].OriginalSeason != nil && *infoEps[i].OriginalSeason == 1 && infoEps[i].OriginalEpisode != nil && *infoEps[i].OriginalEpisode > 0 {
+					infoEps[i].AbsoluteEpisode = *infoEps[i].OriginalEpisode
+				}
+			}
+		}
+		cumulativeGroupEp += len(infoEps)
+
+		partName := strings.TrimSpace(part.Name)
+		if partName == "" {
+			partName = fmt.Sprintf("Season %d", displayedSeason)
+		}
+
+		summary := ShowSeasonSummary{
+			ID:                      strings.TrimSpace(part.ID),
+			Season:                  displayedSeason,
+			Name:                    partName,
+			EpisodeCount:            len(showEps),
+			EpisodeCountProvisional: provisional,
+			PremiereDate:            earliestDate,
+			EndDate:                 endDate,
+			Poster:                  p.safeDetailImageURL(catalog.PosterPath, "w342"),
+		}
+		showSeasons = append(showSeasons, ShowEpisodeGroupSeason{
+			Summary:  summary,
+			Episodes: showEps,
+		})
+
+		renamerSeasons = append(renamerSeasons, SeasonDetail{
+			ID:                      strings.TrimSpace(part.ID),
+			Season:                  displayedSeason,
+			Name:                    partName,
+			Episodes:                len(infoEps),
+			EpisodeCountProvisional: provisional,
+			AbsoluteVerified:        &absVerifiedPtr,
+			Year:                    year,
+			Premiered:               earliestDate,
+			Ended:                   endDate,
+			Poster:                  seriesPoster,
+		})
+		renamerEpisodes[displayedSeason] = infoEps
+	}
+
+	groupName := strings.TrimSpace(raw.Name)
+	if groupName == "" {
+		groupName = tmdbEpisodeGroupTypeLabel(raw.Type)
+	}
+
+	return tmdbResolvedEpisodeGroup{
+		ShowGroup: ShowEpisodeGroupDetails{
+			Provider:  p.Name(),
+			ID:        canonicalShowID,
+			GroupID:   groupID,
+			Name:      groupName,
+			Type:      raw.Type,
+			TypeLabel: tmdbEpisodeGroupTypeLabel(raw.Type),
+			Seasons:   showSeasons,
+			Specials:  specialsList,
+		},
+		RenamerSeasons:  renamerSeasons,
+		RenamerEpisodes: renamerEpisodes,
+	}, nil
 }

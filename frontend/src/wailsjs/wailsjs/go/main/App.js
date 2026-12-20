@@ -58,12 +58,28 @@ export function LoadArtworkDataURL(arg1) {
   return window['go']['main']['App']['LoadArtworkDataURL'](arg1);
 }
 
+export function LoadEpisodeGroupCatalog(arg1, arg2) {
+  return window['go']['main']['App']['LoadEpisodeGroupCatalog'](arg1, arg2);
+}
+
+export function LoadEpisodeGroups(arg1, arg2) {
+  return window['go']['main']['App']['LoadEpisodeGroups'](arg1, arg2);
+}
+
 export function LoadEpisodes(arg1, arg2, arg3) {
   return window['go']['main']['App']['LoadEpisodes'](arg1, arg2, arg3);
 }
 
+export function LoadEpisodesWithEpisodeGroup(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['LoadEpisodesWithEpisodeGroup'](arg1, arg2, arg3, arg4);
+}
+
 export function LoadSeasonDetails(arg1, arg2) {
   return window['go']['main']['App']['LoadSeasonDetails'](arg1, arg2);
+}
+
+export function LoadSeasonDetailsWithEpisodeGroup(arg1, arg2, arg3) {
+  return window['go']['main']['App']['LoadSeasonDetailsWithEpisodeGroup'](arg1, arg2, arg3);
 }
 
 export function LoadSeasons(arg1, arg2) {
@@ -76,6 +92,10 @@ export function LoadSettings() {
 
 export function LoadShowDetails(arg1, arg2, arg3) {
   return window['go']['main']['App']['LoadShowDetails'](arg1, arg2, arg3);
+}
+
+export function LoadShowEpisodeGroup(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['LoadShowEpisodeGroup'](arg1, arg2, arg3, arg4);
 }
 
 export function LoadShowEpisodes(arg1, arg2, arg3, arg4, arg5) {
