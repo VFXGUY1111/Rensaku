@@ -2039,3 +2039,178 @@ func TestOMDbCacheIsolationRotationClearAndRateGate(t *testing.T) {
 		t.Fatalf("AniList blocked by OMDb rate gate: %v", err)
 	}
 }
+
+func TestAniDBCacheIsolationRotationBanCircuitBreakerAndRateGate(t *testing.T) {
+	aniDBSharedThrottle.Lock()
+	prevBlocked := aniDBSharedThrottle.blocked
+	aniDBSharedThrottle.blocked = false
+	aniDBSharedThrottle.Unlock()
+	t.Cleanup(func() {
+		aniDBSharedThrottle.Lock()
+		aniDBSharedThrottle.blocked = prevBlocked
+		aniDBSharedThrottle.Unlock()
+	})
+
+	oldStarted := make(chan struct{}, 1)
+	oldRelease := make(chan struct{})
+	released := false
+	releaseOld := func() {
+		if !released {
+			released = true
+			close(oldRelease)
+		}
+	}
+	defer releaseOld()
+
+	var calls atomic.Int32
+	var holdOld atomic.Bool
+	var modeBan atomic.Bool
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"Media":{"id":42,"title":{"english":"AniList 42"}}}}`))
+			return
+		}
+		if r.URL.Path == "/shows/42" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":42,"name":"TVmaze 42","_embedded":{"seasons":[]}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/xml")
+		calls.Add(1)
+		if modeBan.Load() {
+			_, _ = w.Write([]byte(`<error code="500">banned</error>`))
+			return
+		}
+		client := r.URL.Query().Get("client")
+		aid := r.URL.Query().Get("aid")
+		if aid == "1" {
+			_, _ = w.Write([]byte(`<anime id="1"><type>TV Series</type><episodecount>13</episodecount><titles><title xml:lang="en" type="official">Crest of the Stars</title></titles></anime>`))
+			return
+		}
+		if client == "client-a" {
+			if holdOld.Load() {
+				select {
+				case oldStarted <- struct{}{}:
+				default:
+				}
+				<-oldRelease
+			}
+			_, _ = w.Write([]byte(`<anime id="15275"><type>TV Series</type><episodecount>24</episodecount><titles><title xml:lang="en" type="official">Show A</title></titles><characters><character id="7" type="main character in"><name>Hero A</name><charactertype id="1">Character</charactertype></character></characters><episodes><episode id="101"><epno type="1">1</epno><title xml:lang="en">Ep A1</title></episode></episodes></anime>`))
+			return
+		}
+		_, _ = w.Write([]byte(`<anime id="15275"><type>TV Series</type><episodecount>24</episodecount><titles><title xml:lang="en" type="official">Show B</title></titles><characters><character id="7" type="main character in"><name>Hero B</name><charactertype id="1">Character</charactertype></character></characters><episodes><episode id="101"><epno type="1">1</epno><title xml:lang="en">Ep B1</title></episode></episodes></anime>`))
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.anidbURL = server.URL
+	svc.tvmazeURL = server.URL
+	svc.aniListURL = server.URL
+
+	// Concurrent singleflight deduplication on initial load.
+	holdOld.Store(true)
+	var wg sync.WaitGroup
+	var d1, d2 ShowDetails
+	var e1, e2 error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		d1, e1 = svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "15275", "client-a", false)
+	}()
+	select {
+	case <-oldStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for first concurrent AniDB call")
+	}
+	go func() {
+		defer wg.Done()
+		d2, e2 = svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "15275", "client-a", false)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	holdOld.Store(false)
+	releaseOld()
+	wg.Wait()
+	if e1 != nil || e2 != nil || d1.Title != "Show A" || d2.Title != "Show A" || calls.Load() != 1 {
+		t.Fatalf("concurrent AniDB load mismatch: d1=%+v d2=%+v calls=%d e1=%v e2=%v", d1, d2, calls.Load(), e1, e2)
+	}
+	genA := svc.anidbCredGen
+
+	if _, err := svc.LoadShowPeopleWithCredential(context.Background(), "AniDB", "15275", "characters", 1, "client-a", false); err != nil || calls.Load() != 1 {
+		t.Fatalf("expected backfilled AniDB cast hit, calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err := svc.LoadShowEpisodesPageWithCredential(context.Background(), "AniDB", "15275", "", 1, 1, "client-a", false); err != nil || calls.Load() != 1 {
+		t.Fatalf("expected backfilled AniDB episodes hit, calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "1", "client-a", false); err != nil || calls.Load() != 2 || svc.anidbCredGen != genA {
+		t.Fatalf("second show should reuse credGen=%d, got %d calls=%d err=%v", genA, svc.anidbCredGen, calls.Load(), err)
+	}
+	if tv, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false); err != nil || tv.Title != "TVmaze 42" {
+		t.Fatalf("TVmaze isolation failed: %+v err=%v", tv, err)
+	}
+
+	// Concurrent rotation A -> B -> A must never let stale A overwrite B.
+	oldStarted = make(chan struct{}, 1)
+	oldRelease = make(chan struct{})
+	released = false
+	holdOld.Store(true)
+	oldDone := make(chan error, 1)
+	go func() {
+		_, e := svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "15275", "client-a", true)
+		oldDone <- e
+	}()
+	select {
+	case <-oldStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for in-flight old-client AniDB request")
+	}
+	holdOld.Store(false)
+	detB, err := svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "15275", "client-b", false)
+	if err != nil || detB.Title != "Show B" || svc.anidbCredGen <= genA {
+		t.Fatalf("rotation A->B failed: %+v genA=%d curGen=%d err=%v", detB, genA, svc.anidbCredGen, err)
+	}
+	genB := svc.anidbCredGen
+	releaseOld()
+	<-oldDone
+	cachedAfter, ok := svc.showCache.Get("details:anidb:15275")
+	if !ok || cachedAfter.(ShowDetails).Title != "Show B" {
+		t.Fatalf("stale old-client flight overwrote B cache: ok=%v val=%#v", ok, cachedAfter)
+	}
+
+	detA2, err := svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "15275", "client-a", false)
+	if err != nil || detA2.Title != "Show A" || svc.anidbCredGen <= genB {
+		t.Fatalf("rotation B->A failed: %+v genB=%d curGen=%d err=%v", detA2, genB, svc.anidbCredGen, err)
+	}
+
+	// Clearing credential wipes AniDB RAM cache & credBytes.
+	var pe *ProviderError
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "15275", "", false); !errors.As(err, &pe) || pe.Code != ErrorMissingCredentials {
+		t.Fatalf("expected ErrorMissingCredentials on clear, got %#v", err)
+	}
+	if _, ok := svc.showCache.Get("details:anidb:15275"); ok || len(svc.anidbCredBytes) != 0 {
+		t.Fatalf("clear did not wipe AniDB cache/credBytes")
+	}
+
+	// Ban circuit breaker triggers once and stops subsequent live AniDB requests while leaving TVmaze/AniList unaffected.
+	modeBan.Store(true)
+	callsBeforeBan := calls.Load()
+	pe = nil
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "15275", "client-b", true); !errors.As(err, &pe) || pe.Code != ErrorRateLimited {
+		t.Fatalf("expected ErrorRateLimited on ban, got %#v", err)
+	}
+	if calls.Load() != callsBeforeBan+1 {
+		t.Fatalf("expected 1 HTTP call triggering ban, got %d", calls.Load()-callsBeforeBan)
+	}
+	// Next uncached AID must be blocked immediately with zero HTTP call.
+	pe = nil
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "AniDB", "999", "client-b", true); !errors.As(err, &pe) || pe.Code != ErrorRateLimited || calls.Load() != callsBeforeBan+1 {
+		t.Fatalf("expected ban circuit breaker to prevent live HTTP call, calls=%d err=%#v", calls.Load(), err)
+	}
+	if _, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false); err != nil {
+		t.Fatalf("TVmaze blocked by AniDB ban gate: %v", err)
+	}
+	if _, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false); err != nil {
+		t.Fatalf("AniList blocked by AniDB ban gate: %v", err)
+	}
+}

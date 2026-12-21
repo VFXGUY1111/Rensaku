@@ -971,6 +971,9 @@ export function showSectionSupported(details, sectionKey) {
       sectionKey === "staff"
     );
   }
+  if (provider === "anidb") {
+    return sectionKey !== "statistics";
+  }
   if (provider === "omdb") {
     const isMovie =
       String(details?.format || "")
@@ -994,7 +997,8 @@ export function showSectionSupported(details, sectionKey) {
 export function showPeopleLabels(details) {
   const provider = String(details?.provider || "AniList").trim();
   const lower = provider.toLowerCase();
-  const isAnimeCatalog = lower === "anilist" || lower === "kitsu";
+  const isAnimeCatalog =
+    lower === "anilist" || lower === "kitsu" || lower === "anidb";
   const genres = Array.isArray(details?.genres) ? details.genres : [];
   const isAnimation =
     /anim/i.test(String(details?.format || "")) ||
@@ -1795,7 +1799,8 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
       providerName === "myanimelist" ||
       providerName === "kitsu" ||
       providerName === "thetvdb" ||
-      providerName === "omdb";
+      providerName === "omdb" ||
+      providerName === "anidb";
   }
   if (!supported) return false;
   if (providerName === "themoviedb" || providerName === "thetvdb") {
@@ -1860,7 +1865,8 @@ export function canAcceptShowDetailsResponse({
   if (
     (providerLower === "myanimelist" ||
       providerLower === "thetvdb" ||
-      providerLower === "omdb") &&
+      providerLower === "omdb" ||
+      providerLower === "anidb") &&
     activeCredentialEpoch !== responseCredentialEpoch
   ) {
     return false;
@@ -1948,7 +1954,7 @@ export function classifyShowDetailsError(rawError, providerName = "") {
   const detail = formatCleanShowDetailsError(raw, provider);
   const providerLower = provider.toLowerCase();
   const credentialLabel =
-    providerLower === "myanimelist"
+    providerLower === "myanimelist" || providerLower === "anidb"
       ? "Client ID"
       : providerLower === "themoviedb"
         ? "API token or key"
@@ -1980,6 +1986,8 @@ export function classifyShowDetailsError(rawError, providerName = "") {
     lower.includes("http 403") ||
     lower.includes("unauthorized") ||
     lower.includes("invalid api key") ||
+    lower.includes("client version is invalid") ||
+    lower.includes("outdated or not accepted") ||
     lower.includes("rejected")
   ) {
     return {
@@ -1998,6 +2006,8 @@ export function classifyShowDetailsError(rawError, providerName = "") {
     lower.includes("rate limit") ||
     lower.includes("request limit") ||
     lower.includes("too many requests") ||
+    lower.includes("temporarily blocked") ||
+    lower.includes("banned") ||
     lower.includes("retry-after") ||
     /\bwait\s+\d+/i.test(lower)
   ) {

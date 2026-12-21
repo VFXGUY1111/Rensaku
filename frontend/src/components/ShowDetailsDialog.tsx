@@ -123,6 +123,7 @@ export function ShowDetailsDialog({
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
   omdbCredentialEpoch = 0,
+  anidbCredentialEpoch = 0,
   onOpenProviderSettings,
 }: {
   open: boolean;
@@ -135,6 +136,7 @@ export function ShowDetailsDialog({
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
   omdbCredentialEpoch?: number;
+  anidbCredentialEpoch?: number;
   onOpenProviderSettings?: (credential: CredentialKey) => void;
 }) {
   const [navStack, setNavStack] = useState<ProviderShowNavEntry[]>(() =>
@@ -204,6 +206,9 @@ export function ShowDetailsDialog({
   const omdbCredentialEpochRef = useRef<number>(omdbCredentialEpoch);
   omdbCredentialEpochRef.current = omdbCredentialEpoch;
   const prevOmdbCredentialEpochRef = useRef<number>(omdbCredentialEpoch);
+  const anidbCredentialEpochRef = useRef<number>(anidbCredentialEpoch);
+  anidbCredentialEpochRef.current = anidbCredentialEpoch;
+  const prevAnidbCredentialEpochRef = useRef<number>(anidbCredentialEpoch);
   const specialsSelectedRef = useRef<boolean>(false);
 
   const activeEntry = useMemo(
@@ -249,6 +254,7 @@ export function ShowDetailsDialog({
       const targetLower = targetProvider.toLowerCase();
       const activeEpochFor = (pName: string) => {
         const pl = pName.toLowerCase();
+        if (pl === "anidb") return anidbCredentialEpochRef.current;
         if (pl === "omdb") return omdbCredentialEpochRef.current;
         if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
         if (pl === "myanimelist") return malCredentialEpochRef.current;
@@ -447,6 +453,7 @@ export function ShowDetailsDialog({
       const reqId = ++requestCounterRef.current;
       const peopleEpochFor = (pName: string) => {
         const pl = pName.toLowerCase();
+        if (pl === "anidb") return anidbCredentialEpochRef.current;
         if (pl === "omdb") return omdbCredentialEpochRef.current;
         if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
         return 0;
@@ -537,6 +544,7 @@ export function ShowDetailsDialog({
       const reqId = ++requestCounterRef.current;
       const episodesEpochFor = (pName: string) => {
         const pl = pName.toLowerCase();
+        if (pl === "anidb") return anidbCredentialEpochRef.current;
         if (pl === "omdb") return omdbCredentialEpochRef.current;
         if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
         return 0;
@@ -571,7 +579,8 @@ export function ShowDetailsDialog({
       try {
         epRequest =
           targetProvider.toLowerCase() === "kitsu" ||
-          targetProvider.toLowerCase() === "thetvdb"
+          targetProvider.toLowerCase() === "thetvdb" ||
+          targetProvider.toLowerCase() === "anidb"
             ? api.showEpisodesPage(
                 targetProvider,
                 targetId,
@@ -713,14 +722,17 @@ export function ShowDetailsDialog({
           clearShowEntriesForProvider(
             clearShowEntriesForProvider(
               clearShowEntriesForProvider(
-                clearAllTMDBShowEntries(entriesRef.current),
-                "myanimelist",
+                clearShowEntriesForProvider(
+                  clearAllTMDBShowEntries(entriesRef.current),
+                  "myanimelist",
+                ),
+                "kitsu",
               ),
-              "kitsu",
+              "thetvdb",
             ),
-            "thetvdb",
+            "omdb",
           ),
-          "omdb",
+          "anidb",
         ),
       );
       entriesRef.current = nextEntries;
@@ -730,14 +742,17 @@ export function ShowDetailsDialog({
             clearShowEntriesForProvider(
               clearShowEntriesForProvider(
                 clearShowEntriesForProvider(
-                  clearAllTMDBShowEntries(prev),
-                  "myanimelist",
+                  clearShowEntriesForProvider(
+                    clearAllTMDBShowEntries(prev),
+                    "myanimelist",
+                  ),
+                  "kitsu",
                 ),
-                "kitsu",
+                "thetvdb",
               ),
-              "thetvdb",
+              "omdb",
             ),
-            "omdb",
+            "anidb",
           ),
         ),
       );
@@ -806,29 +821,46 @@ export function ShowDetailsDialog({
         entriesRef.current = nextEntries;
         setEntries((prev) => clearShowEntriesForProvider(prev, "omdb"));
         if (id) loadDetailsFor(provider, id, false, true);
+      } else if (justOpened && provider.toLowerCase() === "anidb") {
+        const nextEntries = clearShowEntriesForProvider(
+          entriesRef.current,
+          "anidb",
+        );
+        entriesRef.current = nextEntries;
+        setEntries((prev) => clearShowEntriesForProvider(prev, "anidb"));
+        if (id) loadDetailsFor(provider, id, false, true);
       } else {
         if (rootChangedWhileOpen) {
           const nextEntries = clearShowEntriesForProvider(
             clearShowEntriesForProvider(
               clearShowEntriesForProvider(
-                clearShowEntriesForProvider(entriesRef.current, "myanimelist"),
-                "kitsu",
+                clearShowEntriesForProvider(
+                  clearShowEntriesForProvider(
+                    entriesRef.current,
+                    "myanimelist",
+                  ),
+                  "kitsu",
+                ),
+                "thetvdb",
               ),
-              "thetvdb",
+              "omdb",
             ),
-            "omdb",
+            "anidb",
           );
           entriesRef.current = nextEntries;
           setEntries((prev) =>
             clearShowEntriesForProvider(
               clearShowEntriesForProvider(
                 clearShowEntriesForProvider(
-                  clearShowEntriesForProvider(prev, "myanimelist"),
-                  "kitsu",
+                  clearShowEntriesForProvider(
+                    clearShowEntriesForProvider(prev, "myanimelist"),
+                    "kitsu",
+                  ),
+                  "thetvdb",
                 ),
-                "thetvdb",
+                "omdb",
               ),
-              "omdb",
+              "anidb",
             ),
           );
           setEpisodeGroupsCache((prev) =>
@@ -909,6 +941,25 @@ export function ShowDetailsDialog({
       loadDetailsFor(activeProvider, activeID, true);
     }
   }, [omdbCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
+
+  useEffect(() => {
+    if (prevAnidbCredentialEpochRef.current === anidbCredentialEpoch) return;
+    prevAnidbCredentialEpochRef.current = anidbCredentialEpoch;
+    requestCounterRef.current += 1;
+    const nextEntries = clearShowEntriesForProvider(
+      entriesRef.current,
+      "anidb",
+    );
+    entriesRef.current = nextEntries;
+    setEntries((prev) => clearShowEntriesForProvider(prev, "anidb"));
+    if (
+      openRef.current &&
+      activeProvider.toLowerCase() === "anidb" &&
+      activeID
+    ) {
+      loadDetailsFor(activeProvider, activeID, true);
+    }
+  }, [anidbCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
 
   const activeGroupKey =
     activeKey && selectedEpisodeGroupId
@@ -1059,7 +1110,25 @@ export function ShowDetailsDialog({
     }
     const seasons = effectiveDetails.seasons ?? [];
     if (!seasons.length) {
-      setSelectedEpisodeSeason(0);
+      if (effectiveDetails.provider.toLowerCase() === "anidb") {
+        const specialsOnly =
+          effectiveDetails.attribution?.sections?.episodes?.note ===
+          "specials-only";
+        if (specialsOnly && (effectiveDetails.specialsCount ?? 0) > 0) {
+          specialsSelectedRef.current = true;
+          setSelectedEpisodeSeason(0);
+        } else {
+          setSelectedEpisodeSeason((current) =>
+            current === 0 &&
+            specialsSelectedRef.current &&
+            (effectiveDetails.specialsCount ?? 0) > 0
+              ? 0
+              : 1,
+          );
+        }
+      } else {
+        setSelectedEpisodeSeason(0);
+      }
       return;
     }
     setSelectedEpisodeSeason((current) => {
@@ -1120,15 +1189,19 @@ export function ShowDetailsDialog({
       showSectionSupported(cur.details, "episodes");
     if (!usesLazyEpisodes) return;
     const seasons = cur.details.seasons ?? [];
+    const isAniDB = cur.details.provider.toLowerCase() === "anidb";
     const hasSpecialsSeason =
       selectedEpisodeSeason === 0 &&
       specialsSelectedRef.current &&
-      seasons.some((s) => s.season === 0);
+      (seasons.some((s) => s.season === 0) ||
+        (isAniDB && (cur.details.specialsCount ?? 0) > 0));
     const targetSeason = hasSpecialsSeason
       ? 0
       : selectedEpisodeSeason > 0
         ? selectedEpisodeSeason
-        : pickInitialShowSeason(seasons, focusedSeason);
+        : isAniDB
+          ? 1
+          : pickInitialShowSeason(seasons, focusedSeason);
     const seasonSummary = seasons.find((s) => s.season === targetSeason);
     const seasonState =
       cur.episodesBySeason?.[
@@ -1758,7 +1831,8 @@ export function ShowDetailsDialog({
                           );
                           const retryPage =
                             activeProvider.toLowerCase() === "kitsu" ||
-                            activeProvider.toLowerCase() === "thetvdb"
+                            activeProvider.toLowerCase() === "thetvdb" ||
+                            activeProvider.toLowerCase() === "anidb"
                               ? retryEpisodesPageTarget(
                                   activeEpisodeSeasonState,
                                 )
@@ -1805,7 +1879,8 @@ export function ShowDetailsDialog({
                           state={activeEntry.characters}
                           itemNoun={
                             details.provider.toLowerCase() === "anilist" ||
-                            details.provider.toLowerCase() === "kitsu"
+                            details.provider.toLowerCase() === "kitsu" ||
+                            details.provider.toLowerCase() === "anidb"
                               ? "character"
                               : "cast member"
                           }
@@ -1838,7 +1913,8 @@ export function ShowDetailsDialog({
                         state={activeEntry.staff}
                         itemNoun={
                           details.provider.toLowerCase() === "anilist" ||
-                          details.provider.toLowerCase() === "kitsu"
+                          details.provider.toLowerCase() === "kitsu" ||
+                          details.provider.toLowerCase() === "anidb"
                             ? "staff credit"
                             : "crew credit"
                         }

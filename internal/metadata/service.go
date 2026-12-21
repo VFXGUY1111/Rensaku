@@ -37,6 +37,10 @@ type Service struct {
 	omdbURL          string
 	omdbCredBytes    []byte
 	omdbCredGen      uint64
+	anidbURL         string
+	anidbCacheDir    string
+	anidbCredBytes   []byte
+	anidbCredGen     uint64
 	artworkMu        sync.Mutex
 	artworkCache     *artworkSessionCache
 	artworkSem       chan struct{}
@@ -312,7 +316,7 @@ func (s *Service) ensureShowStateFor(providerName string) (*showSessionCache, *s
 	gate := s.showGates[key]
 	if gate == nil {
 		gate = newShowRateGate()
-		if key == "tvmaze" || key == "themoviedb" || key == "kitsu" || key == "thetvdb" || key == "omdb" {
+		if key == "tvmaze" || key == "themoviedb" || key == "kitsu" || key == "thetvdb" || key == "omdb" || key == "anidb" {
 			gate.defaultCooldown = 10 * time.Second
 		}
 		s.showGates[key] = gate
@@ -609,6 +613,112 @@ func (s *Service) prepareOMDbShowCallWithCredentials(
 		scopeGen:      scopeGen,
 		keyGen:        keyGen,
 		credGen:       s.omdbCredGen,
+	}, nil
+}
+
+func (s *Service) newAniDBAdapter() *AniDB {
+	if strings.TrimSpace(s.anidbURL) != "" || strings.TrimSpace(s.anidbCacheDir) != "" {
+		p := newAniDBForTest(s.client, s.anidbURL, s.anidbURL, s.anidbCacheDir)
+		if strings.TrimSpace(s.anidbURL) == "" {
+			p.apiURL = aniDBHTTPAPIBaseURL
+			p.titleURL = aniDBTitleDumpURL
+		}
+		return p
+	}
+	return NewAniDB(s.client)
+}
+
+func (s *Service) prepareAniDBShowCall(
+	legacyCredential string,
+	operation string,
+	canonicalID string,
+	scopeKey string,
+	cacheKey string,
+	forceRefresh bool,
+	invalidateWholeShow bool,
+) (tmdbPreparedCall, error) {
+	creds := CredentialsFromLegacy("AniDB", strings.TrimSpace(legacyCredential))
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+
+	if s.showCache == nil {
+		s.showCache = newShowSessionCache()
+	}
+	if s.showGates == nil {
+		s.showGates = make(map[string]*showRateGate)
+	}
+	gate := s.showGates["anidb"]
+	if gate == nil {
+		gate = newShowRateGate()
+		gate.defaultCooldown = 10 * time.Second
+		s.showGates["anidb"] = gate
+	}
+	if s.showFlights == nil {
+		s.showFlights = newShowFlightGroup()
+	}
+
+	credBytes := aniDBCredentialBytes(creds)
+	if len(credBytes) == 0 {
+		if len(s.anidbCredBytes) > 0 {
+			s.showCache.InvalidateProvider("anidb")
+			zeroBytes(s.anidbCredBytes)
+			s.anidbCredBytes = nil
+			s.anidbCredGen++
+		}
+		return tmdbPreparedCall{}, &ProviderError{
+			Code:      ErrorMissingCredentials,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("Client ID is required"),
+		}
+	}
+	if creds.ClientVer <= 0 {
+		zeroBytes(credBytes)
+		return tmdbPreparedCall{}, &ProviderError{
+			Code:      ErrorInvalidCredentials,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("client version is invalid"),
+		}
+	}
+
+	if len(s.anidbCredBytes) == 0 {
+		s.anidbCredGen++
+		s.anidbCredBytes = credBytes
+	} else if subtle.ConstantTimeCompare(s.anidbCredBytes, credBytes) != 1 {
+		s.showCache.InvalidateProvider("anidb")
+		zeroBytes(s.anidbCredBytes)
+		s.anidbCredGen++
+		s.anidbCredBytes = credBytes
+	} else {
+		zeroBytes(credBytes)
+	}
+
+	var cached any
+	var hit bool
+	var providerEpoch, scopeGen, keyGen uint64
+	if forceRefresh {
+		if invalidateWholeShow {
+			scopeGen, keyGen = s.showCache.InvalidateShow("anidb", canonicalID)
+		} else {
+			scopeGen, keyGen = s.showCache.InvalidateKeyAndSnapshot(scopeKey, cacheKey)
+		}
+		providerEpoch = s.showCache.ProviderEpoch("anidb")
+	} else {
+		cached, hit, providerEpoch, scopeGen, keyGen = s.showCache.LookupOrSnapshotWithProviderEpoch("anidb", scopeKey, cacheKey)
+	}
+
+	return tmdbPreparedCall{
+		creds:         creds,
+		cache:         s.showCache,
+		gate:          gate,
+		flights:       s.showFlights,
+		cached:        cached,
+		hit:           hit,
+		providerEpoch: providerEpoch,
+		scopeGen:      scopeGen,
+		keyGen:        keyGen,
+		credGen:       s.anidbCredGen,
 	}, nil
 }
 

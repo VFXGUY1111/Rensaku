@@ -295,6 +295,7 @@ export const providers: Provider[] = [
   },
   {
     name: "AniDB",
+    supportsShowDetails: true,
     category: "Detailed anime database",
     domain: "anidb.net",
     brandColor: "#5a9bd5",
@@ -313,17 +314,17 @@ export const providers: Provider[] = [
     privacy:
       "Rensaku sends provider-specific IDs and the registered client identifier for live metadata. UDP episode-title loading also authenticates with the configured AniDB account. Local filenames are not sent.",
     cachePolicy:
-      "Rensaku heavily caches the title index, XML metadata, posters, and retrieved episode titles. The first UDP episode-title load is paced; later loads use the local cache.",
+      "Rensaku caches the title index and HTTP XML anime records locally for 24 hours (reused by Show Details even on refresh), caches UDP episode titles locally, and clears session state when credentials change.",
     note: "Detailed anime metadata and authenticated UDP episode titles",
     logo: "/provider-logos/anidb.png",
     credential: "anidb",
     bestFor:
-      "Detailed anime release identification and extensive alternative-title matching.",
+      "Detailed anime release identification, full Show Details, and extensive alternative-title matching.",
     provides: [
       "Cached anime title search",
-      "Posters and release details",
-      "Dates, descriptions, and episode counts",
-      "Authenticated episode titles with local caching",
+      "Full Show Details (characters, voice actors, staff, tags, and relations)",
+      "Regular episodes and specials from cached HTTP XML",
+      "Authenticated UDP episode titles for renaming",
     ],
     limitation:
       "The first uncached episode-title load is intentionally paced to protect the AniDB account and client; later loads use the local cache.",
