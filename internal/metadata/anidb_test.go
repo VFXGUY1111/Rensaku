@@ -739,3 +739,55 @@ http://anidb.net/ch107128 [Itadori Yuuji]`+"`"+`s life &amp; friends.</descripti
 		}
 	})
 }
+
+func TestCleanAniDBShowDescriptionHostnameAwareURLHandling(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "valid inline AniDB entity link with possessive backtick",
+			in:   "* Based on a novel by <a href=\"http://anidb.net/cr4495\">http://anidb.net/cr4495</a> [Morioka Hiroyuki].\nhttp://anidb.net/ch4081 [Linn Jinto]`s story &amp; quest.",
+			want: "Based on a novel by Morioka Hiroyuki.\n\nLinn Jinto's story & quest.",
+		},
+		{
+			name: "valid bare AniDB and www.anidb.net URLs removed cleanly in sentences and parentheses",
+			in:   "Check https://www.anidb.net/anime/15275 and https://anidb.net/a15275 for more.\nWatch (https://anidb.net/anime/1) at https://anidb.net/a1.",
+			want: "Check and for more.\n\nWatch at.",
+		},
+		{
+			name: "unspaced inline [Label] syntax",
+			in:   "Hero http://anidb.net/ch107128[Itadori Yuuji] returns.",
+			want: "Hero Itadori Yuuji returns.",
+		},
+		{
+			name: "misleading hostname prefixes and embedded URLs remain untouched",
+			in:   "Compare https://notanidb.net/a1 and https://evil.com/http://anidb.net/ch1 [Spoof] and https://evil.com/?next=https://anidb.net/a1.",
+			want: "Compare https://notanidb.net/a1 and https://evil.com/http://anidb.net/ch1 [Spoof] and https://evil.com/?next=https://anidb.net/a1.",
+		},
+		{
+			name: "misleading hostname suffixes and userinfo spoofs remain untouched",
+			in:   "Check https://anidb.net.evil.com/a1 and https://anidb.net@evil.com/a1 [Spoof].",
+			want: "Check https://anidb.net.evil.com/a1 and https://anidb.net@evil.com/a1 [Spoof].",
+		},
+		{
+			name: "subdomains and non-AniDB domains remain untouched",
+			in:   "Docs on https://wiki.anidb.net/w/API and https://sub.anidb.net/a1 plus https://example.com/path [Note].",
+			want: "Docs on https://wiki.anidb.net/w/API and https://sub.anidb.net/a1 plus https://example.com/path [Note].",
+		},
+		{
+			name: "malformed URLs, concatenated schemes, and ordinary bracket text preserved",
+			in:   "Malformed http://[::1/bad and evilhttp://anidb.net/a1 and ordinary [Director's Cut] notes.<br/>Second paragraph.",
+			want: "Malformed http://[::1/bad and evilhttp://anidb.net/a1 and ordinary [Director's Cut] notes.\n\nSecond paragraph.",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := cleanAniDBShowDescription(tc.in); got != tc.want {
+				t.Fatalf("cleanAniDBShowDescription() =\n%q\nwant:\n%q", got, tc.want)
+			}
+		})
+	}
+}

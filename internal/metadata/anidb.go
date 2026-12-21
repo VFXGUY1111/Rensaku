@@ -709,8 +709,6 @@ const (
 
 var (
 	aniDBSafeImageFilenamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|gif|webp)$`)
-	aniDBInlineLinkPattern        = regexp.MustCompile(`https?://anidb\.net/[A-Za-z0-9_/?=&.%-]+\s*\[([^\]]+)\]`)
-	aniDBBareURLPattern           = regexp.MustCompile(`https?://anidb\.net/\S+`)
 	aniDBSpecialNumPattern        = regexp.MustCompile(`^[Ss]0*(\d+)$`)
 	aniDBBreakTagPattern          = regexp.MustCompile(`(?i)<br\s*/?>`)
 	aniDBDateYMDPattern           = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -749,6 +747,120 @@ func unescapeAniDBShowText(value string) string {
 	return strings.TrimSpace(cleaned)
 }
 
+func isExactAniDBDescriptionURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed == nil || parsed.User != nil {
+		return false
+	}
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	return host == "anidb.net" || host == "www.anidb.net"
+}
+
+func isAniDBURLTokenBoundary(b byte) bool {
+	switch b {
+	case ' ', '\t', '(', '[', '{', '<', '"', '\'':
+		return true
+	default:
+		return false
+	}
+}
+
+func isAniDBTrailingURLPunctuation(b byte) bool {
+	switch b {
+	case '.', ',', ';', ':', '!', '?', ')', '"', '\'', '>', '}':
+		return true
+	default:
+		return false
+	}
+}
+
+func stripAniDBDescriptionLineURLs(line string) string {
+	var out strings.Builder
+	out.Grow(len(line))
+	n := len(line)
+	for i := 0; i < n; {
+		atBoundary := i == 0 || isAniDBURLTokenBoundary(line[i-1])
+		hasScheme := (n-i >= 7 && strings.EqualFold(line[i:i+7], "http://")) ||
+			(n-i >= 8 && strings.EqualFold(line[i:i+8], "https://"))
+		if !atBoundary || !hasScheme {
+			out.WriteByte(line[i])
+			i++
+			continue
+		}
+
+		j := i
+		for j < n && line[j] != ' ' && line[j] != '\t' {
+			j++
+		}
+
+		// Handle unspaced inline links such as http://anidb.net/ch1[Label].
+		if bracketRel := strings.IndexByte(line[i:j], '['); bracketRel > 0 {
+			candNoBracket := line[i : i+bracketRel]
+			if isExactAniDBDescriptionURL(candNoBracket) {
+				restAfterOpen := line[i+bracketRel+1:]
+				if closeRel := strings.IndexByte(restAfterOpen, ']'); closeRel >= 0 && !strings.ContainsRune(restAfterOpen[:closeRel], '[') {
+					label := strings.TrimSpace(restAfterOpen[:closeRel])
+					out.WriteString(label)
+					i = i + bracketRel + 1 + closeRel + 1
+					continue
+				}
+			}
+		}
+
+		tok := line[i:j]
+		endIdx := len(tok)
+		for endIdx > 0 && isAniDBTrailingURLPunctuation(tok[endIdx-1]) {
+			endIdx--
+		}
+		candidate := tok[:endIdx]
+		trailing := tok[endIdx:]
+
+		if !isExactAniDBDescriptionURL(candidate) {
+			out.WriteString(tok)
+			i = j
+			continue
+		}
+
+		if trailing == "" {
+			k := j
+			for k < n && (line[k] == ' ' || line[k] == '\t') {
+				k++
+			}
+			if k < n && line[k] == '[' {
+				restAfterOpen := line[k+1:]
+				if closeRel := strings.IndexByte(restAfterOpen, ']'); closeRel >= 0 && !strings.ContainsRune(restAfterOpen[:closeRel], '[') {
+					label := strings.TrimSpace(restAfterOpen[:closeRel])
+					out.WriteString(label)
+					i = k + 1 + closeRel + 1
+					continue
+				}
+			}
+		}
+
+		if trailing != "" {
+			cur := out.String()
+			if strings.HasPrefix(trailing, ")") && strings.HasSuffix(cur, "(") {
+				out.Reset()
+				out.WriteString(cur[:len(cur)-1])
+				trailing = trailing[1:]
+			}
+			if trailing != "" {
+				cur = out.String()
+				if strings.HasSuffix(cur, " ") && strings.ContainsRune(".,;:!?", rune(trailing[0])) {
+					out.Reset()
+					out.WriteString(strings.TrimRight(cur, " "))
+				}
+				out.WriteString(trailing)
+			}
+		}
+		i = j
+	}
+	return out.String()
+}
+
 func cleanAniDBShowDescription(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -758,9 +870,7 @@ func cleanAniDBShowDescription(value string) string {
 	text = strings.ReplaceAll(text, "\r", "\n")
 	text = html.UnescapeString(text)
 	text = aniDBBreakTagPattern.ReplaceAllString(text, "\n")
-	text = aniDBInlineLinkPattern.ReplaceAllString(text, "$1")
 	text = htmlTagPattern.ReplaceAllString(text, "")
-	text = aniDBBareURLPattern.ReplaceAllString(text, "")
 	text = strings.ReplaceAll(text, "`", "'")
 
 	lines := strings.Split(text, "\n")
@@ -771,9 +881,8 @@ func cleanAniDBShowDescription(value string) string {
 			continue
 		}
 		line = strings.TrimPrefix(line, "* ")
-		line = strings.ReplaceAll(line, "[", "")
-		line = strings.ReplaceAll(line, "]", "")
-		line = strings.TrimSpace(line)
+		line = stripAniDBDescriptionLineURLs(line)
+		line = strings.Join(strings.Fields(line), " ")
 		if line != "" {
 			paragraphs = append(paragraphs, line)
 		}
