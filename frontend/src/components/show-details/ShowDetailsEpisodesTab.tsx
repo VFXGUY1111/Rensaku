@@ -221,6 +221,7 @@ export function ShowDetailsEpisodesTab({
     const isMyAnimeList = details.provider.toLowerCase() === "myanimelist";
     const isKitsu = details.provider.toLowerCase() === "kitsu";
     const isTVDB = details.provider.toLowerCase() === "thetvdb";
+    const isOMDb = details.provider.toLowerCase() === "omdb";
     const isPaginatedEpisodes = isKitsu || isTVDB;
     const malEntryUrl = safeShowHttpsUrl(details.url);
     const providerEntryUrl = safeShowHttpsUrl(details.url);
@@ -244,9 +245,9 @@ export function ShowDetailsEpisodesTab({
           : episodesState?.status === "ready"
             ? String(nativeEpisodes.length)
             : "Unknown"
-        : isTVDB && activeSeasonSummary
-          ? totalPaginatedEpisodes > 0
-            ? String(totalPaginatedEpisodes)
+        : (isTVDB || isOMDb) && activeSeasonSummary
+          ? Number(episodesState?.total || 0) > 0
+            ? String(episodesState?.total ?? 0)
             : episodesState?.status === "ready"
               ? String(nativeEpisodes.length)
               : episodesState?.status === "error"
@@ -360,7 +361,7 @@ export function ShowDetailsEpisodesTab({
                 cachedSeason,
               );
               const pillBadgeLabel =
-                isTVDB &&
+                (isTVDB || isOMDb) &&
                 !hasActiveEpisodeGroup &&
                 (cachedSeason?.status === "ready" ||
                   cachedSeason?.status === "loading" ||

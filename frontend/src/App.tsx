@@ -836,6 +836,8 @@ export default function App() {
   const lastMalCredentialRef = useRef<string | null>(null);
   const [tvdbCredentialEpoch, setTvdbCredentialEpoch] = useState(0);
   const lastTvdbCredentialRef = useRef<string | null>(null);
+  const [omdbCredentialEpoch, setOmdbCredentialEpoch] = useState(0);
+  const lastOmdbCredentialRef = useRef<string | null>(null);
   const [groupDetailsRefreshNonce, setGroupDetailsRefreshNonce] = useState(0);
   const [activeGroupDetailsState, setActiveGroupDetailsState] =
     useState<ActiveGroupDetailsState>(EMPTY_ACTIVE_GROUP_DETAILS_STATE);
@@ -1773,6 +1775,18 @@ export default function App() {
       setTvdbCredentialEpoch((value) => value + 1);
     }
   }, [settings.tvdb]);
+
+  useEffect(() => {
+    const cleanOmdb = settings.omdb.trim();
+    if (lastOmdbCredentialRef.current === null) {
+      lastOmdbCredentialRef.current = cleanOmdb;
+      return;
+    }
+    if (lastOmdbCredentialRef.current !== cleanOmdb) {
+      lastOmdbCredentialRef.current = cleanOmdb;
+      setOmdbCredentialEpoch((value) => value + 1);
+    }
+  }, [settings.omdb]);
 
   useEffect(() => {
     const coordinator = activeGroupDetailsCoordinatorRef.current;
@@ -5734,6 +5748,7 @@ export default function App() {
                 focusedEpisodeGroupId={activeEpisodeGroupId}
                 malCredentialEpoch={malCredentialEpoch}
                 tvdbCredentialEpoch={tvdbCredentialEpoch}
+                omdbCredentialEpoch={omdbCredentialEpoch}
                 applyingHit={sidebarMetadataApplying}
                 loadingTitles={episodeTitlesLoading}
                 loadingElapsedSeconds={episodeLoadElapsedSeconds}

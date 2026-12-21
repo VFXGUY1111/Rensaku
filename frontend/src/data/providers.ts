@@ -256,6 +256,7 @@ export const providers: Provider[] = [
   },
   {
     name: "OMDb",
+    supportsShowDetails: true,
     category: "IMDb-oriented metadata provider",
     domain: "omdbapi.com",
     brandColor: "#f5c518",
@@ -263,23 +264,23 @@ export const providers: Provider[] = [
       { label: "Movie search", value: "Supported", supported: true },
       { label: "TV search", value: "Supported", supported: true },
       { label: "Release facts", value: "Supported", supported: true },
-      { label: "Episode data", value: "Limited", supported: false },
+      { label: "Episode data", value: "Season episodes", supported: true },
       { label: "Credential", value: "Required", supported: true },
       { label: "Caching", value: "Standard", supported: true },
     ],
     privacy:
       "Rensaku sends the search title, provider-specific IDs, and the configured API key. Local filenames are not sent.",
     cachePolicy:
-      "Metadata is retained only as needed by the active Rensaku workflow.",
+      "Show Details caches responses in memory for up to 15 minutes per session and clears immediately when your API key changes or is removed (no disk persistence).",
     note: "IMDb-based movie and TV metadata",
     logo: "/provider-logos/omdb.ico",
     credential: "omdb",
     bestFor:
       "Lightweight movie and television lookup using IMDb-oriented records.",
     provides: [
-      "Movie and TV search",
-      "Release facts",
-      "Episode lookup for supported series",
+      "Movie and TV Show Details",
+      "IMDb ratings, cast, and crew credits",
+      "Lazy per-season episode listings",
     ],
     limitation:
       "An API key is required, and season detail is more limited than dedicated TV sources.",

@@ -122,6 +122,7 @@ export function ShowDetailsDialog({
   focusedEpisodeGroupId = "",
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
+  omdbCredentialEpoch = 0,
   onOpenProviderSettings,
 }: {
   open: boolean;
@@ -133,6 +134,7 @@ export function ShowDetailsDialog({
   focusedEpisodeGroupId?: string;
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
+  omdbCredentialEpoch?: number;
   onOpenProviderSettings?: (credential: CredentialKey) => void;
 }) {
   const [navStack, setNavStack] = useState<ProviderShowNavEntry[]>(() =>
@@ -199,6 +201,9 @@ export function ShowDetailsDialog({
   const tvdbCredentialEpochRef = useRef<number>(tvdbCredentialEpoch);
   tvdbCredentialEpochRef.current = tvdbCredentialEpoch;
   const prevTvdbCredentialEpochRef = useRef<number>(tvdbCredentialEpoch);
+  const omdbCredentialEpochRef = useRef<number>(omdbCredentialEpoch);
+  omdbCredentialEpochRef.current = omdbCredentialEpoch;
+  const prevOmdbCredentialEpochRef = useRef<number>(omdbCredentialEpoch);
   const specialsSelectedRef = useRef<boolean>(false);
 
   const activeEntry = useMemo(
@@ -244,6 +249,7 @@ export function ShowDetailsDialog({
       const targetLower = targetProvider.toLowerCase();
       const activeEpochFor = (pName: string) => {
         const pl = pName.toLowerCase();
+        if (pl === "omdb") return omdbCredentialEpochRef.current;
         if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
         if (pl === "myanimelist") return malCredentialEpochRef.current;
         return 0;
@@ -439,7 +445,13 @@ export function ShowDetailsDialog({
       const targetKey = showEntryKey(targetProvider, targetId);
       if (!targetKey || !targetId || page < 1) return;
       const reqId = ++requestCounterRef.current;
-      const capturedTvdbEpoch = tvdbCredentialEpochRef.current;
+      const peopleEpochFor = (pName: string) => {
+        const pl = pName.toLowerCase();
+        if (pl === "omdb") return omdbCredentialEpochRef.current;
+        if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
+        return 0;
+      };
+      const capturedPeopleEpoch = peopleEpochFor(targetProvider);
 
       setEntries((prev) => {
         const base =
@@ -462,10 +474,7 @@ export function ShowDetailsDialog({
         .showPeople(targetProvider, targetId, kind, page, forceRefresh)
         .then((result) => {
           if (!mountedRef.current || !openRef.current) return;
-          if (
-            targetProvider.toLowerCase() === "thetvdb" &&
-            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
-          ) {
+          if (peopleEpochFor(targetProvider) !== capturedPeopleEpoch) {
             return;
           }
           setEntries((prev) => {
@@ -491,10 +500,7 @@ export function ShowDetailsDialog({
         })
         .catch((reason: unknown) => {
           if (!mountedRef.current || !openRef.current) return;
-          if (
-            targetProvider.toLowerCase() === "thetvdb" &&
-            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
-          ) {
+          if (peopleEpochFor(targetProvider) !== capturedPeopleEpoch) {
             return;
           }
           const errText = messageFromError(reason);
@@ -529,7 +535,13 @@ export function ShowDetailsDialog({
       if (!targetKey || !targetId || seasonNumber < 0 || page < 1) return;
       const seasonKey = showEpisodesSeasonCacheKey("", seasonNumber);
       const reqId = ++requestCounterRef.current;
-      const capturedTvdbEpoch = tvdbCredentialEpochRef.current;
+      const episodesEpochFor = (pName: string) => {
+        const pl = pName.toLowerCase();
+        if (pl === "omdb") return omdbCredentialEpochRef.current;
+        if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
+        return 0;
+      };
+      const capturedEpisodesEpoch = episodesEpochFor(targetProvider);
 
       setEntries((prev) => {
         const base =
@@ -605,10 +617,7 @@ export function ShowDetailsDialog({
       void epRequest
         .then((result) => {
           if (!mountedRef.current || !openRef.current) return;
-          if (
-            targetProvider.toLowerCase() === "thetvdb" &&
-            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
-          ) {
+          if (episodesEpochFor(targetProvider) !== capturedEpisodesEpoch) {
             return;
           }
           setEntries((prev) => {
@@ -639,10 +648,7 @@ export function ShowDetailsDialog({
         })
         .catch((reason: unknown) => {
           if (!mountedRef.current || !openRef.current) return;
-          if (
-            targetProvider.toLowerCase() === "thetvdb" &&
-            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
-          ) {
+          if (episodesEpochFor(targetProvider) !== capturedEpisodesEpoch) {
             return;
           }
           const errText = messageFromError(reason);
@@ -706,12 +712,15 @@ export function ShowDetailsDialog({
         clearShowEntriesForProvider(
           clearShowEntriesForProvider(
             clearShowEntriesForProvider(
-              clearAllTMDBShowEntries(entriesRef.current),
-              "myanimelist",
+              clearShowEntriesForProvider(
+                clearAllTMDBShowEntries(entriesRef.current),
+                "myanimelist",
+              ),
+              "kitsu",
             ),
-            "kitsu",
+            "thetvdb",
           ),
-          "thetvdb",
+          "omdb",
         ),
       );
       entriesRef.current = nextEntries;
@@ -720,12 +729,15 @@ export function ShowDetailsDialog({
           clearShowEntriesForProvider(
             clearShowEntriesForProvider(
               clearShowEntriesForProvider(
-                clearAllTMDBShowEntries(prev),
-                "myanimelist",
+                clearShowEntriesForProvider(
+                  clearAllTMDBShowEntries(prev),
+                  "myanimelist",
+                ),
+                "kitsu",
               ),
-              "kitsu",
+              "thetvdb",
             ),
-            "thetvdb",
+            "omdb",
           ),
         ),
       );
@@ -786,23 +798,37 @@ export function ShowDetailsDialog({
         entriesRef.current = nextEntries;
         setEntries((prev) => clearShowEntriesForProvider(prev, "thetvdb"));
         if (id) loadDetailsFor(provider, id, false, true);
+      } else if (justOpened && provider.toLowerCase() === "omdb") {
+        const nextEntries = clearShowEntriesForProvider(
+          entriesRef.current,
+          "omdb",
+        );
+        entriesRef.current = nextEntries;
+        setEntries((prev) => clearShowEntriesForProvider(prev, "omdb"));
+        if (id) loadDetailsFor(provider, id, false, true);
       } else {
         if (rootChangedWhileOpen) {
           const nextEntries = clearShowEntriesForProvider(
             clearShowEntriesForProvider(
-              clearShowEntriesForProvider(entriesRef.current, "myanimelist"),
-              "kitsu",
+              clearShowEntriesForProvider(
+                clearShowEntriesForProvider(entriesRef.current, "myanimelist"),
+                "kitsu",
+              ),
+              "thetvdb",
             ),
-            "thetvdb",
+            "omdb",
           );
           entriesRef.current = nextEntries;
           setEntries((prev) =>
             clearShowEntriesForProvider(
               clearShowEntriesForProvider(
-                clearShowEntriesForProvider(prev, "myanimelist"),
-                "kitsu",
+                clearShowEntriesForProvider(
+                  clearShowEntriesForProvider(prev, "myanimelist"),
+                  "kitsu",
+                ),
+                "thetvdb",
               ),
-              "thetvdb",
+              "omdb",
             ),
           );
           setEpisodeGroupsCache((prev) =>
@@ -867,6 +893,22 @@ export function ShowDetailsDialog({
       loadDetailsFor(activeProvider, activeID, true);
     }
   }, [tvdbCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
+
+  useEffect(() => {
+    if (prevOmdbCredentialEpochRef.current === omdbCredentialEpoch) return;
+    prevOmdbCredentialEpochRef.current = omdbCredentialEpoch;
+    requestCounterRef.current += 1;
+    const nextEntries = clearShowEntriesForProvider(entriesRef.current, "omdb");
+    entriesRef.current = nextEntries;
+    setEntries((prev) => clearShowEntriesForProvider(prev, "omdb"));
+    if (
+      openRef.current &&
+      activeProvider.toLowerCase() === "omdb" &&
+      activeID
+    ) {
+      loadDetailsFor(activeProvider, activeID, true);
+    }
+  }, [omdbCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
 
   const activeGroupKey =
     activeKey && selectedEpisodeGroupId
@@ -1188,9 +1230,13 @@ export function ShowDetailsDialog({
   const showCrewTab = details
     ? showSectionSupported(details, "staff")
     : activeProviderLower !== "myanimelist";
+  const showEpisodesTab = details
+    ? showSectionSupported(details, "episodes") ||
+      details.provider.toLowerCase() === "myanimelist"
+    : true;
   const showRelatedTab = details
     ? showSectionSupported(details, "related")
-    : activeProviderLower !== "thetvdb";
+    : activeProviderLower !== "thetvdb" && activeProviderLower !== "omdb";
   const showStatsTab = details
     ? showSectionSupported(details, "statistics")
     : activeProviderLower === "anilist" ||
@@ -1203,13 +1249,14 @@ export function ShowDetailsDialog({
       return;
     }
     if (
+      (tab === "episodes" && !showEpisodesTab) ||
       (tab === "characters" && !showCastTab) ||
       (tab === "staff" && !showCrewTab) ||
       (tab === "related" && !showRelatedTab)
     ) {
       setTab("overview");
     }
-  }, [details, tab, showCastTab, showCrewTab, showRelatedTab]);
+  }, [details, tab, showEpisodesTab, showCastTab, showCrewTab, showRelatedTab]);
 
   const handleTabChange = (nextTab: Tab) => {
     if (nextTab === tab) return;
@@ -1328,14 +1375,14 @@ export function ShowDetailsDialog({
       key: Tab;
       label: string;
       Icon: typeof BookOpen;
-    }> = [
-      { key: "overview", label: "Overview", Icon: BookOpen },
-      {
+    }> = [{ key: "overview", label: "Overview", Icon: BookOpen }];
+    if (showEpisodesTab) {
+      list.push({
         key: "episodes",
         label: epCount > 0 ? `Episodes (${epCount})` : "Episodes",
         Icon: Tv,
-      },
-    ];
+      });
+    }
     if (showCastTab) {
       list.push({
         key: "characters",
@@ -1374,6 +1421,7 @@ export function ShowDetailsDialog({
   }, [
     details,
     peopleLabels,
+    showEpisodesTab,
     showCastTab,
     showCrewTab,
     showRelatedTab,
@@ -1638,121 +1686,149 @@ export function ShowDetailsDialog({
                     />
                   </Tabs.Content>
 
-                  <Tabs.Content value="episodes" className="outline-none">
-                    <ShowDetailsEpisodesTab
-                      key={activeKey}
-                      details={details}
-                      originalSeasons={activeEntry?.details?.seasons}
-                      originalSpecialsCount={
-                        activeEntry?.details?.specialsCount ?? 0
-                      }
-                      resolvedEpisodeGroupsById={(() => {
-                        const map: Record<
-                          string,
-                          metadata.ShowEpisodeGroupDetails
-                        > = {};
-                        const prefix = `${activeKey}:eg:`;
-                        for (const [k, v] of Object.entries(
-                          episodeGroupsCache,
-                        )) {
-                          if (k.startsWith(prefix) && v?.groupId)
-                            map[v.groupId] = v;
+                  {showEpisodesTab ? (
+                    <Tabs.Content value="episodes" className="outline-none">
+                      <ShowDetailsEpisodesTab
+                        key={activeKey}
+                        details={details}
+                        originalSeasons={activeEntry?.details?.seasons}
+                        originalSpecialsCount={
+                          activeEntry?.details?.specialsCount ?? 0
                         }
-                        return map;
-                      })()}
-                      selectedSeason={selectedEpisodeSeason}
-                      episodesState={activeEpisodeSeasonState}
-                      episodesBySeason={activeEntry?.episodesBySeason}
-                      episodesRequestExpected={expectsEpisodesRequest}
-                      selectedEpisodeGroupId={selectedEpisodeGroupId}
-                      episodeGroupLoading={episodeGroupStatus === "loading"}
-                      onSelectEpisodeGroup={(nextGroupId) => {
-                        const cleanNext =
-                          normalizeEpisodeGroupSelection(nextGroupId);
-                        episodeGroupRequestRef.current += 1;
-                        inFlightGroupRef.current = null;
-                        specialsSelectedRef.current = false;
-                        setSelectedEpisodeGroupId(cleanNext);
-                        setEpisodeGroupStatus("idle");
-                        setEpisodeGroupError("");
-                        setSelectedEpisodeSeason(0);
-                      }}
-                      onSelectSeason={(nextSeason) => {
-                        specialsSelectedRef.current = nextSeason === 0;
-                        setSelectedEpisodeSeason(nextSeason);
-                      }}
-                      onLoadMoreEpisodes={(nextPage) => {
-                        const seasonSummary = details.seasons?.find(
-                          (item) => item.season === selectedEpisodeSeason,
-                        );
-                        loadEpisodesForSeason(
-                          activeProvider,
-                          activeID,
-                          seasonSummary,
-                          selectedEpisodeSeason,
-                          false,
-                          nextPage,
-                        );
-                      }}
-                      onRetryEpisodes={() => {
-                        if (selectedEpisodeGroupId) {
-                          loadEpisodeGroupFor(
+                        resolvedEpisodeGroupsById={(() => {
+                          const map: Record<
+                            string,
+                            metadata.ShowEpisodeGroupDetails
+                          > = {};
+                          const prefix = `${activeKey}:eg:`;
+                          for (const [k, v] of Object.entries(
+                            episodeGroupsCache,
+                          )) {
+                            if (k.startsWith(prefix) && v?.groupId)
+                              map[v.groupId] = v;
+                          }
+                          return map;
+                        })()}
+                        selectedSeason={selectedEpisodeSeason}
+                        episodesState={activeEpisodeSeasonState}
+                        episodesBySeason={activeEntry?.episodesBySeason}
+                        episodesRequestExpected={expectsEpisodesRequest}
+                        selectedEpisodeGroupId={selectedEpisodeGroupId}
+                        episodeGroupLoading={episodeGroupStatus === "loading"}
+                        onSelectEpisodeGroup={(nextGroupId) => {
+                          const cleanNext =
+                            normalizeEpisodeGroupSelection(nextGroupId);
+                          episodeGroupRequestRef.current += 1;
+                          inFlightGroupRef.current = null;
+                          specialsSelectedRef.current = false;
+                          setSelectedEpisodeGroupId(cleanNext);
+                          setEpisodeGroupStatus("idle");
+                          setEpisodeGroupError("");
+                          setSelectedEpisodeSeason(0);
+                        }}
+                        onSelectSeason={(nextSeason) => {
+                          specialsSelectedRef.current = nextSeason === 0;
+                          setSelectedEpisodeSeason(nextSeason);
+                        }}
+                        onLoadMoreEpisodes={(nextPage) => {
+                          const seasonSummary = details.seasons?.find(
+                            (item) => item.season === selectedEpisodeSeason,
+                          );
+                          loadEpisodesForSeason(
                             activeProvider,
                             activeID,
-                            selectedEpisodeGroupId,
-                            true,
+                            seasonSummary,
+                            selectedEpisodeSeason,
+                            false,
+                            nextPage,
                           );
-                          return;
-                        }
-                        const seasonSummary = details.seasons?.find(
-                          (item) => item.season === selectedEpisodeSeason,
-                        );
-                        const retryPage =
-                          activeProvider.toLowerCase() === "kitsu" ||
-                          activeProvider.toLowerCase() === "thetvdb"
-                            ? retryEpisodesPageTarget(activeEpisodeSeasonState)
-                            : 1;
-                        loadEpisodesForSeason(
-                          activeProvider,
-                          activeID,
-                          seasonSummary,
-                          selectedEpisodeSeason,
-                          retryPage === 1,
-                          retryPage,
-                        );
-                      }}
-                    />
-                  </Tabs.Content>
+                        }}
+                        onRetryEpisodes={() => {
+                          if (selectedEpisodeGroupId) {
+                            loadEpisodeGroupFor(
+                              activeProvider,
+                              activeID,
+                              selectedEpisodeGroupId,
+                              true,
+                            );
+                            return;
+                          }
+                          const seasonSummary = details.seasons?.find(
+                            (item) => item.season === selectedEpisodeSeason,
+                          );
+                          const retryPage =
+                            activeProvider.toLowerCase() === "kitsu" ||
+                            activeProvider.toLowerCase() === "thetvdb"
+                              ? retryEpisodesPageTarget(
+                                  activeEpisodeSeasonState,
+                                )
+                              : 1;
+                          loadEpisodesForSeason(
+                            activeProvider,
+                            activeID,
+                            seasonSummary,
+                            selectedEpisodeSeason,
+                            retryPage === 1,
+                            retryPage,
+                          );
+                        }}
+                      />
+                    </Tabs.Content>
+                  ) : null}
 
                   {showCastTab ? (
                     <Tabs.Content value="characters" className="outline-none">
-                      <ShowDetailsCharactersTab
-                        state={activeEntry.characters}
-                        itemNoun={
-                          details.provider.toLowerCase() === "anilist" ||
-                          details.provider.toLowerCase() === "kitsu"
-                            ? "character"
-                            : "cast member"
-                        }
-                        defaultPerformerLabel={peopleLabels.defaultPerformer}
-                        emptyMessage={peopleLabels.emptyCharacters}
-                        onLoadMore={(nextPage) =>
-                          loadPeoplePageFor(
-                            activeProvider,
-                            activeID,
-                            "characters",
-                            nextPage,
-                          )
-                        }
-                        onRetry={() =>
-                          loadPeoplePageFor(
-                            activeProvider,
-                            activeID,
-                            "characters",
-                            retryPeoplePageTarget(activeEntry.characters),
-                          )
-                        }
-                      />
+                      {details.provider.toLowerCase() === "omdb" ? (
+                        <ShowDetailsStaffTab
+                          state={activeEntry.characters}
+                          itemNoun="cast member"
+                          emptyMessage={peopleLabels.emptyCharacters}
+                          onLoadMore={(nextPage) =>
+                            loadPeoplePageFor(
+                              activeProvider,
+                              activeID,
+                              "characters",
+                              nextPage,
+                            )
+                          }
+                          onRetry={() =>
+                            loadPeoplePageFor(
+                              activeProvider,
+                              activeID,
+                              "characters",
+                              retryPeoplePageTarget(activeEntry.characters),
+                            )
+                          }
+                        />
+                      ) : (
+                        <ShowDetailsCharactersTab
+                          state={activeEntry.characters}
+                          itemNoun={
+                            details.provider.toLowerCase() === "anilist" ||
+                            details.provider.toLowerCase() === "kitsu"
+                              ? "character"
+                              : "cast member"
+                          }
+                          defaultPerformerLabel={peopleLabels.defaultPerformer}
+                          emptyMessage={peopleLabels.emptyCharacters}
+                          onLoadMore={(nextPage) =>
+                            loadPeoplePageFor(
+                              activeProvider,
+                              activeID,
+                              "characters",
+                              nextPage,
+                            )
+                          }
+                          onRetry={() =>
+                            loadPeoplePageFor(
+                              activeProvider,
+                              activeID,
+                              "characters",
+                              retryPeoplePageTarget(activeEntry.characters),
+                            )
+                          }
+                        />
+                      )}
                     </Tabs.Content>
                   ) : null}
 

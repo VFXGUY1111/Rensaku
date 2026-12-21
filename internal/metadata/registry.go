@@ -91,7 +91,7 @@ func Descriptors() []ProviderDescriptor {
 			Name:         "OMDb",
 			Description:  "Search and episode titles",
 			Credential:   "omdb",
-			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, RequiresCredential: true},
+			Capabilities: Capabilities{Search: true, Seasons: true, SeasonDetails: true, EpisodeList: true, EpisodeTitles: true, ShowDetails: true, ShowPeople: true, ShowEpisodes: true, RequiresCredential: true},
 		},
 		{
 			Name:         "AniDB",

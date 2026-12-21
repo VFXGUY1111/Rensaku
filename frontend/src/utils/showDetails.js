@@ -180,11 +180,12 @@ export function sortStatusDistribution(buckets) {
 }
 
 export function formatCountryOfOrigin(code) {
-  const upper = String(code || "")
-    .trim()
-    .toUpperCase();
-  if (!upper) return "";
-  return COUNTRY_NAMES[upper] || upper;
+  const trimmed = String(code || "").trim();
+  if (!trimmed) return "";
+  const upper = trimmed.toUpperCase();
+  if (COUNTRY_NAMES[upper]) return COUNTRY_NAMES[upper];
+  if (trimmed.length <= 3 && /^[A-Za-z]+$/.test(trimmed)) return upper;
+  return trimmed;
 }
 
 export function formatDisplayDate(iso) {
@@ -939,7 +940,10 @@ export function formatShowScoreBadge(score, scoreScale, provider = "AniList") {
   if (!Number.isFinite(num) || num <= 0) return "";
   const scale = Number(scoreScale || 0);
   const label = String(provider || "AniList").trim() || "AniList";
-  if (scale === 10) return `${num}/10 ${label}`;
+  if (scale === 10) {
+    const badgeLabel = label.toLowerCase() === "omdb" ? "IMDb" : label;
+    return `${num}/10 ${badgeLabel}`;
+  }
   return `${num}% ${label} Score`;
 }
 
@@ -966,6 +970,23 @@ export function showSectionSupported(details, sectionKey) {
       sectionKey === "characters" ||
       sectionKey === "staff"
     );
+  }
+  if (provider === "omdb") {
+    const isMovie =
+      String(details?.format || "")
+        .trim()
+        .toUpperCase() === "MOVIE";
+    if (
+      sectionKey === "overview" ||
+      sectionKey === "characters" ||
+      sectionKey === "staff"
+    ) {
+      return true;
+    }
+    if (sectionKey === "episodes") {
+      return !isMovie;
+    }
+    return false;
   }
   return sectionKey === "overview" || sectionKey === "episodes";
 }
@@ -1773,7 +1794,8 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
       providerName === "themoviedb" ||
       providerName === "myanimelist" ||
       providerName === "kitsu" ||
-      providerName === "thetvdb";
+      providerName === "thetvdb" ||
+      providerName === "omdb";
   }
   if (!supported) return false;
   if (providerName === "themoviedb" || providerName === "thetvdb") {
@@ -1781,6 +1803,14 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
       .trim()
       .toLowerCase();
     return mediaType === "tv" || mediaType === "tv series";
+  }
+  if (providerName === "omdb") {
+    const mediaType = String(selectedHit?.mediaType || "")
+      .trim()
+      .toLowerCase();
+    return (
+      mediaType === "tv" || mediaType === "tv series" || mediaType === "movie"
+    );
   }
   return true;
 }
@@ -1828,7 +1858,9 @@ export function canAcceptShowDetailsResponse({
     .trim()
     .toLowerCase();
   if (
-    (providerLower === "myanimelist" || providerLower === "thetvdb") &&
+    (providerLower === "myanimelist" ||
+      providerLower === "thetvdb" ||
+      providerLower === "omdb") &&
     activeCredentialEpoch !== responseCredentialEpoch
   ) {
     return false;
@@ -1920,7 +1952,7 @@ export function classifyShowDetailsError(rawError, providerName = "") {
       ? "Client ID"
       : providerLower === "themoviedb"
         ? "API token or key"
-        : providerLower === "thetvdb"
+        : providerLower === "thetvdb" || providerLower === "omdb"
           ? "API key"
           : "API credential";
 
@@ -1964,6 +1996,7 @@ export function classifyShowDetailsError(rawError, providerName = "") {
     lower.includes("rate_limited") ||
     lower.includes("http 429") ||
     lower.includes("rate limit") ||
+    lower.includes("request limit") ||
     lower.includes("too many requests") ||
     lower.includes("retry-after") ||
     /\bwait\s+\d+/i.test(lower)

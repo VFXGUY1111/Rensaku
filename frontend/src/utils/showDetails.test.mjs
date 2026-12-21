@@ -2071,7 +2071,7 @@ test("TMDB episode_type values standard, finale, and mid_season mark undated sea
 });
 
 test("MyAnimeList Show Details eligibility, statuses, relations, badge suppression, strict no-store, and credential epoch guards", () => {
-  // 1. All MAL media types are eligible regardless of dropdown provider; AniDB/OMDb stay false.
+  // 1. All MAL media types are eligible regardless of dropdown provider; AniDB stays false.
   for (const mediaType of ["TV", "Movie", "OVA", "ONA", "Special", "Music"]) {
     assert.equal(
       isShowDetailsSupportedForHit({
@@ -2086,7 +2086,7 @@ test("MyAnimeList Show Details eligibility, statuses, relations, badge suppressi
     isShowDetailsSupportedForHit({ provider: "MyAnimeList", id: "1" }),
     true,
   );
-  for (const unsupported of ["AniDB", "OMDb"]) {
+  for (const unsupported of ["AniDB"]) {
     assert.equal(
       isShowDetailsSupportedForHit({ provider: unsupported, id: "1" }),
       false,
@@ -2544,7 +2544,7 @@ test("TheTVDB Show Details eligibility, sections, labels, country names, credent
     }),
     false,
   );
-  for (const unsupported of ["OMDb", "AniDB"]) {
+  for (const unsupported of ["AniDB"]) {
     assert.equal(
       isShowDetailsSupportedForHit(
         { provider: unsupported, id: "1", mediaType: "TV" },
@@ -2731,4 +2731,167 @@ test("TheTVDB Show Details eligibility, sections, labels, country names, credent
     ["e1", "e2", "e3"],
   );
   assert.equal(nextEpisodesPageToLoad(p2Ok), null);
+});
+
+test("OMDb Show Details eligibility (Movie & TV), IMDb score badge, countries, credential epoch, and error handling", () => {
+  const providerOptions = [
+    { value: "TVmaze", supportsShowDetails: true },
+    { value: "AniList", supportsShowDetails: true },
+    { value: "TheMovieDB", supportsShowDetails: true },
+    { value: "MyAnimeList", supportsShowDetails: true },
+    { value: "Kitsu", supportsShowDetails: true },
+    { value: "TheTVDB", supportsShowDetails: true },
+    { value: "OMDb", supportsShowDetails: true },
+    { value: "AniDB" },
+  ];
+
+  // Movies & TV series are eligible; episode / missing mediaType excluded; AniDB stays false.
+  for (const mediaType of ["TV", "TV series", "Movie"]) {
+    assert.equal(
+      isShowDetailsSupportedForHit(
+        { provider: "OMDb", id: "tt1375666", mediaType },
+        providerOptions,
+      ),
+      true,
+    );
+    assert.equal(
+      isShowDetailsSupportedForHit({
+        provider: "OMDb",
+        id: "tt1375666",
+        mediaType,
+      }),
+      true,
+    );
+  }
+  for (const badType of [undefined, "", "episode", "Game"]) {
+    assert.equal(
+      isShowDetailsSupportedForHit(
+        { provider: "OMDb", id: "tt1375666", mediaType: badType },
+        providerOptions,
+      ),
+      false,
+    );
+    assert.equal(
+      isShowDetailsSupportedForHit({
+        provider: "OMDb",
+        id: "tt1375666",
+        mediaType: badType,
+      }),
+      false,
+    );
+  }
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "AniDB", id: "1", mediaType: "TV" },
+      providerOptions,
+    ),
+    false,
+  );
+
+  // Sections for TV vs Movie (Related & Statistics unsupported).
+  assert.equal(
+    showSectionSupported({ provider: "OMDb", format: "TV" }, "overview"),
+    true,
+  );
+  assert.equal(
+    showSectionSupported({ provider: "OMDb", format: "TV" }, "episodes"),
+    true,
+  );
+  assert.equal(
+    showSectionSupported({ provider: "OMDb", format: "TV" }, "characters"),
+    true,
+  );
+  assert.equal(
+    showSectionSupported({ provider: "OMDb", format: "TV" }, "staff"),
+    true,
+  );
+  assert.equal(
+    showSectionSupported({ provider: "OMDb", format: "TV" }, "related"),
+    false,
+  );
+  assert.equal(
+    showSectionSupported({ provider: "OMDb", format: "TV" }, "statistics"),
+    false,
+  );
+  assert.equal(
+    showSectionSupported({ provider: "OMDb", format: "MOVIE" }, "episodes"),
+    false,
+  );
+
+  // IMDb score badge formatting.
+  assert.equal(formatShowScoreBadge(8.5, 10, "OMDb"), "8.5/10 IMDb");
+  assert.equal(formatShowScoreBadge(8.8, 10, "OMDb"), "8.8/10 IMDb");
+  assert.equal(formatShowScoreBadge(8.1, 10, "TVmaze"), "8.1/10 TVmaze");
+
+  // Full country names preserve natural casing while ISO codes still expand.
+  assert.equal(
+    formatCountryOfOrigin("Japan, United States"),
+    "Japan, United States",
+  );
+  assert.equal(
+    formatCountryOfOrigin("United Kingdom, United States"),
+    "United Kingdom, United States",
+  );
+  assert.equal(formatCountryOfOrigin("JPN"), "Japan");
+  assert.equal(formatCountryOfOrigin("USA"), "United States");
+
+  // Credential key, error classification (incl. OMDb "Request limit reached!"), and epoch guards.
+  assert.equal(providerCredentialKeyForShow("OMDb"), "omdb");
+  const missingKey = classifyShowDetailsError(
+    "OMDb show details: API key is required",
+    "OMDb",
+  );
+  assert.equal(missingKey.kind, "missing-credentials");
+  assert.equal(missingKey.title, "OMDb API key required");
+  assert.equal(missingKey.canConfigureSettings, true);
+  const invalidKey = classifyShowDetailsError(
+    "OMDb show details: Invalid API key!",
+    "OMDb",
+  );
+  assert.equal(invalidKey.kind, "invalid-credentials");
+  assert.equal(invalidKey.title, "OMDb API key rejected");
+  assert.equal(invalidKey.canConfigureSettings, true);
+  const reqLimit = classifyShowDetailsError(
+    "OMDb show details: Request limit reached!",
+    "OMDb",
+  );
+  assert.equal(reqLimit.kind, "rate-limited");
+  assert.equal(reqLimit.title, "OMDb rate limit reached");
+
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 5,
+      responseRequestId: 5,
+      provider: "OMDb",
+      activeCredentialEpoch: 2,
+      responseCredentialEpoch: 2,
+    }),
+    true,
+  );
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 5,
+      responseRequestId: 5,
+      provider: "OMDb",
+      activeCredentialEpoch: 3,
+      responseCredentialEpoch: 2,
+    }),
+    false,
+  );
+
+  // Composite key isolation & provider-scoped clearing.
+  const cleared = clearShowEntriesForProvider(
+    {
+      "omdb:tt12343534": { id: "tt12343534" },
+      "thetvdb:377543": { id: "377543" },
+      "anilist:42": { id: "42" },
+    },
+    "omdb",
+  );
+  assert.deepEqual(Object.keys(cleared).sort(), [
+    "anilist:42",
+    "thetvdb:377543",
+  ]);
 });
