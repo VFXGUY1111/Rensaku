@@ -20,6 +20,7 @@ type Props = {
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
   omdbCredentialEpoch?: number;
+  anidbCredentialEpoch?: number;
   onOpenProviderSettings?: (credential: CredentialKey) => void;
   onChange: (id: string) => void;
 };
@@ -70,6 +71,7 @@ export function SelectedMetadataPreview({
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
   omdbCredentialEpoch = 0,
+  anidbCredentialEpoch = 0,
   onOpenProviderSettings,
   onChange,
   disabled = false,
@@ -330,6 +332,7 @@ export function SelectedMetadataPreview({
             malCredentialEpoch={malCredentialEpoch}
             tvdbCredentialEpoch={tvdbCredentialEpoch}
             omdbCredentialEpoch={omdbCredentialEpoch}
+            anidbCredentialEpoch={anidbCredentialEpoch}
             onOpenProviderSettings={onOpenProviderSettings}
           />
         </>

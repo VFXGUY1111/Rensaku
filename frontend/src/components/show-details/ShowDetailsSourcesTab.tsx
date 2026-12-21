@@ -64,6 +64,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
   const isTMDB = providerName.toLowerCase() === "themoviedb";
   const isTVDB = providerName.toLowerCase() === "thetvdb";
   const isOMDb = providerName.toLowerCase() === "omdb";
+  const isAniDB = providerName.toLowerCase() === "anidb";
   const hasEndorsementInLicenseNote = /endorsed/i.test(
     details.attribution?.licenseNote || "",
   );
@@ -388,6 +389,30 @@ export function ShowDetailsSourcesTab({ details }: Props) {
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   CC BY-NC 4.0
+                </button>
+              </>
+            ) : null}
+            {isAniDB ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => BrowserOpenURL("https://anidb.net/")}
+                  className="sd-chip-btn"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  AniDB.net
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    BrowserOpenURL(
+                      "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+                    )
+                  }
+                  className="sd-chip-btn"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  CC BY-NC-SA 4.0
                 </button>
               </>
             ) : null}

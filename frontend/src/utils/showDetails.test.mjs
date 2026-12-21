@@ -1398,7 +1398,7 @@ test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropd
     { value: "AniList", supportsShowDetails: true },
     { value: "Kitsu", supportsShowDetails: true },
     { value: "MyAnimeList", supportsShowDetails: true },
-    { value: "AniDB" },
+    { value: "AniDB", supportsShowDetails: true },
   ];
 
   assert.equal(isShowDetailsSupportedForHit(null, providerOptions), false);
@@ -1436,7 +1436,7 @@ test("isShowDetailsSupportedForHit uses selectedHit.provider regardless of dropd
       { provider: "AniDB", id: "1" },
       providerOptions,
     ),
-    false,
+    true,
   );
   assert.equal(
     isShowDetailsSupportedForHit(
@@ -2071,7 +2071,7 @@ test("TMDB episode_type values standard, finale, and mid_season mark undated sea
 });
 
 test("MyAnimeList Show Details eligibility, statuses, relations, badge suppression, strict no-store, and credential epoch guards", () => {
-  // 1. All MAL media types are eligible regardless of dropdown provider; AniDB stays false.
+  // 1. All MAL media types are eligible regardless of dropdown provider; Unknown stays false.
   for (const mediaType of ["TV", "Movie", "OVA", "ONA", "Special", "Music"]) {
     assert.equal(
       isShowDetailsSupportedForHit({
@@ -2086,7 +2086,7 @@ test("MyAnimeList Show Details eligibility, statuses, relations, badge suppressi
     isShowDetailsSupportedForHit({ provider: "MyAnimeList", id: "1" }),
     true,
   );
-  for (const unsupported of ["AniDB"]) {
+  for (const unsupported of ["Unknown"]) {
     assert.equal(
       isShowDetailsSupportedForHit({ provider: unsupported, id: "1" }),
       false,
@@ -2544,7 +2544,7 @@ test("TheTVDB Show Details eligibility, sections, labels, country names, credent
     }),
     false,
   );
-  for (const unsupported of ["AniDB"]) {
+  for (const unsupported of ["Unknown"]) {
     assert.equal(
       isShowDetailsSupportedForHit(
         { provider: unsupported, id: "1", mediaType: "TV" },
@@ -2745,7 +2745,7 @@ test("OMDb Show Details eligibility (Movie & TV), IMDb score badge, countries, c
     { value: "AniDB" },
   ];
 
-  // Movies & TV series are eligible; episode / missing mediaType excluded; AniDB stays false.
+  // Movies & TV series are eligible; episode / missing mediaType excluded; Unknown stays false.
   for (const mediaType of ["TV", "TV series", "Movie"]) {
     assert.equal(
       isShowDetailsSupportedForHit(
@@ -2782,7 +2782,7 @@ test("OMDb Show Details eligibility (Movie & TV), IMDb score badge, countries, c
   }
   assert.equal(
     isShowDetailsSupportedForHit(
-      { provider: "AniDB", id: "1", mediaType: "TV" },
+      { provider: "Unknown", id: "1", mediaType: "TV" },
       providerOptions,
     ),
     false,
@@ -2893,5 +2893,162 @@ test("OMDb Show Details eligibility (Movie & TV), IMDb score badge, countries, c
   assert.deepEqual(Object.keys(cleared).sort(), [
     "anilist:42",
     "thetvdb:377543",
+  ]);
+});
+
+test("AniDB Show Details eligibility, anime labels, sections, score badge, pagination, epoch guards, and error classification", () => {
+  const providerOptions = [
+    { value: "TVmaze", supportsShowDetails: true },
+    { value: "AniList", supportsShowDetails: true },
+    { value: "TheMovieDB", supportsShowDetails: true },
+    { value: "MyAnimeList", supportsShowDetails: true },
+    { value: "Kitsu", supportsShowDetails: true },
+    { value: "TheTVDB", supportsShowDetails: true },
+    { value: "OMDb", supportsShowDetails: true },
+    { value: "AniDB", supportsShowDetails: true },
+  ];
+
+  // All AniDB anime hits are eligible, including before preview enrichment sets mediaType.
+  for (const mediaType of [
+    undefined,
+    "",
+    "TV Series",
+    "Movie",
+    "OVA",
+    "Web",
+    "TV Special",
+    "Music Video",
+  ]) {
+    assert.equal(
+      isShowDetailsSupportedForHit(
+        { provider: "AniDB", id: "15275", mediaType },
+        providerOptions,
+      ),
+      true,
+    );
+    assert.equal(
+      isShowDetailsSupportedForHit({
+        provider: "AniDB",
+        id: "15275",
+        mediaType,
+      }),
+      true,
+    );
+  }
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "Unknown", id: "1", mediaType: "TV" },
+      providerOptions,
+    ),
+    false,
+  );
+
+  // Sections & anime-catalog labels.
+  assert.equal(showSectionSupported({ provider: "AniDB" }, "overview"), true);
+  assert.equal(showSectionSupported({ provider: "AniDB" }, "episodes"), true);
+  assert.equal(showSectionSupported({ provider: "AniDB" }, "characters"), true);
+  assert.equal(showSectionSupported({ provider: "AniDB" }, "staff"), true);
+  assert.equal(showSectionSupported({ provider: "AniDB" }, "related"), true);
+  assert.equal(
+    showSectionSupported({ provider: "AniDB" }, "statistics"),
+    false,
+  );
+
+  const labels = showPeopleLabels({ provider: "AniDB", format: "TV" });
+  assert.equal(labels.charactersTab, "Characters");
+  assert.equal(labels.staffTab, "Staff");
+  assert.equal(labels.defaultPerformer, "Japanese VA");
+
+  // 10-point score badge.
+  assert.equal(formatShowScoreBadge(7.81, 10, "AniDB"), "7.81/10 AniDB");
+
+  // Credential key, error classification (Client ID + AniDB temporary block / ban), and epoch guards.
+  assert.equal(providerCredentialKeyForShow("AniDB"), "anidb");
+  const missingClient = classifyShowDetailsError(
+    "AniDB show details: Client ID is required",
+    "AniDB",
+  );
+  assert.equal(missingClient.kind, "missing-credentials");
+  assert.equal(missingClient.title, "AniDB Client ID required");
+  assert.equal(missingClient.canConfigureSettings, true);
+
+  const invalidClient = classifyShowDetailsError(
+    "AniDB show details: client version is invalid",
+    "AniDB",
+  );
+  assert.equal(invalidClient.kind, "invalid-credentials");
+  assert.equal(invalidClient.title, "AniDB Client ID rejected");
+  assert.equal(invalidClient.canConfigureSettings, true);
+
+  const bannedErr = classifyShowDetailsError(
+    "AniDB show details: AniDB temporarily blocked further requests; cached metadata remains available; try again later",
+    "AniDB",
+  );
+  assert.equal(bannedErr.kind, "rate-limited");
+  assert.equal(bannedErr.title, "AniDB rate limit reached");
+
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 7,
+      responseRequestId: 7,
+      provider: "AniDB",
+      activeCredentialEpoch: 2,
+      responseCredentialEpoch: 2,
+    }),
+    true,
+  );
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 7,
+      responseRequestId: 7,
+      provider: "AniDB",
+      activeCredentialEpoch: 3,
+      responseCredentialEpoch: 2,
+    }),
+    false,
+  );
+
+  // 50-item release pagination & provider-scoped clearing.
+  let epState = beginEpisodesRequest(undefined, 1, 1);
+  epState = completeEpisodesRequest(
+    epState,
+    {
+      provider: "AniDB",
+      id: "15275",
+      season: 1,
+      page: 1,
+      hasNextPage: true,
+      total: 55,
+      episodes: Array.from({ length: 50 }, (_, idx) => ({
+        id: String(1001 + idx),
+        season: 1,
+        number: idx + 1,
+        type: "regular",
+        title: `Ep ${idx + 1}`,
+        provider: "AniDB",
+      })),
+    },
+    1,
+    "15275",
+    1,
+    "AniDB",
+    1,
+  );
+  assert.equal(epState.items.length, 50);
+  assert.equal(nextEpisodesPageToLoad(epState), 2);
+
+  const cleared = clearShowEntriesForProvider(
+    {
+      "anidb:15275": { id: "15275" },
+      "omdb:tt12343534": { id: "tt12343534" },
+      "anilist:42": { id: "42" },
+    },
+    "anidb",
+  );
+  assert.deepEqual(Object.keys(cleared).sort(), [
+    "anilist:42",
+    "omdb:tt12343534",
   ]);
 });

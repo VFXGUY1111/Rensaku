@@ -6,12 +6,15 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -93,7 +96,7 @@ func newAniDBForTest(client *Client, titleURL, apiURL, cacheDir string) *AniDB {
 
 func (p *AniDB) Name() string { return "AniDB" }
 func (p *AniDB) Capabilities() Capabilities {
-	return Capabilities{Search: true, Seasons: true, SeasonDetails: true, RequiresCredential: true}
+	return Capabilities{Search: true, Seasons: true, SeasonDetails: true, ShowDetails: true, ShowPeople: true, ShowEpisodes: true, RequiresCredential: true}
 }
 func (p *AniDB) Validate(ctx context.Context, c Credentials) error {
 	_, err := p.loadAnime(ctx, "1", c, "validate")
@@ -695,4 +698,1216 @@ type aniDBAnime struct {
 	Description  string       `xml:"description"`
 	Picture      string       `xml:"picture"`
 	Titles       []aniDBTitle `xml:"titles>title"`
+}
+
+const (
+	aniDBPeoplePageSize   = 24
+	aniDBEpisodesPageSize = 50
+	aniDBLicenseNote      = "AniDB metadata is provided by AniDB (anidb.net) and licensed under CC BY-NC-SA 4.0."
+	aniDBStaleCacheNote   = "Read-only fallback: loaded from stale local AniDB XML cache because AniDB live requests are currently unavailable or temporarily blocked."
+)
+
+var (
+	aniDBSafeImageFilenamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|gif|webp)$`)
+	aniDBInlineLinkPattern        = regexp.MustCompile(`https?://anidb\.net/[A-Za-z0-9_/?=&.%-]+\s*\[([^\]]+)\]`)
+	aniDBBareURLPattern           = regexp.MustCompile(`https?://anidb\.net/\S+`)
+	aniDBSpecialNumPattern        = regexp.MustCompile(`^[Ss]0*(\d+)$`)
+	aniDBBreakTagPattern          = regexp.MustCompile(`(?i)<br\s*/?>`)
+	aniDBDateYMDPattern           = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	aniDBDateYMPattern            = regexp.MustCompile(`^\d{4}-\d{2}$`)
+	aniDBDateYPattern             = regexp.MustCompile(`^\d{4}$`)
+)
+
+func aniDBCredentialBytes(credentials Credentials) []byte {
+	id := strings.TrimSpace(credentials.ClientID)
+	if id == "" {
+		return nil
+	}
+	return []byte(id)
+}
+
+func validateAniDBShowID(id, operation string) (int, string, error) {
+	aid, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || aid <= 0 {
+		return 0, "", &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("invalid AniDB ID"),
+		}
+	}
+	return aid, strconv.Itoa(aid), nil
+}
+
+func unescapeAniDBShowText(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	cleaned := html.UnescapeString(trimmed)
+	cleaned = strings.ReplaceAll(cleaned, "`", "'")
+	return strings.TrimSpace(cleaned)
+}
+
+func cleanAniDBShowDescription(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	text := strings.ReplaceAll(trimmed, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = html.UnescapeString(text)
+	text = aniDBBreakTagPattern.ReplaceAllString(text, "\n")
+	text = aniDBInlineLinkPattern.ReplaceAllString(text, "$1")
+	text = htmlTagPattern.ReplaceAllString(text, "")
+	text = aniDBBareURLPattern.ReplaceAllString(text, "")
+	text = strings.ReplaceAll(text, "`", "'")
+
+	lines := strings.Split(text, "\n")
+	paragraphs := make([]string, 0, len(lines))
+	for _, rawLine := range lines {
+		line := strings.Join(strings.Fields(rawLine), " ")
+		if line == "" {
+			continue
+		}
+		line = strings.TrimPrefix(line, "* ")
+		line = strings.ReplaceAll(line, "[", "")
+		line = strings.ReplaceAll(line, "]", "")
+		line = strings.TrimSpace(line)
+		if line != "" {
+			paragraphs = append(paragraphs, line)
+		}
+	}
+	joined := strings.Join(paragraphs, "\n\n")
+	return multiNewlinePattern.ReplaceAllString(strings.TrimSpace(joined), "\n\n")
+}
+
+func validateAniDBImageFilename(raw string) string {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" || strings.ContainsAny(cleaned, `/\?#`) || strings.Contains(cleaned, "..") {
+		return ""
+	}
+	if !aniDBSafeImageFilenamePattern.MatchString(cleaned) {
+		return ""
+	}
+	return safeShowImageURL("https://cdn.anidb.net/images/main/" + url.PathEscape(cleaned))
+}
+
+func parseAniDBShowDate(raw string) string {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" || cleaned == "1970-01-01" {
+		return ""
+	}
+	if aniDBDateYMDPattern.MatchString(cleaned) {
+		if _, err := time.Parse("2006-01-02", cleaned); err == nil {
+			return cleaned
+		}
+		return ""
+	}
+	if aniDBDateYMPattern.MatchString(cleaned) {
+		if _, err := time.Parse("2006-01", cleaned); err == nil {
+			return cleaned
+		}
+		return ""
+	}
+	if aniDBDateYPattern.MatchString(cleaned) {
+		return cleaned
+	}
+	return ""
+}
+
+func mapAniDBShowFormat(rawType string) string {
+	switch strings.ToLower(strings.TrimSpace(rawType)) {
+	case "tv series":
+		return "TV"
+	case "movie":
+		return "MOVIE"
+	case "ova":
+		return "OVA"
+	case "web":
+		return "ONA"
+	case "tv special":
+		return "SPECIAL"
+	case "music video":
+		return "MUSIC"
+	case "":
+		return ""
+	default:
+		return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(rawType), " ", "_"))
+	}
+}
+
+func mapAniDBRelationType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "sequel":
+		return "SEQUEL"
+	case "prequel":
+		return "PREQUEL"
+	case "parent story":
+		return "PARENT_STORY"
+	case "side story":
+		return "SIDE_STORY"
+	case "summary":
+		return "SUMMARY"
+	case "full story":
+		return "FULL_STORY"
+	case "alternative setting":
+		return "ALTERNATIVE_SETTING"
+	case "alternative version":
+		return "ALTERNATIVE_VERSION"
+	case "character":
+		return "CHARACTER"
+	case "same setting":
+		return "ALTERNATIVE"
+	default:
+		return "OTHER"
+	}
+}
+
+func mapAniDBCharacterRole(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "main character in":
+		return "MAIN"
+	case "secondary cast in":
+		return "SUPPORTING"
+	case "appears in":
+		return "BACKGROUND"
+	default:
+		return strings.ToUpper(strings.TrimSpace(raw))
+	}
+}
+
+func aniDBNonNegInt(v int) int {
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+func parseAniDBShowScore(raw string) float64 {
+	cleaned := strings.TrimSpace(raw)
+	if cleaned == "" {
+		return 0
+	}
+	val, err := strconv.ParseFloat(cleaned, 64)
+	if err != nil || val <= 0 || val > 10 {
+		return 0
+	}
+	return val
+}
+
+func preferredAniDBLocaleTitles(titles []aniDBTitle) (english, romaji, native string, synonyms []string) {
+	seenLower := make(map[string]bool)
+	addUnique := func(val string) {
+		clean := unescapeAniDBShowText(val)
+		if clean == "" {
+			return
+		}
+		lower := strings.ToLower(clean)
+		if seenLower[lower] {
+			return
+		}
+		seenLower[lower] = true
+		synonyms = append(synonyms, clean)
+	}
+
+	for _, t := range titles {
+		val := unescapeAniDBShowText(t.Value)
+		if val == "" {
+			continue
+		}
+		lang := strings.ToLower(strings.TrimSpace(t.Language))
+		kind := strings.ToLower(strings.TrimSpace(t.Type))
+		switch {
+		case english == "" && lang == "en" && kind == "official":
+			english = val
+		case romaji == "" && lang == "x-jat" && kind == "main":
+			romaji = val
+		case native == "" && lang == "ja" && kind == "official":
+			native = val
+		}
+	}
+	if native == "" {
+		for _, t := range titles {
+			val := unescapeAniDBShowText(t.Value)
+			if val == "" {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(t.Language), "ja") &&
+				(strings.EqualFold(strings.TrimSpace(t.Type), "main") || strings.EqualFold(strings.TrimSpace(t.Type), "syn")) {
+				native = val
+				break
+			}
+		}
+	}
+	for _, s := range []string{english, romaji, native} {
+		if s != "" {
+			seenLower[strings.ToLower(s)] = true
+		}
+	}
+	for _, t := range titles {
+		lang := strings.ToLower(strings.TrimSpace(t.Language))
+		kind := strings.ToLower(strings.TrimSpace(t.Type))
+		if kind == "kana" || kind == "kanareading" {
+			continue
+		}
+		if lang == "en" || lang == "x-jat" || lang == "ja" {
+			addUnique(t.Value)
+			if len(synonyms) >= 12 {
+				break
+			}
+		}
+	}
+	if synonyms == nil {
+		synonyms = []string{}
+	}
+	return english, romaji, native, synonyms
+}
+
+type aniDBRatingValue struct {
+	Count int    `xml:"count,attr"`
+	Votes int    `xml:"votes,attr"`
+	Value string `xml:",chardata"`
+}
+
+type aniDBShowCreator struct {
+	ID   int    `xml:"id,attr"`
+	Type string `xml:"type,attr"`
+	Name string `xml:",chardata"`
+}
+
+type aniDBShowTag struct {
+	ID            int    `xml:"id,attr"`
+	ParentID      int    `xml:"parentid,attr"`
+	Weight        int    `xml:"weight,attr"`
+	Infobox       bool   `xml:"infobox,attr"`
+	LocalSpoiler  bool   `xml:"localspoiler,attr"`
+	GlobalSpoiler bool   `xml:"globalspoiler,attr"`
+	Name          string `xml:"name"`
+}
+
+type aniDBShowSeiyuu struct {
+	ID      int    `xml:"id,attr"`
+	Picture string `xml:"picture,attr"`
+	Name    string `xml:",chardata"`
+}
+
+type aniDBShowCharacter struct {
+	ID            int    `xml:"id,attr"`
+	Type          string `xml:"type,attr"`
+	Name          string `xml:"name"`
+	CharacterType struct {
+		ID   int    `xml:"id,attr"`
+		Name string `xml:",chardata"`
+	} `xml:"charactertype"`
+	Picture string            `xml:"picture"`
+	Seiyuu  []aniDBShowSeiyuu `xml:"seiyuu"`
+}
+
+type aniDBShowRelatedAnime struct {
+	ID    int    `xml:"id,attr"`
+	Type  string `xml:"type,attr"`
+	Title string `xml:",chardata"`
+}
+
+type aniDBShowSimilarAnime struct {
+	ID       int    `xml:"id,attr"`
+	Approval int    `xml:"approval,attr"`
+	Total    int    `xml:"total,attr"`
+	Title    string `xml:",chardata"`
+}
+
+type aniDBShowResourceEntity struct {
+	Identifiers []string `xml:"identifier"`
+	URLs        []string `xml:"url"`
+}
+
+type aniDBShowResource struct {
+	Type     int                       `xml:"type,attr"`
+	Entities []aniDBShowResourceEntity `xml:"externalentity"`
+}
+
+type aniDBShowEpisode struct {
+	ID   int `xml:"id,attr"`
+	EpNo struct {
+		Type  int    `xml:"type,attr"`
+		Value string `xml:",chardata"`
+	} `xml:"epno"`
+	Length  int              `xml:"length"`
+	AirDate string           `xml:"airdate"`
+	Rating  aniDBRatingValue `xml:"rating"`
+	Titles  []aniDBTitle     `xml:"title"`
+}
+
+type aniDBShowAnimePayload struct {
+	XMLName      xml.Name     `xml:"anime"`
+	ID           int          `xml:"id,attr"`
+	Restricted   bool         `xml:"restricted,attr"`
+	Type         string       `xml:"type"`
+	EpisodeCount int          `xml:"episodecount"`
+	StartDate    string       `xml:"startdate"`
+	EndDate      string       `xml:"enddate"`
+	Description  string       `xml:"description"`
+	Picture      string       `xml:"picture"`
+	URL          string       `xml:"url"`
+	Titles       []aniDBTitle `xml:"titles>title"`
+	Ratings      struct {
+		Permanent aniDBRatingValue `xml:"permanent"`
+		Temporary aniDBRatingValue `xml:"temporary"`
+	} `xml:"ratings"`
+	Creators     []aniDBShowCreator      `xml:"creators>name"`
+	Tags         []aniDBShowTag          `xml:"tags>tag"`
+	Characters   []aniDBShowCharacter    `xml:"characters>character"`
+	RelatedAnime []aniDBShowRelatedAnime `xml:"relatedanime>anime"`
+	SimilarAnime []aniDBShowSimilarAnime `xml:"similaranime>anime"`
+	Resources    []aniDBShowResource     `xml:"resources>resource"`
+	Episodes     []aniDBShowEpisode      `xml:"episodes>episode"`
+}
+
+type aniDBShowEpisodesBundle struct {
+	Regular  []ShowEpisode
+	Specials []ShowEpisode
+}
+
+type aniDBShowBundle struct {
+	Details  ShowDetails
+	Cast     []ShowPerson
+	Crew     []ShowPerson
+	Episodes aniDBShowEpisodesBundle
+	Stale    bool
+}
+
+func parseValidatedAniDBShowXML(body []byte, expectedAID int, operation string) (aniDBShowAnimePayload, error) {
+	if int64(len(body)) > aniDBMaxXMLBytes {
+		return aniDBShowAnimePayload{}, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("AniDB XML exceeds size limit"),
+		}
+	}
+	var apiError aniDBAPIError
+	if err := xml.Unmarshal(body, &apiError); err == nil && apiError.XMLName.Local == "error" {
+		message := strings.TrimSpace(apiError.Message)
+		lower := strings.ToLower(message)
+		if apiError.Code == 500 || apiError.Code == 555 || strings.Contains(lower, "banned") || strings.Contains(lower, "flood") {
+			return aniDBShowAnimePayload{}, &ProviderError{
+				Code:      ErrorRateLimited,
+				Provider:  "AniDB",
+				Operation: operation,
+				Err:       fmt.Errorf("AniDB API error %d: %s", apiError.Code, message),
+			}
+		}
+		if apiError.Code == 302 || apiError.Code == 503 || apiError.Code == 505 || strings.Contains(lower, "client") {
+			return aniDBShowAnimePayload{}, &ProviderError{
+				Code:      ErrorInvalidCredentials,
+				Provider:  "AniDB",
+				Operation: operation,
+				Err:       fmt.Errorf("AniDB API error %d: %s", apiError.Code, message),
+			}
+		}
+		if apiError.Code == 320 || apiError.Code == 303 || apiError.Code == 304 || strings.Contains(lower, "not found") {
+			return aniDBShowAnimePayload{}, &ProviderError{
+				Code:      ErrorNoResults,
+				Provider:  "AniDB",
+				Operation: operation,
+				Err:       fmt.Errorf("AniDB API error %d: %s", apiError.Code, message),
+			}
+		}
+		return aniDBShowAnimePayload{}, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("AniDB API error %d: %s", apiError.Code, message),
+		}
+	}
+
+	dec := xml.NewDecoder(bytes.NewReader(body))
+	var item aniDBShowAnimePayload
+	if err := dec.Decode(&item); err != nil {
+		return aniDBShowAnimePayload{}, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("decode AniDB XML: %w", err),
+		}
+	}
+	for {
+		tok, tokErr := dec.Token()
+		if tokErr == io.EOF {
+			break
+		}
+		if tokErr != nil {
+			return aniDBShowAnimePayload{}, &ProviderError{
+				Code:      ErrorBadResponse,
+				Provider:  "AniDB",
+				Operation: operation,
+				Err:       fmt.Errorf("trailing AniDB XML error: %w", tokErr),
+			}
+		}
+		if ch, ok := tok.(xml.CharData); ok && strings.TrimSpace(string(ch)) == "" {
+			continue
+		}
+		if _, ok := tok.(xml.Comment); ok {
+			continue
+		}
+		return aniDBShowAnimePayload{}, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("unexpected trailing XML content"),
+		}
+	}
+	if item.ID <= 0 {
+		return aniDBShowAnimePayload{}, &ProviderError{Code: ErrorNoResults, Provider: "AniDB", Operation: operation}
+	}
+	if item.ID != expectedAID {
+		return aniDBShowAnimePayload{}, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  "AniDB",
+			Operation: operation,
+			Err:       fmt.Errorf("AniDB returned mismatched anime ID %d instead of %d", item.ID, expectedAID),
+		}
+	}
+	return item, nil
+}
+
+func (p *AniDB) readShowCachedAnime(aid int, allowStale bool) (aniDBShowAnimePayload, bool, bool) {
+	if strings.TrimSpace(p.cacheDir) == "" {
+		return aniDBShowAnimePayload{}, false, false
+	}
+	path := p.animeCachePath(aid)
+	info, err := os.Stat(path)
+	if err != nil {
+		return aniDBShowAnimePayload{}, false, false
+	}
+	isStale := p.now().Sub(info.ModTime()) >= aniDBTitleCacheMaxAge
+	if isStale && !allowStale {
+		return aniDBShowAnimePayload{}, false, false
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return aniDBShowAnimePayload{}, false, false
+	}
+	item, err := parseValidatedAniDBShowXML(body, aid, "show details")
+	if err != nil {
+		return aniDBShowAnimePayload{}, false, false
+	}
+	return item, true, isStale
+}
+
+func isAniDBFallbackEligibleError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var pe *ProviderError
+	if errors.As(err, &pe) && pe != nil {
+		return pe.Code == ErrorUnavailable || pe.Code == ErrorRateLimited
+	}
+	return false
+}
+
+func (p *AniDB) loadShowAnimeWithGate(ctx context.Context, aid int, c Credentials, gate *showRateGate, operation string) (aniDBShowAnimePayload, bool, error) {
+	if err := validateAniDBCredentials(p.Name(), operation, c); err != nil {
+		return aniDBShowAnimePayload{}, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return aniDBShowAnimePayload{}, false, err
+	}
+	// Always honor fresh (<24h) disk cache first, including on Force Refresh.
+	if item, ok, _ := p.readShowCachedAnime(aid, false); ok {
+		return item, false, nil
+	}
+
+	tryStaleFallback := func(origErr error) (aniDBShowAnimePayload, bool, error) {
+		if isAniDBFallbackEligibleError(origErr) {
+			if staleItem, ok, isStale := p.readShowCachedAnime(aid, true); ok && isStale {
+				return staleItem, true, nil
+			}
+		}
+		return aniDBShowAnimePayload{}, false, origErr
+	}
+
+	if aniDBRequestsBlocked() {
+		return tryStaleFallback(aniDBBlockedError(p.Name(), operation))
+	}
+	if err := gate.Check(p.Name(), operation); err != nil {
+		return tryStaleFallback(err)
+	}
+	if err := p.waitForRequest(ctx); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return aniDBShowAnimePayload{}, false, ctxErr
+		}
+		return tryStaleFallback(&ProviderError{Code: ErrorUnavailable, Provider: p.Name(), Operation: operation, Err: err})
+	}
+	if aniDBRequestsBlocked() {
+		return tryStaleFallback(aniDBBlockedError(p.Name(), operation))
+	}
+
+	values := url.Values{}
+	values.Set("request", "anime")
+	values.Set("client", strings.ToLower(strings.TrimSpace(c.ClientID)))
+	values.Set("clientver", strconv.Itoa(c.ClientVer))
+	values.Set("protover", "1")
+	values.Set("aid", strconv.Itoa(aid))
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiURL+"?"+values.Encode(), nil)
+	if err != nil {
+		return aniDBShowAnimePayload{}, false, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: operation, Err: sanitizeMetadataRequestError(err)}
+	}
+	request.Header.Set("User-Agent", p.client.userAgent)
+	response, err := p.client.httpClient.Do(request)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return aniDBShowAnimePayload{}, false, ctxErr
+		}
+		return tryStaleFallback(&ProviderError{Code: ErrorUnavailable, Provider: p.Name(), Operation: operation, Err: sanitizeMetadataRequestError(err)})
+	}
+	defer response.Body.Close()
+
+	if gate != nil {
+		gate.Observe(response.Header, response.StatusCode)
+	}
+	if response.StatusCode == http.StatusTooManyRequests {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return tryStaleFallback(&ProviderError{Code: ErrorRateLimited, Provider: p.Name(), Operation: operation, Status: response.StatusCode})
+	}
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return aniDBShowAnimePayload{}, false, &ProviderError{Code: ErrorInvalidCredentials, Provider: p.Name(), Operation: operation, Status: response.StatusCode}
+	}
+	if response.StatusCode == http.StatusNotFound {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return aniDBShowAnimePayload{}, false, &ProviderError{Code: ErrorNoResults, Provider: p.Name(), Operation: operation, Status: response.StatusCode}
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		code := ErrorBadResponse
+		if response.StatusCode >= http.StatusInternalServerError {
+			code = ErrorUnavailable
+		}
+		return tryStaleFallback(&ProviderError{Code: code, Provider: p.Name(), Operation: operation, Status: response.StatusCode})
+	}
+
+	body, err := readAniDBXMLResponse(response)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return aniDBShowAnimePayload{}, false, ctxErr
+		}
+		return aniDBShowAnimePayload{}, false, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  p.Name(),
+			Operation: operation,
+			Err:       err,
+		}
+	}
+
+	item, parseErr := parseValidatedAniDBShowXML(body, aid, operation)
+	if parseErr != nil {
+		var pe *ProviderError
+		if errors.As(parseErr, &pe) && pe.Code == ErrorRateLimited {
+			blockAniDBRequests()
+			if gate != nil {
+				gate.Observe(nil, http.StatusTooManyRequests)
+			}
+			return tryStaleFallback(aniDBBlockedError(p.Name(), operation))
+		}
+		return aniDBShowAnimePayload{}, false, parseErr
+	}
+
+	if strings.TrimSpace(p.cacheDir) != "" {
+		_ = p.writeCachedAnime(aid, body)
+	}
+	return item, false, nil
+}
+
+func buildAniDBCreators(creators []aniDBShowCreator) (studios, producers []string, staff []ShowPerson) {
+	studios = []string{}
+	producers = []string{}
+	seenStudios := make(map[string]bool)
+	seenProducers := make(map[string]bool)
+
+	type staffEntry struct {
+		id    string
+		name  string
+		roles []string
+	}
+	staffOrder := make([]string, 0)
+	staffByKey := make(map[string]*staffEntry)
+
+	for _, c := range creators {
+		name := unescapeAniDBShowText(c.Name)
+		role := unescapeAniDBShowText(c.Type)
+		if name == "" {
+			continue
+		}
+		roleLower := strings.ToLower(role)
+		nameLower := strings.ToLower(name)
+		if roleLower == "animation work" || roleLower == "work" {
+			if !seenStudios[nameLower] {
+				seenStudios[nameLower] = true
+				studios = append(studios, name)
+			}
+			continue
+		}
+		if roleLower == "producer" || roleLower == "production" || roleLower == "production committee" {
+			if !seenProducers[nameLower] && !seenStudios[nameLower] {
+				seenProducers[nameLower] = true
+				producers = append(producers, name)
+			}
+		}
+		key := nameLower
+		idStr := fmt.Sprintf("anidb:creator:%s", nameLower)
+		if c.ID > 0 {
+			key = "id:" + strconv.Itoa(c.ID)
+			idStr = strconv.Itoa(c.ID)
+		}
+		if role == "" {
+			role = "Staff"
+		}
+		entry, ok := staffByKey[key]
+		if !ok {
+			entry = &staffEntry{id: idStr, name: name, roles: []string{role}}
+			staffByKey[key] = entry
+			staffOrder = append(staffOrder, key)
+			continue
+		}
+		dupRole := false
+		for _, existing := range entry.roles {
+			if strings.EqualFold(existing, role) {
+				dupRole = true
+				break
+			}
+		}
+		if !dupRole {
+			entry.roles = append(entry.roles, role)
+		}
+	}
+
+	staff = make([]ShowPerson, 0, len(staffOrder))
+	for _, key := range staffOrder {
+		entry := staffByKey[key]
+		staff = append(staff, ShowPerson{
+			ID:          entry.id,
+			Name:        entry.name,
+			Role:        strings.Join(entry.roles, ", "),
+			VoiceActors: []ShowPerson{},
+		})
+	}
+	return studios, producers, staff
+}
+
+func aniDBCharacterRoleRank(role string) int {
+	switch strings.ToUpper(strings.TrimSpace(role)) {
+	case "MAIN":
+		return 0
+	case "SUPPORTING":
+		return 1
+	default:
+		return 2
+	}
+}
+
+func buildAniDBCharacters(rawChars []aniDBShowCharacter) []ShowPerson {
+	type indexedChar struct {
+		person ShowPerson
+		rank   int
+		idx    int
+	}
+	collected := make([]indexedChar, 0, len(rawChars))
+	seenChar := make(map[int]bool)
+
+	for i, ch := range rawChars {
+		if ch.ID <= 0 || seenChar[ch.ID] {
+			continue
+		}
+		ctName := strings.TrimSpace(ch.CharacterType.Name)
+		if ctName != "" && !strings.EqualFold(ctName, "Character") {
+			continue
+		}
+		name := unescapeAniDBShowText(ch.Name)
+		if name == "" {
+			continue
+		}
+		seenChar[ch.ID] = true
+		role := mapAniDBCharacterRole(ch.Type)
+		vas := make([]ShowPerson, 0, len(ch.Seiyuu))
+		seenVA := make(map[string]bool)
+		for _, s := range ch.Seiyuu {
+			vaName := unescapeAniDBShowText(s.Name)
+			if vaName == "" {
+				continue
+			}
+			vaID := strings.ToLower(vaName)
+			if s.ID > 0 {
+				vaID = strconv.Itoa(s.ID)
+			}
+			if seenVA[vaID] {
+				continue
+			}
+			seenVA[vaID] = true
+			vas = append(vas, ShowPerson{
+				ID:             vaID,
+				Name:           vaName,
+				Image:          validateAniDBImageFilename(s.Picture),
+				PerformerLabel: "Japanese VA",
+				VoiceActors:    []ShowPerson{},
+			})
+		}
+		collected = append(collected, indexedChar{
+			person: ShowPerson{
+				ID:          strconv.Itoa(ch.ID),
+				Name:        name,
+				Image:       validateAniDBImageFilename(ch.Picture),
+				Role:        role,
+				VoiceActors: vas,
+			},
+			rank: aniDBCharacterRoleRank(role),
+			idx:  i,
+		})
+	}
+
+	sort.Slice(collected, func(i, j int) bool {
+		if collected[i].rank != collected[j].rank {
+			return collected[i].rank < collected[j].rank
+		}
+		return collected[i].idx < collected[j].idx
+	})
+	cast := make([]ShowPerson, len(collected))
+	for i, item := range collected {
+		cast[i] = item.person
+	}
+	return cast
+}
+
+func buildAniDBTags(rawTags []aniDBShowTag) []ShowTag {
+	type indexedTag struct {
+		tag     ShowTag
+		weight  int
+		infobox bool
+		idx     int
+	}
+	seen := make(map[string]bool)
+	items := make([]indexedTag, 0, len(rawTags))
+	for i, t := range rawTags {
+		if t.Weight <= 0 && !t.Infobox {
+			continue
+		}
+		name := unescapeAniDBShowText(t.Name)
+		if name == "" {
+			continue
+		}
+		lower := strings.ToLower(name)
+		if seen[lower] {
+			continue
+		}
+		seen[lower] = true
+		items = append(items, indexedTag{
+			tag: ShowTag{
+				Name:      name,
+				Rank:      0,
+				IsSpoiler: t.LocalSpoiler || t.GlobalSpoiler,
+			},
+			weight:  t.Weight,
+			infobox: t.Infobox,
+			idx:     i,
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].weight != items[j].weight {
+			return items[i].weight > items[j].weight
+		}
+		if items[i].infobox != items[j].infobox {
+			return items[i].infobox
+		}
+		return items[i].idx < items[j].idx
+	})
+	tags := make([]ShowTag, len(items))
+	for i, item := range items {
+		tags[i] = item.tag
+	}
+	return tags
+}
+
+func preferredAniDBEpisodeTitle(titles []aniDBTitle, fallback string) string {
+	for _, pref := range []string{"en", "x-jat", "ja"} {
+		for _, t := range titles {
+			if strings.EqualFold(strings.TrimSpace(t.Language), pref) {
+				if clean := unescapeAniDBShowText(t.Value); clean != "" {
+					return clean
+				}
+			}
+		}
+	}
+	for _, t := range titles {
+		if clean := unescapeAniDBShowText(t.Value); clean != "" {
+			return clean
+		}
+	}
+	return fallback
+}
+
+func buildAniDBEpisodes(canonicalID string, rawEps []aniDBShowEpisode) (aniDBShowEpisodesBundle, int) {
+	regular := make([]ShowEpisode, 0)
+	specials := make([]ShowEpisode, 0)
+	seenRegular := make(map[int]bool)
+	seenSpecial := make(map[int]bool)
+	lengthCounts := make(map[int]int)
+
+	for _, ep := range rawEps {
+		epType := ep.EpNo.Type
+		rawNo := strings.TrimSpace(ep.EpNo.Value)
+		if epType == 1 {
+			num, err := strconv.Atoi(rawNo)
+			if err != nil || num <= 0 || seenRegular[num] {
+				continue
+			}
+			seenRegular[num] = true
+			if ep.Length > 0 {
+				lengthCounts[ep.Length]++
+			}
+			epURL := ""
+			epID := fmt.Sprintf("%s:ep:%d", canonicalID, num)
+			if ep.ID > 0 {
+				epID = strconv.Itoa(ep.ID)
+				epURL = fmt.Sprintf("https://anidb.net/episode/%d", ep.ID)
+			}
+			regular = append(regular, ShowEpisode{
+				ID:       epID,
+				Season:   1,
+				Number:   num,
+				Type:     "regular",
+				Title:    preferredAniDBEpisodeTitle(ep.Titles, fmt.Sprintf("Episode %d", num)),
+				AirDate:  parseAniDBShowDate(ep.AirDate),
+				Duration: aniDBNonNegInt(ep.Length),
+				Score:    parseAniDBShowScore(ep.Rating.Value),
+				URL:      epURL,
+				Provider: "AniDB",
+			})
+		} else if epType == 2 {
+			m := aniDBSpecialNumPattern.FindStringSubmatch(rawNo)
+			if len(m) != 2 {
+				continue
+			}
+			num, err := strconv.Atoi(m[1])
+			if err != nil || num <= 0 || seenSpecial[num] {
+				continue
+			}
+			seenSpecial[num] = true
+			epURL := ""
+			epID := fmt.Sprintf("%s:sp:%d", canonicalID, num)
+			if ep.ID > 0 {
+				epID = strconv.Itoa(ep.ID)
+				epURL = fmt.Sprintf("https://anidb.net/episode/%d", ep.ID)
+			}
+			specials = append(specials, ShowEpisode{
+				ID:       epID,
+				Season:   0,
+				Number:   num,
+				Type:     "special",
+				Title:    preferredAniDBEpisodeTitle(ep.Titles, fmt.Sprintf("Special %d", num)),
+				AirDate:  parseAniDBShowDate(ep.AirDate),
+				Duration: aniDBNonNegInt(ep.Length),
+				Score:    parseAniDBShowScore(ep.Rating.Value),
+				URL:      epURL,
+				Provider: "AniDB",
+			})
+		}
+	}
+
+	sort.Slice(regular, func(i, j int) bool { return regular[i].Number < regular[j].Number })
+	sort.Slice(specials, func(i, j int) bool { return specials[i].Number < specials[j].Number })
+
+	typicalDuration := 0
+	bestFreq := 0
+	for dur, freq := range lengthCounts {
+		if freq > bestFreq || (freq == bestFreq && dur > typicalDuration) {
+			bestFreq = freq
+			typicalDuration = dur
+		}
+	}
+	return aniDBShowEpisodesBundle{Regular: regular, Specials: specials}, typicalDuration
+}
+
+func sliceAniDBShowEpisodesPage(canonicalID string, season, page int, bundle aniDBShowEpisodesBundle) ShowEpisodes {
+	if season != 0 && season != 1 {
+		return ShowEpisodes{
+			Provider: "AniDB",
+			ID:       canonicalID,
+			Season:   season,
+			Episodes: []ShowEpisode{},
+		}
+	}
+	target := bundle.Regular
+	effectiveSeason := 1
+	if season == 0 {
+		target = bundle.Specials
+		effectiveSeason = 0
+	}
+	total := len(target)
+	if page < 1 {
+		return ShowEpisodes{
+			Provider: "AniDB",
+			ID:       canonicalID,
+			Season:   effectiveSeason,
+			Episodes: []ShowEpisode{},
+			Total:    total,
+		}
+	}
+	start := (page - 1) * aniDBEpisodesPageSize
+	if start >= total || total == 0 {
+		return ShowEpisodes{
+			Provider: "AniDB",
+			ID:       canonicalID,
+			Season:   effectiveSeason,
+			Episodes: []ShowEpisode{},
+			Page:     page,
+			Total:    total,
+		}
+	}
+	end := start + aniDBEpisodesPageSize
+	hasNext := end < total && page < 100
+	if end > total {
+		end = total
+	}
+	items := make([]ShowEpisode, end-start)
+	copy(items, target[start:end])
+	return ShowEpisodes{
+		Provider:    "AniDB",
+		ID:          canonicalID,
+		Season:      effectiveSeason,
+		Episodes:    items,
+		Page:        page,
+		HasNextPage: hasNext,
+		Total:       total,
+	}
+}
+
+func extractAniDBLinksAndIDs(rawURL string, resources []aniDBShowResource) (idMal int, externalIDs map[string]string, links []ShowExternalLink) {
+	externalIDs = make(map[string]string)
+	links = make([]ShowExternalLink, 0)
+	seenLinks := make(map[string]bool)
+	addLink := func(site, linkType, raw string) {
+		safe := safeShowExternalURL(raw)
+		if safe == "" {
+			return
+		}
+		key := strings.ToLower(site) + "|" + safe
+		if seenLinks[key] {
+			return
+		}
+		seenLinks[key] = true
+		links = append(links, ShowExternalLink{Site: site, Type: linkType, URL: safe})
+	}
+	addLink("Official Website", "INFO", rawURL)
+	for _, res := range resources {
+		for _, ent := range res.Entities {
+			for _, u := range ent.URLs {
+				if res.Type == 4 || res.Type == 5 {
+					addLink("Official Website", "INFO", u)
+				}
+			}
+			for _, ident := range ent.Identifiers {
+				cleanID := strings.TrimSpace(ident)
+				if cleanID == "" {
+					continue
+				}
+				switch res.Type {
+				case 1:
+					if n, err := strconv.Atoi(cleanID); err == nil && n > 0 {
+						addLink("Anime News Network", "INFO", fmt.Sprintf("https://www.animenewsnetwork.com/encyclopedia/anime.php?id=%d", n))
+					}
+				case 2:
+					if idMal <= 0 {
+						if n, err := strconv.Atoi(cleanID); err == nil && n > 0 {
+							idMal = n
+						}
+					}
+				case 6:
+					addLink("Wikipedia", "INFO", "https://en.wikipedia.org/wiki/"+url.PathEscape(cleanID))
+				case 43:
+					if _, exists := externalIDs["imdb"]; !exists && strings.HasPrefix(strings.ToLower(cleanID), "tt") {
+						canonicalIMDb := strings.ToLower(cleanID)
+						externalIDs["imdb"] = canonicalIMDb
+						addLink("IMDb", "INFO", "https://www.imdb.com/title/"+canonicalIMDb+"/")
+					}
+				}
+			}
+		}
+	}
+	if len(externalIDs) == 0 {
+		externalIDs = nil
+	}
+	return idMal, externalIDs, links
+}
+
+func (p *AniDB) loadShowBundleWithGate(ctx context.Context, id string, credentials Credentials, gate *showRateGate) (aniDBShowBundle, error) {
+	aid, canonicalID, err := validateAniDBShowID(id, "show details")
+	if err != nil {
+		return aniDBShowBundle{}, err
+	}
+	raw, stale, err := p.loadShowAnimeWithGate(ctx, aid, credentials, gate, "show details")
+	if err != nil {
+		return aniDBShowBundle{}, err
+	}
+
+	title := unescapeAniDBShowText(preferredAniDBDisplayTitle(raw.Titles))
+	if title == "" {
+		title = fmt.Sprintf("Anime %d", aid)
+	}
+	english, romaji, native, synonyms := preferredAniDBLocaleTitles(raw.Titles)
+	startDate := parseAniDBShowDate(raw.StartDate)
+	endDate := parseAniDBShowDate(raw.EndDate)
+	seasonYear := 0
+	if y, yErr := strconv.Atoi(aniDBYear(startDate)); yErr == nil && y > 0 {
+		seasonYear = y
+	}
+
+	score := parseAniDBShowScore(raw.Ratings.Permanent.Value)
+	scoringUsers := raw.Ratings.Permanent.Count
+	if score == 0 {
+		score = parseAniDBShowScore(raw.Ratings.Temporary.Value)
+		scoringUsers = raw.Ratings.Temporary.Count
+	}
+	scoreScale := 0
+	if score > 0 {
+		scoreScale = 10
+	}
+
+	studios, producers, crew := buildAniDBCreators(raw.Creators)
+	cast := buildAniDBCharacters(raw.Characters)
+	tags := buildAniDBTags(raw.Tags)
+	episodesBundle, typicalDuration := buildAniDBEpisodes(canonicalID, raw.Episodes)
+	idMal, externalIDs, links := extractAniDBLinksAndIDs(raw.URL, raw.Resources)
+
+	related := make([]ShowRelated, 0, len(raw.RelatedAnime))
+	seenRel := make(map[string]bool)
+	for _, r := range raw.RelatedAnime {
+		relTitle := unescapeAniDBShowText(r.Title)
+		if r.ID <= 0 || relTitle == "" {
+			continue
+		}
+		relID := strconv.Itoa(r.ID)
+		relType := mapAniDBRelationType(r.Type)
+		key := relType + ":" + relID
+		if seenRel[key] {
+			continue
+		}
+		seenRel[key] = true
+		related = append(related, ShowRelated{
+			ID:        relID,
+			Title:     relTitle,
+			Relation:  relType,
+			MediaType: "ANIME",
+			URL:       fmt.Sprintf("https://anidb.net/anime/%d", r.ID),
+		})
+	}
+
+	recs := make([]ShowRecommendation, 0, len(raw.SimilarAnime))
+	seenRec := make(map[int]bool)
+	for _, s := range raw.SimilarAnime {
+		recTitle := unescapeAniDBShowText(s.Title)
+		if s.ID <= 0 || recTitle == "" || seenRec[s.ID] {
+			continue
+		}
+		seenRec[s.ID] = true
+		recs = append(recs, ShowRecommendation{
+			ID:     strconv.Itoa(s.ID),
+			Title:  recTitle,
+			Rating: s.Approval,
+		})
+	}
+	sort.SliceStable(recs, func(i, j int) bool { return recs[i].Rating > recs[j].Rating })
+
+	featuredCount := len(cast)
+	if featuredCount > 6 {
+		featuredCount = 6
+	}
+	featured := make([]ShowPerson, featuredCount)
+	copy(featured, cast[:featuredCount])
+
+	showURL := "https://anidb.net/anime/" + canonicalID
+	licenseNote := aniDBLicenseNote
+	background := ""
+	overviewNote := ""
+	if stale {
+		licenseNote = aniDBLicenseNote + " " + aniDBStaleCacheNote
+		background = aniDBStaleCacheNote
+		overviewNote = aniDBStaleCacheNote
+	}
+
+	hasEpisodes := len(episodesBundle.Regular) > 0 || len(episodesBundle.Specials) > 0
+	episodesNote := ""
+	if len(episodesBundle.Regular) == 0 && len(episodesBundle.Specials) > 0 {
+		episodesNote = "specials-only"
+	}
+	hasRelated := len(related) > 0 || len(recs) > 0
+
+	details := ShowDetails{
+		Provider:           p.Name(),
+		ID:                 canonicalID,
+		IDMal:              idMal,
+		Title:              title,
+		EnglishTitle:       english,
+		RomajiTitle:        romaji,
+		NativeTitle:        native,
+		Synonyms:           synonyms,
+		Description:        cleanAniDBShowDescription(raw.Description),
+		Background:         background,
+		Poster:             validateAniDBImageFilename(raw.Picture),
+		Format:             mapAniDBShowFormat(raw.Type),
+		Status:             "",
+		SeasonYear:         seasonYear,
+		StartDate:          startDate,
+		EndDate:            endDate,
+		Episodes:           aniDBNonNegInt(raw.EpisodeCount),
+		Duration:           typicalDuration,
+		IsAdult:            raw.Restricted,
+		Score:              score,
+		ScoreScale:         scoreScale,
+		ScoringUsers:       aniDBNonNegInt(scoringUsers),
+		Genres:             []string{},
+		Studios:            studios,
+		Producers:          producers,
+		Networks:           []string{},
+		Seasons:            []ShowSeasonSummary{},
+		SpecialsCount:      len(episodesBundle.Specials),
+		Tags:               tags,
+		Rankings:           []ShowRanking{},
+		Links:              links,
+		ExternalIDs:        externalIDs,
+		ScoreDistribution:  []ShowScoreBucket{},
+		StatusDistribution: []ShowStatusBucket{},
+		StreamingEpisodes:  []ShowStreamingEpisode{},
+		AiringSchedule:     []ShowNextAiring{},
+		FeaturedCharacters: featured,
+		Related:            related,
+		Recommendations:    recs,
+		URL:                showURL,
+		Attribution: &ShowAttribution{
+			PrimaryProvider: p.Name(),
+			PrimaryID:       canonicalID,
+			PrimaryURL:      showURL,
+			SeriesModel:     "release",
+			LicenseNote:     licenseNote,
+			Sections: map[string]ShowProviderSection{
+				"overview":   {Supported: true, Provider: p.Name(), Note: overviewNote},
+				"episodes":   {Supported: hasEpisodes, Provider: p.Name(), Note: episodesNote},
+				"characters": {Supported: len(cast) > 0, Provider: p.Name()},
+				"staff":      {Supported: len(crew) > 0, Provider: p.Name()},
+				"related":    {Supported: hasRelated, Provider: p.Name()},
+				"statistics": {Supported: false, Provider: p.Name()},
+			},
+		},
+	}
+
+	return aniDBShowBundle{
+		Details:  details,
+		Cast:     cast,
+		Crew:     crew,
+		Episodes: episodesBundle,
+		Stale:    stale,
+	}, nil
 }

@@ -164,7 +164,7 @@ func (s *Service) LoadShowPeople(ctx context.Context, providerName, id, kind str
 
 func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName, id, kind string, page int, legacyCredential string, forceRefresh bool) (ShowPeople, error) {
 	providerKey := normalizeProviderName(providerName)
-	if providerKey != "anilist" && providerKey != "tvmaze" && providerKey != "themoviedb" && providerKey != "kitsu" && providerKey != "thetvdb" && providerKey != "omdb" {
+	if providerKey != "anilist" && providerKey != "tvmaze" && providerKey != "themoviedb" && providerKey != "kitsu" && providerKey != "thetvdb" && providerKey != "omdb" && providerKey != "anidb" {
 		return ShowPeople{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show people"}
 	}
 	displayProvider := "AniList"
@@ -179,6 +179,8 @@ func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName
 		displayProvider = "TheTVDB"
 	case "omdb":
 		displayProvider = "OMDb"
+	case "anidb":
+		displayProvider = "AniDB"
 	}
 	if page < 1 || page > 100 || (kind != "characters" && kind != "staff") {
 		return ShowPeople{}, &ProviderError{Code: ErrorBadResponse, Provider: displayProvider, Operation: "show people", Err: fmt.Errorf("invalid Show Details people request")}
@@ -198,6 +200,49 @@ func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName
 		canonicalID = strconv.Itoa(number)
 	}
 	scopeKey := providerKey + ":" + canonicalID
+
+	if providerKey == "anidb" {
+		rawCacheKey := fmt.Sprintf("people_all:%s:%s", scopeKey, kind)
+		prep, prepErr := s.prepareAniDBShowCall(legacyCredential, "show people", canonicalID, scopeKey, rawCacheKey, forceRefresh, false)
+		if prepErr != nil {
+			return ShowPeople{}, prepErr
+		}
+		var allPeople []ShowPerson
+		if prep.hit {
+			allPeople = prep.cached.([]ShowPerson)
+		} else {
+			flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", rawCacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+			raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show people", func(callCtx context.Context) (any, error) {
+				bundle, err := s.newAniDBAdapter().loadShowBundleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+				if err != nil {
+					return nil, err
+				}
+				selected := bundle.Cast
+				if kind == "staff" {
+					selected = bundle.Crew
+				}
+				if !bundle.Stale {
+					detKey := "details:" + scopeKey
+					_, _, dEpoch, dScopeGen, dKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("anidb", scopeKey, detKey)
+					if dEpoch == prep.providerEpoch && dScopeGen == prep.scopeGen {
+						prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, detKey, dKeyGen, bundle.Details)
+					}
+					epsKey := fmt.Sprintf("episodes:%s:all", scopeKey)
+					_, _, eEpoch, eScopeGen, eKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("anidb", scopeKey, epsKey)
+					if eEpoch == prep.providerEpoch && eScopeGen == prep.scopeGen {
+						prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, epsKey, eKeyGen, bundle.Episodes)
+					}
+					prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, rawCacheKey, prep.keyGen, selected)
+				}
+				return selected, nil
+			})
+			if err != nil {
+				return ShowPeople{}, err
+			}
+			allPeople = raw.([]ShowPerson)
+		}
+		return sliceShowPeoplePage(displayProvider, canonicalID, kind, page, aniDBPeoplePageSize, allPeople), nil
+	}
 
 	if providerKey == "omdb" {
 		rawCacheKey := fmt.Sprintf("people_all:%s:%s", scopeKey, kind)

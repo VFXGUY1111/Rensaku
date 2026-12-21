@@ -94,7 +94,7 @@ func TestShowPeopleServiceCachingIsolationAndForceRefresh(t *testing.T) {
 		t.Fatalf("expected staff cache untouched; calls=%d err=%v", calls.Load(), err)
 	}
 	// Unsupported provider rejected without network call.
-	_, err = svc.LoadShowPeople(context.Background(), "AniDB", "42", "characters", 1, false)
+	_, err = svc.LoadShowPeople(context.Background(), "Unknown", "42", "characters", 1, false)
 	var pe *ProviderError
 	if !errors.As(err, &pe) || pe.Code != ErrorUnsupported || calls.Load() != 4 {
 		t.Fatalf("expected ErrorUnsupported without HTTP call; calls=%d err=%#v", calls.Load(), err)

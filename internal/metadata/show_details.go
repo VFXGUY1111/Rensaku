@@ -850,6 +850,13 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 		}
 		canonicalID = validID
 		displayProvider = "OMDb"
+	case "anidb":
+		_, validID, err := validateAniDBShowID(id, "show details")
+		if err != nil {
+			return ShowDetails{}, err
+		}
+		canonicalID = validID
+		displayProvider = "AniDB"
 	default:
 		return ShowDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show details"}
 	}
@@ -920,6 +927,49 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 	scopeKey := providerKey + ":" + canonicalID
 	cacheKey := "details:" + scopeKey
 	countsKey := "seasoncounts:" + scopeKey
+
+	if providerKey == "anidb" {
+		prep, prepErr := s.prepareAniDBShowCall(legacyCredential, "show details", canonicalID, scopeKey, cacheKey, forceRefresh, true)
+		if prepErr != nil {
+			return ShowDetails{}, prepErr
+		}
+		if prep.hit {
+			return prep.cached.(ShowDetails), nil
+		}
+		flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", cacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
+			bundle, err := s.newAniDBAdapter().loadShowBundleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+			if err != nil {
+				return ShowDetails{}, err
+			}
+			if !bundle.Stale {
+				prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, cacheKey, prep.keyGen, bundle.Details)
+				castKey := fmt.Sprintf("people_all:%s:characters", scopeKey)
+				crewKey := fmt.Sprintf("people_all:%s:staff", scopeKey)
+				epsKey := fmt.Sprintf("episodes:%s:all", scopeKey)
+				_, _, cEpoch, cScopeGen, cKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("anidb", scopeKey, castKey)
+				if cEpoch == prep.providerEpoch && cScopeGen == prep.scopeGen {
+					prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, castKey, cKeyGen, bundle.Cast)
+				}
+				_, _, sEpoch, sScopeGen, sKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("anidb", scopeKey, crewKey)
+				if sEpoch == prep.providerEpoch && sScopeGen == prep.scopeGen {
+					prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, crewKey, sKeyGen, bundle.Crew)
+				}
+				_, _, eEpoch, eScopeGen, eKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("anidb", scopeKey, epsKey)
+				if eEpoch == prep.providerEpoch && eScopeGen == prep.scopeGen {
+					prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, epsKey, eKeyGen, bundle.Episodes)
+				}
+			}
+			return bundle.Details, nil
+		})
+		if err != nil {
+			if pe, ok := err.(*ProviderError); ok && pe.Provider == "" {
+				pe.Provider = displayProvider
+			}
+			return ShowDetails{}, err
+		}
+		return raw.(ShowDetails), nil
+	}
 
 	if providerKey == "omdb" {
 		prep, prepErr := s.prepareOMDbShowCall(legacyCredential, "show details", canonicalID, scopeKey, cacheKey, forceRefresh, true)
@@ -1118,6 +1168,44 @@ func (s *Service) LoadShowEpisodesPageWithCredential(ctx context.Context, provid
 		}
 		return sliceTVDBShowEpisodesPage(canonicalID, season, page, orderData), nil
 	}
+	if providerKey == "anidb" {
+		_, canonicalID, err := validateAniDBShowID(id, "show episodes")
+		if err != nil || (season != 0 && season != 1) || page < 1 || page > 100 {
+			return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "AniDB", Operation: "show episodes", Err: fmt.Errorf("invalid AniDB episodes request")}
+		}
+		scopeKey := "anidb:" + canonicalID
+		epsCacheKey := fmt.Sprintf("episodes:%s:all", scopeKey)
+		prep, prepErr := s.prepareAniDBShowCall(legacyCredential, "show episodes", canonicalID, scopeKey, epsCacheKey, forceRefresh, false)
+		if prepErr != nil {
+			return ShowEpisodes{}, prepErr
+		}
+		var bundleEps aniDBShowEpisodesBundle
+		if prep.hit {
+			bundleEps = prep.cached.(aniDBShowEpisodesBundle)
+		} else {
+			flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", epsCacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+			raw, err := prep.flights.DoFor(ctx, flightKey, "AniDB", "show episodes", func(callCtx context.Context) (any, error) {
+				bundle, err := s.newAniDBAdapter().loadShowBundleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+				if err != nil {
+					return aniDBShowEpisodesBundle{}, err
+				}
+				if !bundle.Stale {
+					prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, epsCacheKey, prep.keyGen, bundle.Episodes)
+					detKey := "details:" + scopeKey
+					_, _, dEpoch, dScopeGen, dKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("anidb", scopeKey, detKey)
+					if dEpoch == prep.providerEpoch && dScopeGen == prep.scopeGen {
+						prep.cache.SetIfGenerationsAndEpoch("anidb", prep.providerEpoch, scopeKey, prep.scopeGen, detKey, dKeyGen, bundle.Details)
+					}
+				}
+				return bundle.Episodes, nil
+			})
+			if err != nil {
+				return ShowEpisodes{}, err
+			}
+			bundleEps = raw.(aniDBShowEpisodesBundle)
+		}
+		return sliceAniDBShowEpisodesPage(canonicalID, season, page, bundleEps), nil
+	}
 	if providerKey != "kitsu" {
 		if providerKey == "tvmaze" || providerKey == "themoviedb" || providerKey == "omdb" {
 			if page < 1 {
@@ -1176,7 +1264,7 @@ func (s *Service) LoadShowEpisodesPageWithCredential(ctx context.Context, provid
 
 func (s *Service) LoadShowEpisodesWithCredential(ctx context.Context, providerName, id, seasonID string, season int, legacyCredential string, forceRefresh bool) (ShowEpisodes, error) {
 	providerKey := normalizeProviderName(providerName)
-	if providerKey == "kitsu" || providerKey == "thetvdb" {
+	if providerKey == "kitsu" || providerKey == "thetvdb" || providerKey == "anidb" {
 		return s.LoadShowEpisodesPageWithCredential(ctx, providerName, id, seasonID, season, 1, legacyCredential, forceRefresh)
 	}
 	if providerKey == "omdb" {

@@ -222,15 +222,21 @@ export function ShowDetailsEpisodesTab({
     const isKitsu = details.provider.toLowerCase() === "kitsu";
     const isTVDB = details.provider.toLowerCase() === "thetvdb";
     const isOMDb = details.provider.toLowerCase() === "omdb";
-    const isPaginatedEpisodes = isKitsu || isTVDB;
+    const isAniDB = details.provider.toLowerCase() === "anidb";
+    const isPaginatedEpisodes = isKitsu || isTVDB || isAniDB;
     const malEntryUrl = safeShowHttpsUrl(details.url);
     const providerEntryUrl = safeShowHttpsUrl(details.url);
     const nativeEpisodes = episodesState?.items ?? [];
     const totalPaginatedEpisodes = isTVDB
       ? Number(episodesState?.total || 0)
-      : details.episodes && details.episodes > 0
-        ? details.episodes
-        : Number(episodesState?.total || 0);
+      : isAniDB
+        ? Number(episodesState?.total || 0) ||
+          (selectedSeason === 0
+            ? Number(details.specialsCount || 0)
+            : Number(details.episodes || 0))
+        : details.episodes && details.episodes > 0
+          ? details.episodes
+          : Number(episodesState?.total || 0);
     const nextEpisodePage = isPaginatedEpisodes
       ? nextEpisodesPageToLoad(episodesState)
       : null;
@@ -238,8 +244,23 @@ export function ShowDetailsEpisodesTab({
       isPaginatedEpisodes &&
       hasReachedEpisodesPageLimit(episodesState, totalPaginatedEpisodes);
 
-    const nativeEpisodeCountText =
-      isKitsu && !activeSeasonSummary
+    const nativeEpisodeCountText = isAniDB
+      ? selectedSeason === 0
+        ? Number(episodesState?.total || 0) > 0
+          ? String(episodesState?.total ?? 0)
+          : Number(details.specialsCount || 0) > 0
+            ? String(details.specialsCount)
+            : episodesState?.status === "ready"
+              ? String(nativeEpisodes.length)
+              : "Unavailable"
+        : details.episodes && details.episodes > 0
+          ? String(details.episodes)
+          : Number(episodesState?.total || 0) > 0
+            ? String(episodesState?.total ?? 0)
+            : episodesState?.status === "ready"
+              ? String(nativeEpisodes.length)
+              : "Unknown"
+      : isKitsu && !activeSeasonSummary
         ? totalPaginatedEpisodes > 0
           ? String(totalPaginatedEpisodes)
           : episodesState?.status === "ready"
@@ -266,11 +287,15 @@ export function ShowDetailsEpisodesTab({
                 undefined,
                 episodesRequestExpected,
               );
-    const seasonTitle = activeSeasonSummary?.name?.trim()
-      ? activeSeasonSummary.name
-      : selectedSeason > 0
-        ? `Season ${selectedSeason}`
-        : "Episodes";
+    const seasonTitle = isAniDB
+      ? selectedSeason === 0
+        ? "Specials"
+        : "Episodes"
+      : activeSeasonSummary?.name?.trim()
+        ? activeSeasonSummary.name
+        : selectedSeason > 0
+          ? `Season ${selectedSeason}`
+          : "Episodes";
     const seasonAired = formatDateRange(
       activeSeasonSummary?.premiereDate,
       activeSeasonSummary?.endDate,
@@ -337,6 +362,59 @@ export function ShowDetailsEpisodesTab({
                 className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)] peer-disabled:opacity-55"
               />
             </div>
+          </div>
+        ) : null}
+
+        {isAniDB &&
+        seasons.length === 0 &&
+        (details.specialsCount ?? 0) > 0 &&
+        details.attribution?.sections?.episodes?.note !== "specials-only" ? (
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="tablist"
+            aria-label="Select release episodes"
+          >
+            {[
+              {
+                season: 1,
+                label: "Episodes",
+                count:
+                  details.episodes && details.episodes > 0
+                    ? details.episodes
+                    : Number(
+                        episodesBySeason?.[showEpisodesSeasonCacheKey("", 1)]
+                          ?.total || 0,
+                      ),
+              },
+              {
+                season: 0,
+                label: "Specials",
+                count: details.specialsCount ?? 0,
+              },
+            ].map((item) => {
+              const active = item.season === selectedSeason;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSelectSeason?.(item.season)}
+                  className={`inline-flex! h-[30px]! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
+                    active
+                      ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]! text-[var(--text)]!"
+                      : "border-[var(--border)]! bg-[var(--surface)]! text-[var(--secondary)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {item.count > 0 ? (
+                    <span className="text-[10.5px] text-[var(--muted)]">
+                      ({item.count})
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
         ) : null}
 
@@ -409,9 +487,11 @@ export function ShowDetailsEpisodesTab({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex flex-col gap-0.5">
               <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
-                {!episodesSupported || seasonTitle === "Episodes"
-                  ? "Total Episodes"
-                  : `${seasonTitle} Episodes`}
+                {isAniDB && selectedSeason === 0
+                  ? "Total Specials"
+                  : !episodesSupported || seasonTitle === "Episodes"
+                    ? "Total Episodes"
+                    : `${seasonTitle} Episodes`}
               </span>
               <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
                 {nativeEpisodeCountText}
@@ -551,15 +631,21 @@ export function ShowDetailsEpisodesTab({
               {nativeEpisodes.map((ep, idx) => {
                 const thumbUrl = safeShowHttpsUrl(ep.thumbnail);
                 const epUrl = safeShowHttpsUrl(ep.url);
-                const { badge, canonicalLabel } = resolveEpisodeGroupCardBadges(
-                  {
-                    episode: ep,
-                    selectedSeason,
-                    hasActiveEpisodeGroup,
-                    originalSeasons,
-                    canonicalDisplayMap,
-                  },
-                );
+                const groupBadges = resolveEpisodeGroupCardBadges({
+                  episode: ep,
+                  selectedSeason,
+                  hasActiveEpisodeGroup,
+                  originalSeasons,
+                  canonicalDisplayMap,
+                });
+                const badge = isAniDB
+                  ? ep.type === "special" || ep.season === 0
+                    ? `S${ep.number}`
+                    : `EP ${ep.number}`
+                  : groupBadges.badge;
+                const canonicalLabel = isAniDB
+                  ? ""
+                  : groupBadges.canonicalLabel;
                 const airDateText = ep.airDate
                   ? formatDisplayDate(ep.airDate)
                   : ep.airingAt

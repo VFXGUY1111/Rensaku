@@ -25,6 +25,7 @@ type SidebarMetadataControlsProps = {
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
   omdbCredentialEpoch?: number;
+  anidbCredentialEpoch?: number;
   applyingHit: Hit | null;
   loadingTitles: boolean;
   loadingElapsedSeconds: number;
@@ -59,6 +60,7 @@ export function SidebarMetadataControls({
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
   omdbCredentialEpoch = 0,
+  anidbCredentialEpoch = 0,
   applyingHit,
   loadingTitles,
   loadingElapsedSeconds,
@@ -148,6 +150,7 @@ export function SidebarMetadataControls({
         malCredentialEpoch={malCredentialEpoch}
         tvdbCredentialEpoch={tvdbCredentialEpoch}
         omdbCredentialEpoch={omdbCredentialEpoch}
+        anidbCredentialEpoch={anidbCredentialEpoch}
         onOpenProviderSettings={onOpenProviderSettings}
         onChange={onSelectedMetadataChange}
       />
