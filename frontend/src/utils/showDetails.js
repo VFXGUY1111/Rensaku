@@ -47,9 +47,71 @@ const MONTHS_SHORT = [
 
 const COUNTRY_NAMES = {
   JP: "Japan",
+  JPN: "Japan",
   KR: "South Korea",
+  KOR: "South Korea",
   CN: "China",
+  CHN: "China",
   TW: "Taiwan",
+  TWN: "Taiwan",
+  US: "United States",
+  USA: "United States",
+  GB: "United Kingdom",
+  GBR: "United Kingdom",
+  CA: "Canada",
+  CAN: "Canada",
+  AU: "Australia",
+  AUS: "Australia",
+  DE: "Germany",
+  DEU: "Germany",
+  FR: "France",
+  FRA: "France",
+  IT: "Italy",
+  ITA: "Italy",
+  ES: "Spain",
+  ESP: "Spain",
+  BR: "Brazil",
+  BRA: "Brazil",
+  MX: "Mexico",
+  MEX: "Mexico",
+  IN: "India",
+  IND: "India",
+  RU: "Russia",
+  RUS: "Russia",
+  SE: "Sweden",
+  SWE: "Sweden",
+  NO: "Norway",
+  NOR: "Norway",
+  DK: "Denmark",
+  DNK: "Denmark",
+  NL: "Netherlands",
+  NLD: "Netherlands",
+  BE: "Belgium",
+  BEL: "Belgium",
+  IE: "Ireland",
+  IRL: "Ireland",
+  NZ: "New Zealand",
+  NZL: "New Zealand",
+  SG: "Singapore",
+  SGP: "Singapore",
+  HK: "Hong Kong",
+  HKG: "Hong Kong",
+  TH: "Thailand",
+  THA: "Thailand",
+  PH: "Philippines",
+  PHL: "Philippines",
+  ID: "Indonesia",
+  IDN: "Indonesia",
+  PL: "Poland",
+  POL: "Poland",
+  CZ: "Czechia",
+  CZE: "Czechia",
+  TR: "Turkey",
+  TUR: "Turkey",
+  IL: "Israel",
+  ISR: "Israel",
+  ZA: "South Africa",
+  ZAF: "South Africa",
 };
 
 const WATCH_STATUS_LABELS = {
@@ -897,6 +959,14 @@ export function showSectionSupported(details, sectionKey) {
       sectionKey === "statistics"
     );
   }
+  if (provider === "thetvdb") {
+    return (
+      sectionKey === "overview" ||
+      sectionKey === "episodes" ||
+      sectionKey === "characters" ||
+      sectionKey === "staff"
+    );
+  }
   return sectionKey === "overview" || sectionKey === "episodes";
 }
 
@@ -1702,10 +1772,11 @@ export function isShowDetailsSupportedForHit(selectedHit, providers = []) {
       providerName === "tvmaze" ||
       providerName === "themoviedb" ||
       providerName === "myanimelist" ||
-      providerName === "kitsu";
+      providerName === "kitsu" ||
+      providerName === "thetvdb";
   }
   if (!supported) return false;
-  if (providerName === "themoviedb") {
+  if (providerName === "themoviedb" || providerName === "thetvdb") {
     const mediaType = String(selectedHit?.mediaType || "")
       .trim()
       .toLowerCase();
@@ -1753,10 +1824,11 @@ export function canAcceptShowDetailsResponse({
   if (!responseRequestId || activeRequestId !== responseRequestId) {
     return false;
   }
+  const providerLower = String(provider || "")
+    .trim()
+    .toLowerCase();
   if (
-    String(provider || "")
-      .trim()
-      .toLowerCase() === "myanimelist" &&
+    (providerLower === "myanimelist" || providerLower === "thetvdb") &&
     activeCredentialEpoch !== responseCredentialEpoch
   ) {
     return false;
@@ -1848,7 +1920,9 @@ export function classifyShowDetailsError(rawError, providerName = "") {
       ? "Client ID"
       : providerLower === "themoviedb"
         ? "API token or key"
-        : "API credential";
+        : providerLower === "thetvdb"
+          ? "API key"
+          : "API credential";
 
   if (
     lower.includes("missing_credentials") ||

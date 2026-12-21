@@ -836,6 +836,13 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 		}
 		canonicalID = strconv.Itoa(number)
 		displayProvider = "Kitsu"
+	case "thetvdb":
+		number, err := strconv.Atoi(strings.TrimSpace(id))
+		if err != nil || number <= 0 {
+			return ShowDetails{}, &ProviderError{Code: ErrorBadResponse, Provider: "TheTVDB", Operation: "show details", Err: fmt.Errorf("invalid TheTVDB series ID")}
+		}
+		canonicalID = strconv.Itoa(number)
+		displayProvider = "TheTVDB"
 	default:
 		return ShowDetails{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show details"}
 	}
@@ -906,6 +913,42 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 	scopeKey := providerKey + ":" + canonicalID
 	cacheKey := "details:" + scopeKey
 	countsKey := "seasoncounts:" + scopeKey
+
+	if providerKey == "thetvdb" {
+		prep, prepErr := s.prepareTVDBShowCall(legacyCredential, "show details", canonicalID, scopeKey, cacheKey, forceRefresh, true)
+		if prepErr != nil {
+			return ShowDetails{}, prepErr
+		}
+		if prep.hit {
+			return prep.cached.(ShowDetails), nil
+		}
+		flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", cacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
+			res, cast, crew, err := s.newTVDBAdapter().loadShowDetailsAndPeopleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+			if err != nil {
+				return ShowDetails{}, err
+			}
+			prep.cache.SetIfGenerationsAndEpoch("thetvdb", prep.providerEpoch, scopeKey, prep.scopeGen, cacheKey, prep.keyGen, res)
+			castKey := fmt.Sprintf("people_all:%s:characters", scopeKey)
+			crewKey := fmt.Sprintf("people_all:%s:staff", scopeKey)
+			_, _, cEpoch, cScopeGen, cKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("thetvdb", scopeKey, castKey)
+			if cEpoch == prep.providerEpoch && cScopeGen == prep.scopeGen {
+				prep.cache.SetIfGenerationsAndEpoch("thetvdb", prep.providerEpoch, scopeKey, prep.scopeGen, castKey, cKeyGen, cast)
+			}
+			_, _, sEpoch, sScopeGen, sKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("thetvdb", scopeKey, crewKey)
+			if sEpoch == prep.providerEpoch && sScopeGen == prep.scopeGen {
+				prep.cache.SetIfGenerationsAndEpoch("thetvdb", prep.providerEpoch, scopeKey, prep.scopeGen, crewKey, sKeyGen, crew)
+			}
+			return res, nil
+		})
+		if err != nil {
+			if pe, ok := err.(*ProviderError); ok && pe.Provider == "" {
+				pe.Provider = displayProvider
+			}
+			return ShowDetails{}, err
+		}
+		return raw.(ShowDetails), nil
+	}
 
 	if providerKey == "themoviedb" {
 		prep, prepErr := s.prepareTMDBShowCall(legacyCredential, "show details", canonicalID, scopeKey, cacheKey, forceRefresh, true)
@@ -1000,6 +1043,38 @@ func (s *Service) LoadShowEpisodesPage(ctx context.Context, providerName, id, se
 
 func (s *Service) LoadShowEpisodesPageWithCredential(ctx context.Context, providerName, id, seasonID string, season, page int, legacyCredential string, forceRefresh bool) (ShowEpisodes, error) {
 	providerKey := normalizeProviderName(providerName)
+	if providerKey == "thetvdb" {
+		number, err := strconv.Atoi(strings.TrimSpace(id))
+		if err != nil || number <= 0 || season < 0 || page < 1 || page > 100 {
+			return ShowEpisodes{}, &ProviderError{Code: ErrorBadResponse, Provider: "TheTVDB", Operation: "show episodes", Err: fmt.Errorf("invalid TheTVDB episodes request")}
+		}
+		canonicalID := strconv.Itoa(number)
+		scopeKey := "thetvdb:" + canonicalID
+		orderCacheKey := fmt.Sprintf("episodes:%s:order:official", scopeKey)
+		prep, prepErr := s.prepareTVDBShowCall(legacyCredential, "show episodes", canonicalID, scopeKey, orderCacheKey, forceRefresh, false)
+		if prepErr != nil {
+			return ShowEpisodes{}, prepErr
+		}
+		var orderData tvdbShowOrderEpisodes
+		if prep.hit {
+			orderData = prep.cached.(tvdbShowOrderEpisodes)
+		} else {
+			flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", orderCacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+			raw, err := prep.flights.DoFor(ctx, flightKey, "TheTVDB", "show episodes", func(callCtx context.Context) (any, error) {
+				res, err := s.newTVDBAdapter().loadOfficialEpisodesOrderWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+				if err != nil {
+					return tvdbShowOrderEpisodes{}, err
+				}
+				prep.cache.SetIfGenerationsAndEpoch("thetvdb", prep.providerEpoch, scopeKey, prep.scopeGen, orderCacheKey, prep.keyGen, res)
+				return res, nil
+			})
+			if err != nil {
+				return ShowEpisodes{}, err
+			}
+			orderData = raw.(tvdbShowOrderEpisodes)
+		}
+		return sliceTVDBShowEpisodesPage(canonicalID, season, page, orderData), nil
+	}
 	if providerKey != "kitsu" {
 		if providerKey == "tvmaze" || providerKey == "themoviedb" {
 			if page < 1 {
@@ -1058,7 +1133,7 @@ func (s *Service) LoadShowEpisodesPageWithCredential(ctx context.Context, provid
 
 func (s *Service) LoadShowEpisodesWithCredential(ctx context.Context, providerName, id, seasonID string, season int, legacyCredential string, forceRefresh bool) (ShowEpisodes, error) {
 	providerKey := normalizeProviderName(providerName)
-	if providerKey == "kitsu" {
+	if providerKey == "kitsu" || providerKey == "thetvdb" {
 		return s.LoadShowEpisodesPageWithCredential(ctx, providerName, id, seasonID, season, 1, legacyCredential, forceRefresh)
 	}
 	if providerKey != "tvmaze" && providerKey != "themoviedb" {

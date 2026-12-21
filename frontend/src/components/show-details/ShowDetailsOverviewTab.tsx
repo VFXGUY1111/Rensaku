@@ -283,7 +283,9 @@ export function ShowDetailsOverviewTab({
                     className="h-[58px]! w-[40px]!"
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    {s.name && !/^season\s+0*\d+\b/i.test(s.name.trim()) ? (
+                    {s.season > 0 &&
+                    s.name &&
+                    !/^season\s+0*\d+\b/i.test(s.name.trim()) ? (
                       <span className="text-[10px] font-[650] tracking-[0.06em] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))] uppercase">
                         Season {s.season}
                       </span>

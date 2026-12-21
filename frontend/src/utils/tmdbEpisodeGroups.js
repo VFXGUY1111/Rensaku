@@ -2874,7 +2874,7 @@ export function resolveEpisodeGroupCardBadges({
   originalSeasons = [],
   canonicalDisplayMap = null,
 } = {}) {
-  const rawSeason = Number(episode?.season || selectedSeason || 1);
+  const rawSeason = Number(episode?.season ?? selectedSeason ?? 1);
   const rawNumber = Number(episode?.number || 0);
   if (rawNumber <= 0) {
     return { badge: "Special", canonicalLabel: "" };

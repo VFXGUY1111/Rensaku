@@ -62,6 +62,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
   const isAniList = providerName.toLowerCase() === "anilist";
   const isMyAnimeList = providerName.toLowerCase() === "myanimelist";
   const isTMDB = providerName.toLowerCase() === "themoviedb";
+  const isTVDB = providerName.toLowerCase() === "thetvdb";
   const hasEndorsementInLicenseNote = /endorsed/i.test(
     details.attribution?.licenseNote || "",
   );
@@ -353,6 +354,16 @@ export function ShowDetailsSourcesTab({ details }: Props) {
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 TheMovieDB
+              </button>
+            ) : null}
+            {isTVDB ? (
+              <button
+                type="button"
+                onClick={() => BrowserOpenURL("https://thetvdb.com")}
+                className="sd-chip-btn"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                TheTVDB.com
               </button>
             ) : null}
             {malUrl ? (

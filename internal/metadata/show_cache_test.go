@@ -1522,3 +1522,147 @@ func TestKitsuOverlappingForceRefreshKeepsNewerETagAuthoritative(t *testing.T) {
 		t.Fatalf("expected 3 HTTP calls, got %d", calls.Load())
 	}
 }
+
+func TestTVDBCacheIsolationTokenReuseRotationAndRateGate(t *testing.T) {
+	oldStarted := make(chan struct{}, 1)
+	oldRelease := make(chan struct{})
+	closed := false
+	closeOld := func() {
+		if !closed {
+			closed = true
+			close(oldRelease)
+		}
+	}
+	defer closeOld()
+
+	var logins atomic.Int32
+	var extCalls atomic.Int32
+	var holdOld atomic.Bool
+	var mode429 atomic.Bool
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/login":
+			logins.Add(1)
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, "bad", http.StatusBadRequest)
+				return
+			}
+			switch body["apikey"] {
+			case "tvdb-key-1":
+				_, _ = w.Write([]byte(`{"data":{"token":"tok-k1"}}`))
+			case "tvdb-key-2":
+				_, _ = w.Write([]byte(`{"data":{"token":"tok-k2"}}`))
+			default:
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+			}
+		case "/series/42/extended":
+			if mode429.Load() {
+				w.Header().Set("Retry-After", "15")
+				http.Error(w, "rate limited", http.StatusTooManyRequests)
+				return
+			}
+			extCalls.Add(1)
+			if r.Header.Get("Authorization") == "Bearer tok-k1" {
+				if holdOld.Load() {
+					select {
+					case oldStarted <- struct{}{}:
+					default:
+					}
+					<-oldRelease
+				}
+				_, _ = w.Write([]byte(`{"data":{"id":42,"name":"TVDB Key1","slug":"show-42","characters":[{"id":1,"name":"Hero","peopleId":9,"peopleType":"Actor","personName":"Actor One"}]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"id":42,"name":"TVDB Key2","slug":"show-42","characters":[{"id":1,"name":"Hero","peopleId":9,"peopleType":"Actor","personName":"Actor Two"}]}}`))
+		case "/series/43/extended":
+			extCalls.Add(1)
+			_, _ = w.Write([]byte(`{"data":{"id":43,"name":"TVDB Show 43","slug":"show-43"}}`))
+		case "/shows/42":
+			_, _ = w.Write([]byte(`{"id":42,"name":"TVmaze 42","_embedded":{"seasons":[]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"data":{"Media":{"id":42,"title":{"english":"AniList 42"}}}}`))
+		}
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.tvdbURL = server.URL
+	svc.tvmazeURL = server.URL
+	svc.aniListURL = server.URL
+
+	d1, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-key-1", false)
+	if err != nil || d1.Title != "TVDB Key1" || logins.Load() != 1 || extCalls.Load() != 1 {
+		t.Fatalf("first load mismatch: %+v logins=%d ext=%d err=%v", d1, logins.Load(), extCalls.Load(), err)
+	}
+	if _, err := svc.LoadShowPeopleWithCredential(context.Background(), "TheTVDB", "42", "characters", 1, "tvdb-key-1", false); err != nil || extCalls.Load() != 1 {
+		t.Fatalf("expected backfilled cast cache hit, ext=%d err=%v", extCalls.Load(), err)
+	}
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "43", "tvdb-key-1", false); err != nil || logins.Load() != 1 || extCalls.Load() != 2 {
+		t.Fatalf("expected JWT reuse on show 43, logins=%d ext=%d err=%v", logins.Load(), extCalls.Load(), err)
+	}
+
+	tv, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false)
+	if err != nil || tv.Title != "TVmaze 42" {
+		t.Fatalf("TVmaze colliding ID failed: %+v err=%v", tv, err)
+	}
+	al, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false)
+	if err != nil || al.Title != "AniList 42" {
+		t.Fatalf("AniList colliding ID failed: %+v err=%v", al, err)
+	}
+
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-key-1", true); err != nil || extCalls.Load() != 3 {
+		t.Fatalf("forceRefresh show 42 failed: ext=%d err=%v", extCalls.Load(), err)
+	}
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "43", "tvdb-key-1", false); err != nil || extCalls.Load() != 3 {
+		t.Fatalf("show 43 should stay cached, ext=%d err=%v", extCalls.Load(), err)
+	}
+
+	holdOld.Store(true)
+	oldDone := make(chan error, 1)
+	go func() {
+		_, e := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-key-1", true)
+		oldDone <- e
+	}()
+	select {
+	case <-oldStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for in-flight old-key TVDB request")
+	}
+	holdOld.Store(false)
+	fresh, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-key-2", false)
+	if err != nil || fresh.Title != "TVDB Key2" {
+		t.Fatalf("expected rotated key-2 response, got %+v err=%v", fresh, err)
+	}
+	closeOld()
+	<-oldDone
+	cachedAfter, ok := svc.showCache.Get("details:thetvdb:42")
+	if !ok || cachedAfter.(ShowDetails).Title != "TVDB Key2" {
+		t.Fatalf("stale old-key flight overwrote newer cache: ok=%v val=%#v", ok, cachedAfter)
+	}
+	if svc.showCache.ProviderEpoch("thetvdb") != 1 {
+		t.Fatalf("expected providerEpoch=1 after key rotation, got %d", svc.showCache.ProviderEpoch("thetvdb"))
+	}
+
+	var pe *ProviderError
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "", false); !errors.As(err, &pe) || pe.Code != ErrorMissingCredentials {
+		t.Fatalf("expected ErrorMissingCredentials on cleared key, got %#v", err)
+	}
+	if _, ok := svc.showCache.Get("details:thetvdb:42"); ok || len(svc.tvdbTokens) != 0 {
+		t.Fatalf("expected cleared key to wipe TVDB cache and JWTs")
+	}
+
+	mode429.Store(true)
+	pe = nil
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-key-2", true); !errors.As(err, &pe) || pe.Code != ErrorRateLimited {
+		t.Fatalf("expected ErrorRateLimited, got %#v", err)
+	}
+	if _, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false); err != nil {
+		t.Fatalf("TVmaze blocked by TVDB gate: %v", err)
+	}
+	if _, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false); err != nil {
+		t.Fatalf("AniList blocked by TVDB gate: %v", err)
+	}
+}
