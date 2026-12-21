@@ -164,7 +164,7 @@ func (s *Service) LoadShowPeople(ctx context.Context, providerName, id, kind str
 
 func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName, id, kind string, page int, legacyCredential string, forceRefresh bool) (ShowPeople, error) {
 	providerKey := normalizeProviderName(providerName)
-	if providerKey != "anilist" && providerKey != "tvmaze" && providerKey != "themoviedb" && providerKey != "kitsu" {
+	if providerKey != "anilist" && providerKey != "tvmaze" && providerKey != "themoviedb" && providerKey != "kitsu" && providerKey != "thetvdb" {
 		return ShowPeople{}, &ProviderError{Code: ErrorUnsupported, Provider: providerName, Operation: "show people"}
 	}
 	displayProvider := "AniList"
@@ -175,6 +175,8 @@ func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName
 		displayProvider = "TheMovieDB"
 	case "kitsu":
 		displayProvider = "Kitsu"
+	case "thetvdb":
+		displayProvider = "TheTVDB"
 	}
 	number, err := strconv.Atoi(strings.TrimSpace(id))
 	if err != nil || number <= 0 || page < 1 || page > 100 || (kind != "characters" && kind != "staff") {
@@ -182,6 +184,42 @@ func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName
 	}
 	canonicalID := strconv.Itoa(number)
 	scopeKey := providerKey + ":" + canonicalID
+
+	if providerKey == "thetvdb" {
+		rawCacheKey := fmt.Sprintf("people_all:%s:%s", scopeKey, kind)
+		prep, prepErr := s.prepareTVDBShowCall(legacyCredential, "show people", canonicalID, scopeKey, rawCacheKey, forceRefresh, false)
+		if prepErr != nil {
+			return ShowPeople{}, prepErr
+		}
+		var allPeople []ShowPerson
+		if prep.hit {
+			allPeople = prep.cached.([]ShowPerson)
+		} else {
+			flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", rawCacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
+			raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show people", func(callCtx context.Context) (any, error) {
+				det, cast, crew, err := s.newTVDBAdapter(prep.credGen).loadShowDetailsAndPeopleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+				if err != nil {
+					return nil, err
+				}
+				detKey := "details:" + scopeKey
+				_, _, dEpoch, dScopeGen, dKeyGen := prep.cache.LookupOrSnapshotWithProviderEpoch("thetvdb", scopeKey, detKey)
+				if dEpoch == prep.providerEpoch && dScopeGen == prep.scopeGen {
+					prep.cache.SetIfGenerationsAndEpoch("thetvdb", prep.providerEpoch, scopeKey, prep.scopeGen, detKey, dKeyGen, det)
+				}
+				selected := cast
+				if kind == "staff" {
+					selected = crew
+				}
+				prep.cache.SetIfGenerationsAndEpoch("thetvdb", prep.providerEpoch, scopeKey, prep.scopeGen, rawCacheKey, prep.keyGen, selected)
+				return selected, nil
+			})
+			if err != nil {
+				return ShowPeople{}, err
+			}
+			allPeople = raw.([]ShowPerson)
+		}
+		return sliceShowPeoplePage(displayProvider, canonicalID, kind, page, tvdbPeoplePageSize, allPeople), nil
+	}
 
 	if providerKey == "themoviedb" {
 		rawCacheKey := fmt.Sprintf("people_all:%s:%s", scopeKey, kind)

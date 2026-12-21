@@ -3,6 +3,7 @@ package metadata
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -29,6 +30,10 @@ type Service struct {
 	malRefreshNonce  uint64
 	kitsuURL         string
 	kitsuETagCache   *kitsuConditionalCache
+	tvdbURL          string
+	tvdbCredBytes    []byte
+	tvdbCredGen      uint64
+	tvdbTokens       map[uint64]tvdbToken
 	artworkMu        sync.Mutex
 	artworkCache     *artworkSessionCache
 	artworkSem       chan struct{}
@@ -304,7 +309,7 @@ func (s *Service) ensureShowStateFor(providerName string) (*showSessionCache, *s
 	gate := s.showGates[key]
 	if gate == nil {
 		gate = newShowRateGate()
-		if key == "tvmaze" || key == "themoviedb" || key == "kitsu" {
+		if key == "tvmaze" || key == "themoviedb" || key == "kitsu" || key == "thetvdb" {
 			gate.defaultCooldown = 10 * time.Second
 		}
 		s.showGates[key] = gate
@@ -352,6 +357,150 @@ func (s *Service) newKitsuAdapter() *Kitsu {
 		return newKitsuWithBaseURL(s.client, s.kitsuURL)
 	}
 	return NewKitsu(s.client)
+}
+
+func (s *Service) newTVDBAdapter(credGen uint64) *TVDB {
+	var p *TVDB
+	if strings.TrimSpace(s.tvdbURL) != "" {
+		p = newTVDBWithBaseURL(s.client, s.tvdbURL)
+	} else {
+		p = NewTVDB(s.client)
+	}
+	p.tokenStore = &tvdbTokenStore{
+		get: func() (string, bool) {
+			s.showMu.Lock()
+			defer s.showMu.Unlock()
+			if credGen == 0 || s.tvdbCredGen != credGen || s.tvdbTokens == nil {
+				return "", false
+			}
+			tok, ok := s.tvdbTokens[credGen]
+			if !ok || !time.Now().Before(tok.expiresAt) {
+				return "", false
+			}
+			return tok.value, true
+		},
+		set: func(token string, expiresAt time.Time) {
+			s.showMu.Lock()
+			defer s.showMu.Unlock()
+			if credGen == 0 || s.tvdbCredGen != credGen || len(s.tvdbCredBytes) == 0 {
+				return
+			}
+			if s.tvdbTokens == nil {
+				s.tvdbTokens = make(map[uint64]tvdbToken)
+			}
+			s.tvdbTokens[credGen] = tvdbToken{value: token, expiresAt: expiresAt}
+		},
+		del: func() {
+			s.showMu.Lock()
+			defer s.showMu.Unlock()
+			if credGen == 0 || s.tvdbCredGen != credGen {
+				return
+			}
+			delete(s.tvdbTokens, credGen)
+		},
+	}
+	return p
+}
+
+func (s *Service) prepareTVDBShowCall(
+	legacyCredential string,
+	operation string,
+	canonicalID string,
+	scopeKey string,
+	cacheKey string,
+	forceRefresh bool,
+	invalidateWholeShow bool,
+) (tmdbPreparedCall, error) {
+	return s.prepareTVDBShowCallWithCredentials(
+		CredentialsFromLegacy("TheTVDB", strings.TrimSpace(legacyCredential)),
+		operation, canonicalID, scopeKey, cacheKey, forceRefresh, invalidateWholeShow,
+	)
+}
+
+func (s *Service) prepareTVDBShowCallWithCredentials(
+	creds Credentials,
+	operation string,
+	canonicalID string,
+	scopeKey string,
+	cacheKey string,
+	forceRefresh bool,
+	invalidateWholeShow bool,
+) (tmdbPreparedCall, error) {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+
+	if s.showCache == nil {
+		s.showCache = newShowSessionCache()
+	}
+	if s.showGates == nil {
+		s.showGates = make(map[string]*showRateGate)
+	}
+	gate := s.showGates["thetvdb"]
+	if gate == nil {
+		gate = newShowRateGate()
+		gate.defaultCooldown = 10 * time.Second
+		s.showGates["thetvdb"] = gate
+	}
+	if s.showFlights == nil {
+		s.showFlights = newShowFlightGroup()
+	}
+
+	if strings.TrimSpace(creds.APIKey) == "" {
+		if len(s.tvdbCredBytes) > 0 {
+			s.showCache.InvalidateProvider("thetvdb")
+			s.tvdbTokens = nil
+			zeroBytes(s.tvdbCredBytes)
+			s.tvdbCredBytes = nil
+			s.tvdbCredGen++
+		}
+		return tmdbPreparedCall{}, &ProviderError{
+			Code:      ErrorMissingCredentials,
+			Provider:  "TheTVDB",
+			Operation: operation,
+			Err:       fmt.Errorf("API key is required"),
+		}
+	}
+
+	credBytes := tvdbCredentialBytes(creds)
+	if len(s.tvdbCredBytes) == 0 {
+		s.tvdbCredGen++
+		s.tvdbCredBytes = credBytes
+	} else if subtle.ConstantTimeCompare(s.tvdbCredBytes, credBytes) != 1 {
+		s.showCache.InvalidateProvider("thetvdb")
+		s.tvdbTokens = nil
+		zeroBytes(s.tvdbCredBytes)
+		s.tvdbCredGen++
+		s.tvdbCredBytes = credBytes
+	} else {
+		zeroBytes(credBytes)
+	}
+
+	var cached any
+	var hit bool
+	var providerEpoch, scopeGen, keyGen uint64
+	if forceRefresh {
+		if invalidateWholeShow {
+			scopeGen, keyGen = s.showCache.InvalidateShow("thetvdb", canonicalID)
+		} else {
+			scopeGen, keyGen = s.showCache.InvalidateKeyAndSnapshot(scopeKey, cacheKey)
+		}
+		providerEpoch = s.showCache.ProviderEpoch("thetvdb")
+	} else {
+		cached, hit, providerEpoch, scopeGen, keyGen = s.showCache.LookupOrSnapshotWithProviderEpoch("thetvdb", scopeKey, cacheKey)
+	}
+
+	return tmdbPreparedCall{
+		creds:         creds,
+		cache:         s.showCache,
+		gate:          gate,
+		flights:       s.showFlights,
+		cached:        cached,
+		hit:           hit,
+		providerEpoch: providerEpoch,
+		scopeGen:      scopeGen,
+		keyGen:        keyGen,
+		credGen:       s.tvdbCredGen,
+	}, nil
 }
 
 type kitsuPreparedCall struct {
@@ -468,6 +617,7 @@ type tmdbPreparedCall struct {
 	providerEpoch uint64
 	scopeGen      uint64
 	keyGen        uint64
+	credGen       uint64
 	hasDetails    bool
 	details       ShowDetails
 }

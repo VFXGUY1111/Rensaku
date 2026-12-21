@@ -185,7 +185,7 @@ func TestShowDetailsRejectsInvalidMismatchedAndUnsupportedProviders(t *testing.T
 
 	svc := NewService(server.Client())
 	svc.aniListURL = server.URL
-	for _, provider := range []string{"TheTVDB", "OMDb", "AniDB", ""} {
+	for _, provider := range []string{"OMDb", "AniDB", ""} {
 		_, err := svc.LoadShowDetails(context.Background(), provider, "42", false)
 		var pe *ProviderError
 		if !errors.As(err, &pe) || pe.Code != ErrorUnsupported {

@@ -121,6 +121,7 @@ export function ShowDetailsDialog({
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
   malCredentialEpoch = 0,
+  tvdbCredentialEpoch = 0,
   onOpenProviderSettings,
 }: {
   open: boolean;
@@ -131,6 +132,7 @@ export function ShowDetailsDialog({
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
   malCredentialEpoch?: number;
+  tvdbCredentialEpoch?: number;
   onOpenProviderSettings?: (credential: CredentialKey) => void;
 }) {
   const [navStack, setNavStack] = useState<ProviderShowNavEntry[]>(() =>
@@ -194,6 +196,10 @@ export function ShowDetailsDialog({
   const malCredentialEpochRef = useRef<number>(malCredentialEpoch);
   malCredentialEpochRef.current = malCredentialEpoch;
   const prevMalCredentialEpochRef = useRef<number>(malCredentialEpoch);
+  const tvdbCredentialEpochRef = useRef<number>(tvdbCredentialEpoch);
+  tvdbCredentialEpochRef.current = tvdbCredentialEpoch;
+  const prevTvdbCredentialEpochRef = useRef<number>(tvdbCredentialEpoch);
+  const specialsSelectedRef = useRef<boolean>(false);
 
   const activeEntry = useMemo(
     () =>
@@ -235,7 +241,14 @@ export function ShowDetailsDialog({
       }
 
       const reqId = ++requestCounterRef.current;
-      const capturedMalEpoch = malCredentialEpochRef.current;
+      const targetLower = targetProvider.toLowerCase();
+      const activeEpochFor = (pName: string) => {
+        const pl = pName.toLowerCase();
+        if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
+        if (pl === "myanimelist") return malCredentialEpochRef.current;
+        return 0;
+      };
+      const capturedEpoch = activeEpochFor(targetLower);
       const base =
         existing ??
         createEmptyProviderShowEntry<
@@ -287,8 +300,8 @@ export function ShowDetailsDialog({
               activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
               responseRequestId: reqId,
               provider: targetProvider,
-              activeCredentialEpoch: malCredentialEpochRef.current,
-              responseCredentialEpoch: capturedMalEpoch,
+              activeCredentialEpoch: activeEpochFor(targetProvider),
+              responseCredentialEpoch: capturedEpoch,
             })
           ) {
             return;
@@ -302,8 +315,8 @@ export function ShowDetailsDialog({
                 activeRequestId: cur.detailsRequestId,
                 responseRequestId: reqId,
                 provider: targetProvider,
-                activeCredentialEpoch: malCredentialEpochRef.current,
-                responseCredentialEpoch: capturedMalEpoch,
+                activeCredentialEpoch: activeEpochFor(targetProvider),
+                responseCredentialEpoch: capturedEpoch,
               })
             ) {
               return prev;
@@ -357,8 +370,8 @@ export function ShowDetailsDialog({
               activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
               responseRequestId: reqId,
               provider: targetProvider,
-              activeCredentialEpoch: malCredentialEpochRef.current,
-              responseCredentialEpoch: capturedMalEpoch,
+              activeCredentialEpoch: activeEpochFor(targetProvider),
+              responseCredentialEpoch: capturedEpoch,
             })
           ) {
             setNavStack((prev) =>
@@ -379,8 +392,8 @@ export function ShowDetailsDialog({
               activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
               responseRequestId: reqId,
               provider: targetProvider,
-              activeCredentialEpoch: malCredentialEpochRef.current,
-              responseCredentialEpoch: capturedMalEpoch,
+              activeCredentialEpoch: activeEpochFor(targetProvider),
+              responseCredentialEpoch: capturedEpoch,
             })
           ) {
             return;
@@ -395,8 +408,8 @@ export function ShowDetailsDialog({
                 activeRequestId: cur.detailsRequestId,
                 responseRequestId: reqId,
                 provider: targetProvider,
-                activeCredentialEpoch: malCredentialEpochRef.current,
-                responseCredentialEpoch: capturedMalEpoch,
+                activeCredentialEpoch: activeEpochFor(targetProvider),
+                responseCredentialEpoch: capturedEpoch,
               })
             ) {
               return prev;
@@ -426,6 +439,7 @@ export function ShowDetailsDialog({
       const targetKey = showEntryKey(targetProvider, targetId);
       if (!targetKey || !targetId || page < 1) return;
       const reqId = ++requestCounterRef.current;
+      const capturedTvdbEpoch = tvdbCredentialEpochRef.current;
 
       setEntries((prev) => {
         const base =
@@ -447,7 +461,13 @@ export function ShowDetailsDialog({
       void api
         .showPeople(targetProvider, targetId, kind, page, forceRefresh)
         .then((result) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || !openRef.current) return;
+          if (
+            targetProvider.toLowerCase() === "thetvdb" &&
+            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
+          ) {
+            return;
+          }
           setEntries((prev) => {
             const cur = prev[targetKey];
             if (!cur) return prev;
@@ -470,7 +490,13 @@ export function ShowDetailsDialog({
           });
         })
         .catch((reason: unknown) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || !openRef.current) return;
+          if (
+            targetProvider.toLowerCase() === "thetvdb" &&
+            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
+          ) {
+            return;
+          }
           const errText = messageFromError(reason);
           setEntries((prev) => {
             const cur = prev[targetKey];
@@ -503,6 +529,7 @@ export function ShowDetailsDialog({
       if (!targetKey || !targetId || seasonNumber < 0 || page < 1) return;
       const seasonKey = showEpisodesSeasonCacheKey("", seasonNumber);
       const reqId = ++requestCounterRef.current;
+      const capturedTvdbEpoch = tvdbCredentialEpochRef.current;
 
       setEntries((prev) => {
         const base =
@@ -531,7 +558,8 @@ export function ShowDetailsDialog({
       let epRequest: Promise<metadata.ShowEpisodes> | undefined;
       try {
         epRequest =
-          targetProvider.toLowerCase() === "kitsu"
+          targetProvider.toLowerCase() === "kitsu" ||
+          targetProvider.toLowerCase() === "thetvdb"
             ? api.showEpisodesPage(
                 targetProvider,
                 targetId,
@@ -576,7 +604,13 @@ export function ShowDetailsDialog({
       }
       void epRequest
         .then((result) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || !openRef.current) return;
+          if (
+            targetProvider.toLowerCase() === "thetvdb" &&
+            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
+          ) {
+            return;
+          }
           setEntries((prev) => {
             const cur = prev[targetKey];
             const existingSeason = cur?.episodesBySeason?.[seasonKey];
@@ -604,7 +638,13 @@ export function ShowDetailsDialog({
           });
         })
         .catch((reason: unknown) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || !openRef.current) return;
+          if (
+            targetProvider.toLowerCase() === "thetvdb" &&
+            tvdbCredentialEpochRef.current !== capturedTvdbEpoch
+          ) {
+            return;
+          }
           const errText = messageFromError(reason);
           setEntries((prev) => {
             const cur = prev[targetKey];
@@ -660,14 +700,18 @@ export function ShowDetailsDialog({
       requestCounterRef.current += 1;
       episodeGroupRequestRef.current += 1;
       inFlightGroupRef.current = null;
+      specialsSelectedRef.current = false;
       if (activeKey) cancelActivePeople(activeKey);
       const nextEntries = pruneUnloadedShowErrors(
         clearShowEntriesForProvider(
           clearShowEntriesForProvider(
-            clearAllTMDBShowEntries(entriesRef.current),
-            "myanimelist",
+            clearShowEntriesForProvider(
+              clearAllTMDBShowEntries(entriesRef.current),
+              "myanimelist",
+            ),
+            "kitsu",
           ),
-          "kitsu",
+          "thetvdb",
         ),
       );
       entriesRef.current = nextEntries;
@@ -675,10 +719,13 @@ export function ShowDetailsDialog({
         pruneUnloadedShowErrors(
           clearShowEntriesForProvider(
             clearShowEntriesForProvider(
-              clearAllTMDBShowEntries(prev),
-              "myanimelist",
+              clearShowEntriesForProvider(
+                clearAllTMDBShowEntries(prev),
+                "myanimelist",
+              ),
+              "kitsu",
             ),
-            "kitsu",
+            "thetvdb",
           ),
         ),
       );
@@ -694,6 +741,7 @@ export function ShowDetailsDialog({
     if (justOpened || rootChangedWhileOpen) {
       episodeGroupRequestRef.current += 1;
       inFlightGroupRef.current = null;
+      specialsSelectedRef.current = false;
       setNavStack(id ? [{ provider, id, title }] : []);
       setTab("overview");
       setSelectedEpisodeSeason(0);
@@ -730,17 +778,31 @@ export function ShowDetailsDialog({
         entriesRef.current = nextEntries;
         setEntries((prev) => clearShowEntriesForProvider(prev, "kitsu"));
         if (id) loadDetailsFor(provider, id, false, true);
+      } else if (justOpened && provider.toLowerCase() === "thetvdb") {
+        const nextEntries = clearShowEntriesForProvider(
+          entriesRef.current,
+          "thetvdb",
+        );
+        entriesRef.current = nextEntries;
+        setEntries((prev) => clearShowEntriesForProvider(prev, "thetvdb"));
+        if (id) loadDetailsFor(provider, id, false, true);
       } else {
         if (rootChangedWhileOpen) {
           const nextEntries = clearShowEntriesForProvider(
-            clearShowEntriesForProvider(entriesRef.current, "myanimelist"),
-            "kitsu",
+            clearShowEntriesForProvider(
+              clearShowEntriesForProvider(entriesRef.current, "myanimelist"),
+              "kitsu",
+            ),
+            "thetvdb",
           );
           entriesRef.current = nextEntries;
           setEntries((prev) =>
             clearShowEntriesForProvider(
-              clearShowEntriesForProvider(prev, "myanimelist"),
-              "kitsu",
+              clearShowEntriesForProvider(
+                clearShowEntriesForProvider(prev, "myanimelist"),
+                "kitsu",
+              ),
+              "thetvdb",
             ),
           );
           setEpisodeGroupsCache((prev) =>
@@ -786,6 +848,25 @@ export function ShowDetailsDialog({
       loadDetailsFor(activeProvider, activeID, true);
     }
   }, [malCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
+
+  useEffect(() => {
+    if (prevTvdbCredentialEpochRef.current === tvdbCredentialEpoch) return;
+    prevTvdbCredentialEpochRef.current = tvdbCredentialEpoch;
+    requestCounterRef.current += 1;
+    const nextEntries = clearShowEntriesForProvider(
+      entriesRef.current,
+      "thetvdb",
+    );
+    entriesRef.current = nextEntries;
+    setEntries((prev) => clearShowEntriesForProvider(prev, "thetvdb"));
+    if (
+      openRef.current &&
+      activeProvider.toLowerCase() === "thetvdb" &&
+      activeID
+    ) {
+      loadDetailsFor(activeProvider, activeID, true);
+    }
+  }, [tvdbCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
 
   const activeGroupKey =
     activeKey && selectedEpisodeGroupId
@@ -940,9 +1021,17 @@ export function ShowDetailsDialog({
       return;
     }
     setSelectedEpisodeSeason((current) => {
+      if (
+        current === 0 &&
+        specialsSelectedRef.current &&
+        seasons.some((item) => item.season === 0)
+      ) {
+        return 0;
+      }
       if (current > 0 && seasons.some((item) => item.season === current)) {
         return current;
       }
+      specialsSelectedRef.current = false;
       return pickInitialShowSeason(seasons, focusedSeason);
     });
   }, [
@@ -989,8 +1078,13 @@ export function ShowDetailsDialog({
       showSectionSupported(cur.details, "episodes");
     if (!usesLazyEpisodes) return;
     const seasons = cur.details.seasons ?? [];
-    const targetSeason =
-      selectedEpisodeSeason > 0
+    const hasSpecialsSeason =
+      selectedEpisodeSeason === 0 &&
+      specialsSelectedRef.current &&
+      seasons.some((s) => s.season === 0);
+    const targetSeason = hasSpecialsSeason
+      ? 0
+      : selectedEpisodeSeason > 0
         ? selectedEpisodeSeason
         : pickInitialShowSeason(seasons, focusedSeason);
     const seasonSummary = seasons.find((s) => s.season === targetSeason);
@@ -1094,7 +1188,9 @@ export function ShowDetailsDialog({
   const showCrewTab = details
     ? showSectionSupported(details, "staff")
     : activeProviderLower !== "myanimelist";
-  const showRelatedTab = !details || showSectionSupported(details, "related");
+  const showRelatedTab = details
+    ? showSectionSupported(details, "related")
+    : activeProviderLower !== "thetvdb";
   const showStatsTab = details
     ? showSectionSupported(details, "statistics")
     : activeProviderLower === "anilist" ||
@@ -1147,6 +1243,7 @@ export function ShowDetailsDialog({
     );
     episodeGroupRequestRef.current += 1;
     inFlightGroupRef.current = null;
+    specialsSelectedRef.current = false;
     setTab("overview");
     setSelectedEpisodeSeason(0);
     setSelectedEpisodeGroupId("");
@@ -1165,6 +1262,7 @@ export function ShowDetailsDialog({
     }
     episodeGroupRequestRef.current += 1;
     inFlightGroupRef.current = null;
+    specialsSelectedRef.current = false;
     setNavStack(popped.stack);
     setTab("overview");
     setSelectedEpisodeSeason(0);
@@ -1532,6 +1630,7 @@ export function ShowDetailsDialog({
                       details={details}
                       onNavigateAnime={handleNavigateAnime}
                       onSelectSeason={(targetSeason) => {
+                        specialsSelectedRef.current = targetSeason === 0;
                         setSelectedEpisodeSeason(targetSeason);
                         handleTabChange("episodes");
                       }}
@@ -1572,14 +1671,16 @@ export function ShowDetailsDialog({
                           normalizeEpisodeGroupSelection(nextGroupId);
                         episodeGroupRequestRef.current += 1;
                         inFlightGroupRef.current = null;
+                        specialsSelectedRef.current = false;
                         setSelectedEpisodeGroupId(cleanNext);
                         setEpisodeGroupStatus("idle");
                         setEpisodeGroupError("");
                         setSelectedEpisodeSeason(0);
                       }}
-                      onSelectSeason={(nextSeason) =>
-                        setSelectedEpisodeSeason(nextSeason)
-                      }
+                      onSelectSeason={(nextSeason) => {
+                        specialsSelectedRef.current = nextSeason === 0;
+                        setSelectedEpisodeSeason(nextSeason);
+                      }}
                       onLoadMoreEpisodes={(nextPage) => {
                         const seasonSummary = details.seasons?.find(
                           (item) => item.season === selectedEpisodeSeason,
@@ -1607,7 +1708,8 @@ export function ShowDetailsDialog({
                           (item) => item.season === selectedEpisodeSeason,
                         );
                         const retryPage =
-                          activeProvider.toLowerCase() === "kitsu"
+                          activeProvider.toLowerCase() === "kitsu" ||
+                          activeProvider.toLowerCase() === "thetvdb"
                             ? retryEpisodesPageTarget(activeEpisodeSeasonState)
                             : 1;
                         loadEpisodesForSeason(

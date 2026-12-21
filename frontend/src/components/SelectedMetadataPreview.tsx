@@ -18,6 +18,7 @@ type Props = {
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
   malCredentialEpoch?: number;
+  tvdbCredentialEpoch?: number;
   onOpenProviderSettings?: (credential: CredentialKey) => void;
   onChange: (id: string) => void;
 };
@@ -66,6 +67,7 @@ export function SelectedMetadataPreview({
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
   malCredentialEpoch = 0,
+  tvdbCredentialEpoch = 0,
   onOpenProviderSettings,
   onChange,
   disabled = false,
@@ -324,6 +326,7 @@ export function SelectedMetadataPreview({
             focusedSeason={focusedSeason}
             focusedEpisodeGroupId={focusedEpisodeGroupId}
             malCredentialEpoch={malCredentialEpoch}
+            tvdbCredentialEpoch={tvdbCredentialEpoch}
             onOpenProviderSettings={onOpenProviderSettings}
           />
         </>

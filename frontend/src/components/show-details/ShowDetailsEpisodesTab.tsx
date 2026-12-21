@@ -220,37 +220,51 @@ export function ShowDetailsEpisodesTab({
   if (!isAniList) {
     const isMyAnimeList = details.provider.toLowerCase() === "myanimelist";
     const isKitsu = details.provider.toLowerCase() === "kitsu";
+    const isTVDB = details.provider.toLowerCase() === "thetvdb";
+    const isPaginatedEpisodes = isKitsu || isTVDB;
     const malEntryUrl = safeShowHttpsUrl(details.url);
     const providerEntryUrl = safeShowHttpsUrl(details.url);
     const nativeEpisodes = episodesState?.items ?? [];
-    const totalKitsuEpisodes =
-      details.episodes && details.episodes > 0
+    const totalPaginatedEpisodes = isTVDB
+      ? Number(episodesState?.total || 0)
+      : details.episodes && details.episodes > 0
         ? details.episodes
         : Number(episodesState?.total || 0);
-    const nextEpisodePage = isKitsu
+    const nextEpisodePage = isPaginatedEpisodes
       ? nextEpisodesPageToLoad(episodesState)
       : null;
-    const reachedKitsuPageLimit =
-      isKitsu && hasReachedEpisodesPageLimit(episodesState, totalKitsuEpisodes);
+    const reachedPageLimit =
+      isPaginatedEpisodes &&
+      hasReachedEpisodesPageLimit(episodesState, totalPaginatedEpisodes);
 
     const nativeEpisodeCountText =
       isKitsu && !activeSeasonSummary
-        ? totalKitsuEpisodes > 0
-          ? String(totalKitsuEpisodes)
+        ? totalPaginatedEpisodes > 0
+          ? String(totalPaginatedEpisodes)
           : episodesState?.status === "ready"
             ? String(nativeEpisodes.length)
             : "Unknown"
-        : !episodesSupported && !activeSeasonSummary
-          ? details.episodes && details.episodes > 0
-            ? String(details.episodes)
-            : "Unknown"
-          : resolveSeasonSummaryEpisodeText(
-              details,
-              activeSeasonSummary,
-              episodesState,
-              undefined,
-              episodesRequestExpected,
-            );
+        : isTVDB && activeSeasonSummary
+          ? totalPaginatedEpisodes > 0
+            ? String(totalPaginatedEpisodes)
+            : episodesState?.status === "ready"
+              ? String(nativeEpisodes.length)
+              : episodesState?.status === "error"
+                ? "Unavailable"
+                : episodesRequestExpected || episodesState?.status === "loading"
+                  ? "Loading…"
+                  : "Unavailable"
+          : !episodesSupported && !activeSeasonSummary
+            ? details.episodes && details.episodes > 0
+              ? String(details.episodes)
+              : "Unknown"
+            : resolveSeasonSummaryEpisodeText(
+                details,
+                activeSeasonSummary,
+                episodesState,
+                undefined,
+                episodesRequestExpected,
+              );
     const seasonTitle = activeSeasonSummary?.name?.trim()
       ? activeSeasonSummary.name
       : selectedSeason > 0
@@ -345,6 +359,15 @@ export function ShowDetailsEpisodesTab({
                 item,
                 cachedSeason,
               );
+              const pillBadgeLabel =
+                isTVDB &&
+                !hasActiveEpisodeGroup &&
+                (cachedSeason?.status === "ready" ||
+                  cachedSeason?.status === "loading" ||
+                  cachedSeason?.status === "error") &&
+                Number(cachedSeason?.total || 0) > 0
+                  ? String(cachedSeason?.total ?? 0)
+                  : badgeInfo.label;
               return (
                 <button
                   key={item.id || item.season}
@@ -364,13 +387,15 @@ export function ShowDetailsEpisodesTab({
                   }`}
                 >
                   <span>
-                    {hasActiveEpisodeGroup && item.name?.trim()
-                      ? item.name.trim()
-                      : `Season ${item.season}`}
+                    {isTVDB && !hasActiveEpisodeGroup && item.season === 0
+                      ? item.name?.trim() || "Specials"
+                      : hasActiveEpisodeGroup && item.name?.trim()
+                        ? item.name.trim()
+                        : `Season ${item.season}`}
                   </span>
-                  {badgeInfo.label ? (
+                  {pillBadgeLabel ? (
                     <span className="text-[10.5px] text-[var(--muted)]">
-                      ({badgeInfo.label})
+                      ({pillBadgeLabel})
                     </span>
                   ) : null}
                 </button>
@@ -489,7 +514,7 @@ export function ShowDetailsEpisodesTab({
           </div>
         ) : nativeEpisodes.length > 0 ? (
           <>
-            {hasEpisodesError && !isKitsu ? (
+            {hasEpisodesError && !isPaginatedEpisodes ? (
               <div
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
                 role="alert"
@@ -509,12 +534,12 @@ export function ShowDetailsEpisodesTab({
                 ) : null}
               </div>
             ) : null}
-            {isKitsu ? (
+            {isPaginatedEpisodes ? (
               <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)] tabular-nums">
                 <span>
                   Showing {nativeEpisodes.length.toLocaleString()}
-                  {totalKitsuEpisodes > 0
-                    ? ` of ${totalKitsuEpisodes.toLocaleString()}`
+                  {totalPaginatedEpisodes > 0
+                    ? ` of ${totalPaginatedEpisodes.toLocaleString()}`
                     : ""}{" "}
                   episode{nativeEpisodes.length === 1 ? "" : "s"}
                   {nextEpisodePage !== null ? " · More available" : ""}
@@ -634,7 +659,7 @@ export function ShowDetailsEpisodesTab({
                 );
               })}
             </div>
-            {isKitsu && isEpisodesLoading ? (
+            {isPaginatedEpisodes && isEpisodesLoading ? (
               <div
                 className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]"
                 role="status"
@@ -643,7 +668,7 @@ export function ShowDetailsEpisodesTab({
                 Loading more episodes…
               </div>
             ) : null}
-            {isKitsu && hasEpisodesError ? (
+            {isPaginatedEpisodes && hasEpisodesError ? (
               <div
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
                 role="alert"
@@ -663,7 +688,7 @@ export function ShowDetailsEpisodesTab({
                 ) : null}
               </div>
             ) : null}
-            {isKitsu &&
+            {isPaginatedEpisodes &&
             nextEpisodePage !== null &&
             !isEpisodesLoading &&
             !hasEpisodesError &&
@@ -678,12 +703,12 @@ export function ShowDetailsEpisodesTab({
                 </button>
               </div>
             ) : null}
-            {reachedKitsuPageLimit ? (
+            {reachedPageLimit ? (
               <div className="flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12px] text-[var(--muted)]">
                 <span>
                   Showing the first {nativeEpisodes.length.toLocaleString()} of{" "}
-                  {totalKitsuEpisodes.toLocaleString()} episodes (maximum 100
-                  pages per dialog view).
+                  {totalPaginatedEpisodes.toLocaleString()} episodes (maximum
+                  100 pages per dialog view).
                 </span>
                 {providerEntryUrl ? (
                   <button
@@ -692,7 +717,7 @@ export function ShowDetailsEpisodesTab({
                     className="sd-btn"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    Open on Kitsu
+                    Open on {details.provider}
                   </button>
                 ) : null}
               </div>

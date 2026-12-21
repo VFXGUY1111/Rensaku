@@ -218,6 +218,7 @@ export const providers: Provider[] = [
   },
   {
     name: "TheTVDB",
+    supportsShowDetails: true,
     category: "Television metadata provider",
     domain: "thetvdb.com",
     brandColor: "#57c784",
@@ -232,12 +233,16 @@ export const providers: Provider[] = [
     privacy:
       "Rensaku sends the search title, provider-specific IDs, and the configured API credential. Local filenames are not sent.",
     cachePolicy:
-      "Metadata is retained only as needed by the active Rensaku workflow.",
+      "Show Details caches responses in memory for up to 15 minutes per session and clears immediately when your API key changes or is removed (no disk persistence).",
     note: "TV metadata, seasons, and episode titles",
     logo: "/provider-logos/tvdb.svg",
     credential: "tvdb",
     bestFor: "Television release structures, seasons, and episode naming.",
-    provides: ["TV search", "Season metadata", "Episode titles"],
+    provides: [
+      "TV search and full Show Details",
+      "Aired-order seasons, specials, and episodes",
+      "Cast, crew, artwork, and external IDs",
+    ],
     limitation:
       "An API key is required, and anime grouping may differ from anime-specific sources.",
     website: "https://thetvdb.com/",

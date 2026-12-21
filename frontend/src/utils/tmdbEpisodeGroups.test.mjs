@@ -5246,3 +5246,81 @@ test("Show Details multi-season Episode Group cards display canonical SxxExx num
   assert.match(sdSrc, /buildCanonicalEpisodeDisplayMap\(/);
   assert.match(sdSrc, /resolveEpisodeGroupCardBadges\(/);
 });
+
+test("resolveEpisodeGroupCardBadges preserves season 0 for Specials with nullish semantics", () => {
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: { id: "sp1", season: 0, number: 1, title: "New Year Special" },
+      selectedSeason: 0,
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "S00E01", canonicalLabel: "" },
+  );
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: { id: "sp2", season: 0, number: 2, title: "Special 2" },
+      selectedSeason: 1,
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "S00E02", canonicalLabel: "" },
+  );
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: { id: "sp3", number: 3, title: "Special 3" },
+      selectedSeason: 0,
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "S00E03", canonicalLabel: "" },
+  );
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: { id: "ep4", season: null, number: 4, title: "Ep 4" },
+      selectedSeason: 2,
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "S02E04", canonicalLabel: "" },
+  );
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: { id: "ep5", number: 5, title: "Ep 5" },
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "S01E05", canonicalLabel: "" },
+  );
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: { id: "sp0", season: 0, number: 0, title: "Unnumbered Special" },
+      selectedSeason: 0,
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "Special", canonicalLabel: "" },
+  );
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: {
+        id: "sp-canon",
+        season: 0,
+        number: 1,
+        originalSeason: 0,
+        originalEpisode: 1,
+      },
+      selectedSeason: 0,
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "S00E01", canonicalLabel: "" },
+  );
+  assert.deepEqual(
+    resolveEpisodeGroupCardBadges({
+      episode: {
+        id: "sp-mismatch",
+        season: 0,
+        number: 1,
+        originalSeason: 1,
+        originalEpisode: 25,
+      },
+      selectedSeason: 0,
+      hasActiveEpisodeGroup: false,
+    }),
+    { badge: "S00E01", canonicalLabel: "TMDB S01E25" },
+  );
+});

@@ -2071,7 +2071,7 @@ test("TMDB episode_type values standard, finale, and mid_season mark undated sea
 });
 
 test("MyAnimeList Show Details eligibility, statuses, relations, badge suppression, strict no-store, and credential epoch guards", () => {
-  // 1. All MAL media types are eligible regardless of dropdown provider; AniDB/TheTVDB/OMDb stay false.
+  // 1. All MAL media types are eligible regardless of dropdown provider; AniDB/OMDb stay false.
   for (const mediaType of ["TV", "Movie", "OVA", "ONA", "Special", "Music"]) {
     assert.equal(
       isShowDetailsSupportedForHit({
@@ -2086,7 +2086,7 @@ test("MyAnimeList Show Details eligibility, statuses, relations, badge suppressi
     isShowDetailsSupportedForHit({ provider: "MyAnimeList", id: "1" }),
     true,
   );
-  for (const unsupported of ["AniDB", "TheTVDB", "OMDb"]) {
+  for (const unsupported of ["AniDB", "OMDb"]) {
     assert.equal(
       isShowDetailsSupportedForHit({ provider: unsupported, id: "1" }),
       false,
@@ -2485,4 +2485,250 @@ test("Kitsu Show Details eligibility, labels, and incremental episode pagination
     ),
     false,
   );
+});
+
+test("TheTVDB Show Details eligibility, sections, labels, country names, credential epoch, and pagination", () => {
+  const providerOptions = [
+    { value: "TVmaze", supportsShowDetails: true },
+    { value: "AniList", supportsShowDetails: true },
+    { value: "TheMovieDB", supportsShowDetails: true },
+    { value: "MyAnimeList", supportsShowDetails: true },
+    { value: "Kitsu", supportsShowDetails: true },
+    { value: "TheTVDB", supportsShowDetails: true },
+    { value: "OMDb" },
+    { value: "AniDB" },
+  ];
+
+  // TV series only; Movie and missing mediaType excluded with and without providerOptions.
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TheTVDB", id: "377543", mediaType: "TV" },
+      providerOptions,
+    ),
+    true,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TheTVDB", id: "377543", mediaType: "TV series" },
+      providerOptions,
+    ),
+    true,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TheTVDB", id: "100", mediaType: "Movie" },
+      providerOptions,
+    ),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit(
+      { provider: "TheTVDB", id: "100" },
+      providerOptions,
+    ),
+    false,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit({
+      provider: "TheTVDB",
+      id: "377543",
+      mediaType: "TV",
+    }),
+    true,
+  );
+  assert.equal(
+    isShowDetailsSupportedForHit({
+      provider: "TheTVDB",
+      id: "100",
+      mediaType: "Movie",
+    }),
+    false,
+  );
+  for (const unsupported of ["OMDb", "AniDB"]) {
+    assert.equal(
+      isShowDetailsSupportedForHit(
+        { provider: unsupported, id: "1", mediaType: "TV" },
+        providerOptions,
+      ),
+      false,
+    );
+  }
+
+  // Native default sections (Related and Statistics hidden).
+  assert.equal(showSectionSupported({ provider: "TheTVDB" }, "overview"), true);
+  assert.equal(showSectionSupported({ provider: "TheTVDB" }, "episodes"), true);
+  assert.equal(
+    showSectionSupported({ provider: "TheTVDB" }, "characters"),
+    true,
+  );
+  assert.equal(showSectionSupported({ provider: "TheTVDB" }, "staff"), true);
+  assert.equal(showSectionSupported({ provider: "TheTVDB" }, "related"), false);
+  assert.equal(
+    showSectionSupported({ provider: "TheTVDB" }, "statistics"),
+    false,
+  );
+
+  // Cast/Crew labels and Animation Voice Cast.
+  const animeLabels = showPeopleLabels({
+    provider: "TheTVDB",
+    format: "TV",
+    genres: ["Action", "Anime"],
+  });
+  assert.equal(animeLabels.charactersTab, "Cast");
+  assert.equal(animeLabels.staffTab, "Crew");
+  assert.equal(animeLabels.defaultPerformer, "Voice Cast");
+  assert.equal(
+    showPeopleLabels({ provider: "TheTVDB", format: "TV", genres: ["Drama"] })
+      .defaultPerformer,
+    "Performer",
+  );
+
+  // Country ISO-3 normalization.
+  assert.equal(formatCountryOfOrigin("JPN"), "Japan");
+  assert.equal(formatCountryOfOrigin("USA"), "United States");
+  assert.equal(formatCountryOfOrigin("GBR"), "United Kingdom");
+  assert.equal(formatCountryOfOrigin("KOR"), "South Korea");
+
+  // Credential classification & epoch guards.
+  assert.equal(providerCredentialKeyForShow("TheTVDB"), "tvdb");
+  const missingKey = classifyShowDetailsError(
+    "TheTVDB show details: API key is required",
+    "TheTVDB",
+  );
+  assert.equal(missingKey.kind, "missing-credentials");
+  assert.equal(missingKey.title, "TheTVDB API key required");
+  assert.equal(missingKey.canConfigureSettings, true);
+  const badKey = classifyShowDetailsError(
+    "TheTVDB show details returned HTTP 401: TheTVDB rejected the configured API key",
+    "TheTVDB",
+  );
+  assert.equal(badKey.kind, "invalid-credentials");
+  assert.equal(badKey.title, "TheTVDB API key rejected");
+  assert.equal(badKey.canConfigureSettings, true);
+
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 9,
+      responseRequestId: 9,
+      provider: "TheTVDB",
+      activeCredentialEpoch: 2,
+      responseCredentialEpoch: 2,
+    }),
+    true,
+  );
+  assert.equal(
+    canAcceptShowDetailsResponse({
+      open: true,
+      activeRequestId: 9,
+      responseRequestId: 9,
+      provider: "TheTVDB",
+      activeCredentialEpoch: 3,
+      responseCredentialEpoch: 2,
+    }),
+    false,
+  );
+
+  // Composite key isolation & provider-scoped clearing.
+  const keys = new Set([
+    showEntryKey("AniList", "42"),
+    showEntryKey("TVmaze", "42"),
+    showEntryKey("TheMovieDB", "42"),
+    showEntryKey("MyAnimeList", "42"),
+    showEntryKey("Kitsu", "42"),
+    showEntryKey("TheTVDB", "42"),
+  ]);
+  assert.equal(keys.size, 6);
+  const cleared = clearShowEntriesForProvider(
+    {
+      "thetvdb:42": { id: "42" },
+      "anilist:42": { id: "42" },
+      "kitsu:42": { id: "42" },
+    },
+    "thetvdb",
+  );
+  assert.deepEqual(Object.keys(cleared).sort(), ["anilist:42", "kitsu:42"]);
+
+  // Specials (Season 0) & incremental 50-item UI episode pagination + failure preservation.
+  let sp = beginEpisodesRequest(createEmptyEpisodesState(), 20, 1);
+  sp = completeEpisodesRequest(
+    sp,
+    {
+      provider: "TheTVDB",
+      id: "377543",
+      season: 0,
+      page: 1,
+      hasNextPage: false,
+      total: 2,
+      episodes: [
+        { id: "s1", season: 0, number: 1, type: "special", title: "Special 1" },
+        { id: "s2", season: 0, number: 2, type: "special", title: "Special 2" },
+      ],
+    },
+    20,
+    "377543",
+    0,
+    "TheTVDB",
+    1,
+  );
+  assert.equal(sp.status, "ready");
+  assert.deepEqual(
+    sp.items.map((e) => e.id),
+    ["s1", "s2"],
+  );
+
+  let s11 = beginEpisodesRequest(createEmptyEpisodesState(), 21, 1);
+  s11 = completeEpisodesRequest(
+    s11,
+    {
+      provider: "TheTVDB",
+      id: "81797",
+      season: 11,
+      page: 1,
+      hasNextPage: true,
+      total: 3,
+      episodes: [
+        { id: "e1", season: 11, number: 1, title: "Ep 1" },
+        { id: "e2", season: 11, number: 2, title: "Ep 2" },
+      ],
+    },
+    21,
+    "81797",
+    11,
+    "TheTVDB",
+    1,
+  );
+  assert.equal(nextEpisodesPageToLoad(s11), 2);
+  let p2Fail = failEpisodesRequest(
+    beginEpisodesRequest(s11, 22, 2),
+    "HTTP 429",
+    22,
+  );
+  assert.equal(p2Fail.items.length, 2);
+  assert.equal(retryEpisodesPageTarget(p2Fail), 2);
+  let p2Ok = completeEpisodesRequest(
+    beginEpisodesRequest(p2Fail, 23, 2),
+    {
+      provider: "TheTVDB",
+      id: "81797",
+      season: 11,
+      page: 2,
+      hasNextPage: false,
+      total: 3,
+      episodes: [
+        { id: "e2", season: 11, number: 2, title: "Dup Ignored" },
+        { id: "e3", season: 11, number: 3, title: "Ep 3" },
+      ],
+    },
+    23,
+    "81797",
+    11,
+    "TheTVDB",
+    2,
+  );
+  assert.deepEqual(
+    p2Ok.items.map((e) => e.id),
+    ["e1", "e2", "e3"],
+  );
+  assert.equal(nextEpisodesPageToLoad(p2Ok), null);
 });
