@@ -24,6 +24,7 @@ type SidebarMetadataControlsProps = {
   focusedEpisodeGroupId?: string;
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
+  omdbCredentialEpoch?: number;
   applyingHit: Hit | null;
   loadingTitles: boolean;
   loadingElapsedSeconds: number;
@@ -57,6 +58,7 @@ export function SidebarMetadataControls({
   focusedEpisodeGroupId = "",
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
+  omdbCredentialEpoch = 0,
   applyingHit,
   loadingTitles,
   loadingElapsedSeconds,
@@ -145,6 +147,7 @@ export function SidebarMetadataControls({
         focusedEpisodeGroupId={focusedEpisodeGroupId}
         malCredentialEpoch={malCredentialEpoch}
         tvdbCredentialEpoch={tvdbCredentialEpoch}
+        omdbCredentialEpoch={omdbCredentialEpoch}
         onOpenProviderSettings={onOpenProviderSettings}
         onChange={onSelectedMetadataChange}
       />

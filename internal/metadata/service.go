@@ -34,6 +34,9 @@ type Service struct {
 	tvdbCredBytes    []byte
 	tvdbCredGen      uint64
 	tvdbTokens       map[uint64]tvdbToken
+	omdbURL          string
+	omdbCredBytes    []byte
+	omdbCredGen      uint64
 	artworkMu        sync.Mutex
 	artworkCache     *artworkSessionCache
 	artworkSem       chan struct{}
@@ -309,7 +312,7 @@ func (s *Service) ensureShowStateFor(providerName string) (*showSessionCache, *s
 	gate := s.showGates[key]
 	if gate == nil {
 		gate = newShowRateGate()
-		if key == "tvmaze" || key == "themoviedb" || key == "kitsu" || key == "thetvdb" {
+		if key == "tvmaze" || key == "themoviedb" || key == "kitsu" || key == "thetvdb" || key == "omdb" {
 			gate.defaultCooldown = 10 * time.Second
 		}
 		s.showGates[key] = gate
@@ -500,6 +503,112 @@ func (s *Service) prepareTVDBShowCallWithCredentials(
 		scopeGen:      scopeGen,
 		keyGen:        keyGen,
 		credGen:       s.tvdbCredGen,
+	}, nil
+}
+
+func (s *Service) newOMDbAdapter() *OMDb {
+	if strings.TrimSpace(s.omdbURL) != "" {
+		return newOMDbWithBaseURL(s.client, s.omdbURL)
+	}
+	return NewOMDb(s.client)
+}
+
+func (s *Service) prepareOMDbShowCall(
+	legacyCredential string,
+	operation string,
+	canonicalID string,
+	scopeKey string,
+	cacheKey string,
+	forceRefresh bool,
+	invalidateWholeShow bool,
+) (tmdbPreparedCall, error) {
+	return s.prepareOMDbShowCallWithCredentials(
+		CredentialsFromLegacy("OMDb", strings.TrimSpace(legacyCredential)),
+		operation, canonicalID, scopeKey, cacheKey, forceRefresh, invalidateWholeShow,
+	)
+}
+
+func (s *Service) prepareOMDbShowCallWithCredentials(
+	creds Credentials,
+	operation string,
+	canonicalID string,
+	scopeKey string,
+	cacheKey string,
+	forceRefresh bool,
+	invalidateWholeShow bool,
+) (tmdbPreparedCall, error) {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+
+	if s.showCache == nil {
+		s.showCache = newShowSessionCache()
+	}
+	if s.showGates == nil {
+		s.showGates = make(map[string]*showRateGate)
+	}
+	gate := s.showGates["omdb"]
+	if gate == nil {
+		gate = newShowRateGate()
+		gate.defaultCooldown = 10 * time.Second
+		s.showGates["omdb"] = gate
+	}
+	if s.showFlights == nil {
+		s.showFlights = newShowFlightGroup()
+	}
+
+	credBytes := omdbCredentialBytes(creds)
+	if len(credBytes) == 0 {
+		if len(s.omdbCredBytes) > 0 {
+			s.showCache.InvalidateProvider("omdb")
+			zeroBytes(s.omdbCredBytes)
+			s.omdbCredBytes = nil
+			s.omdbCredGen++
+		}
+		return tmdbPreparedCall{}, &ProviderError{
+			Code:      ErrorMissingCredentials,
+			Provider:  "OMDb",
+			Operation: operation,
+			Err:       fmt.Errorf("API key is required"),
+		}
+	}
+
+	if len(s.omdbCredBytes) == 0 {
+		s.omdbCredGen++
+		s.omdbCredBytes = credBytes
+	} else if subtle.ConstantTimeCompare(s.omdbCredBytes, credBytes) != 1 {
+		s.showCache.InvalidateProvider("omdb")
+		zeroBytes(s.omdbCredBytes)
+		s.omdbCredGen++
+		s.omdbCredBytes = credBytes
+	} else {
+		zeroBytes(credBytes)
+	}
+
+	var cached any
+	var hit bool
+	var providerEpoch, scopeGen, keyGen uint64
+	if forceRefresh {
+		if invalidateWholeShow {
+			scopeGen, keyGen = s.showCache.InvalidateShow("omdb", canonicalID)
+		} else {
+			scopeGen, keyGen = s.showCache.InvalidateKeyAndSnapshot(scopeKey, cacheKey)
+		}
+		providerEpoch = s.showCache.ProviderEpoch("omdb")
+	} else {
+		cached, hit, providerEpoch, scopeGen, keyGen = s.showCache.LookupOrSnapshotWithProviderEpoch("omdb", scopeKey, cacheKey)
+	}
+
+	return tmdbPreparedCall{
+		creds:         creds,
+		cache:         s.showCache,
+		gate:          gate,
+		flights:       s.showFlights,
+		cached:        cached,
+		hit:           hit,
+		providerEpoch: providerEpoch,
+		scopeGen:      scopeGen,
+		keyGen:        keyGen,
+		credGen:       s.omdbCredGen,
 	}, nil
 }
 

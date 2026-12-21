@@ -1896,3 +1896,146 @@ func TestTVDBCredentialGenerationsStaleWritesDeletesPINAndConcurrency(t *testing
 		}
 	})
 }
+
+func TestOMDbCacheIsolationRotationClearAndRateGate(t *testing.T) {
+	oldStarted := make(chan struct{}, 1)
+	oldRelease := make(chan struct{})
+	released := false
+	releaseOld := func() {
+		if !released {
+			released = true
+			close(oldRelease)
+		}
+	}
+	defer releaseOld()
+
+	var calls atomic.Int32
+	var holdOld atomic.Bool
+	var mode429 atomic.Bool
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"data":{"Media":{"id":42,"title":{"english":"AniList 42"}}}}`))
+			return
+		}
+		if r.URL.Path == "/shows/42" {
+			_, _ = w.Write([]byte(`{"id":42,"name":"TVmaze 42","_embedded":{"seasons":[]}}`))
+			return
+		}
+		if mode429.Load() {
+			w.Header().Set("Retry-After", "10")
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			return
+		}
+		calls.Add(1)
+		key := r.URL.Query().Get("apikey")
+		if r.URL.Query().Get("Season") == "1" {
+			_, _ = w.Write([]byte(`{"Title":"Show A","Season":"1","Episodes":[{"Title":"Ep 1","Released":"2020-10-02","Episode":"1"}],"Response":"True"}`))
+			return
+		}
+		if r.URL.Query().Get("i") == "tt0903747" {
+			_, _ = w.Write([]byte(`{"Title":"Breaking Bad","Year":"2008–2013","imdbID":"tt0903747","Type":"series","totalSeasons":"5","Response":"True"}`))
+			return
+		}
+		if key == "omdb-a" {
+			if holdOld.Load() {
+				select {
+				case oldStarted <- struct{}{}:
+				default:
+				}
+				<-oldRelease
+			}
+			_, _ = w.Write([]byte(`{"Title":"Show A","imdbID":"tt12343534","Type":"series","totalSeasons":"1","Actors":"Actor A","Response":"True"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"Title":"Show B","imdbID":"tt12343534","Type":"series","totalSeasons":"1","Actors":"Actor B","Response":"True"}`))
+	}))
+	defer server.Close()
+
+	svc := NewService(server.Client())
+	svc.omdbURL = server.URL
+	svc.tvmazeURL = server.URL
+	svc.aniListURL = server.URL
+
+	d1, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt12343534", "omdb-a", false)
+	if err != nil || d1.Title != "Show A" || calls.Load() != 1 {
+		t.Fatalf("first OMDb load mismatch: %+v calls=%d err=%v", d1, calls.Load(), err)
+	}
+	genA := svc.omdbCredGen
+	if _, err := svc.LoadShowPeopleWithCredential(context.Background(), "OMDb", "tt12343534", "characters", 1, "omdb-a", false); err != nil || calls.Load() != 1 {
+		t.Fatalf("expected backfilled OMDb cast hit, calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err := svc.LoadShowEpisodesWithCredential(context.Background(), "OMDb", "tt12343534", "", 1, "omdb-a", false); err != nil || calls.Load() != 2 {
+		t.Fatalf("expected lazy season 1 fetch: calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err := svc.LoadShowEpisodesWithCredential(context.Background(), "OMDb", "tt12343534", "", 1, "omdb-a", false); err != nil || calls.Load() != 2 {
+		t.Fatalf("expected season 1 cache hit: calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt0903747", "omdb-a", false); err != nil || calls.Load() != 3 {
+		t.Fatalf("expected second show load reusing credGen %d, got gen=%d calls=%d err=%v", genA, svc.omdbCredGen, calls.Load(), err)
+	}
+	if svc.omdbCredGen != genA {
+		t.Fatalf("matching credential should keep credGen=%d, got %d", genA, svc.omdbCredGen)
+	}
+
+	if tv, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false); err != nil || tv.Title != "TVmaze 42" {
+		t.Fatalf("TVmaze isolation failed: %+v err=%v", tv, err)
+	}
+
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt12343534", "omdb-a", true); err != nil || calls.Load() != 4 {
+		t.Fatalf("forceRefresh tt12343534 failed: calls=%d err=%v", calls.Load(), err)
+	}
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt0903747", "omdb-a", false); err != nil || calls.Load() != 4 {
+		t.Fatalf("tt0903747 should remain cached: calls=%d err=%v", calls.Load(), err)
+	}
+
+	holdOld.Store(true)
+	oldDone := make(chan error, 1)
+	go func() {
+		_, e := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt12343534", "omdb-a", true)
+		oldDone <- e
+	}()
+	select {
+	case <-oldStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for in-flight old-key OMDb request")
+	}
+	holdOld.Store(false)
+	detB, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt12343534", "omdb-b", false)
+	if err != nil || detB.Title != "Show B" || svc.omdbCredGen <= genA {
+		t.Fatalf("rotation A->B failed: %+v genA=%d curGen=%d err=%v", detB, genA, svc.omdbCredGen, err)
+	}
+	genB := svc.omdbCredGen
+	releaseOld()
+	<-oldDone
+	cachedAfter, ok := svc.showCache.Get("details:omdb:tt12343534")
+	if !ok || cachedAfter.(ShowDetails).Title != "Show B" {
+		t.Fatalf("stale old-key flight overwrote B cache: ok=%v val=%#v", ok, cachedAfter)
+	}
+
+	detA2, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt12343534", "omdb-a", false)
+	if err != nil || detA2.Title != "Show A" || svc.omdbCredGen <= genB {
+		t.Fatalf("rotation B->A failed: %+v genB=%d curGen=%d err=%v", detA2, genB, svc.omdbCredGen, err)
+	}
+
+	var pe *ProviderError
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt12343534", "", false); !errors.As(err, &pe) || pe.Code != ErrorMissingCredentials {
+		t.Fatalf("expected ErrorMissingCredentials on clear, got %#v", err)
+	}
+	if _, ok := svc.showCache.Get("details:omdb:tt12343534"); ok || len(svc.omdbCredBytes) != 0 {
+		t.Fatalf("clear did not wipe OMDb cache/credBytes")
+	}
+
+	mode429.Store(true)
+	pe = nil
+	if _, err := svc.LoadShowDetailsWithCredential(context.Background(), "OMDb", "tt12343534", "omdb-b", true); !errors.As(err, &pe) || pe.Code != ErrorRateLimited {
+		t.Fatalf("expected ErrorRateLimited, got %#v", err)
+	}
+	if _, err := svc.LoadShowDetails(context.Background(), "TVmaze", "42", false); err != nil {
+		t.Fatalf("TVmaze blocked by OMDb rate gate: %v", err)
+	}
+	if _, err := svc.LoadShowDetails(context.Background(), "AniList", "42", false); err != nil {
+		t.Fatalf("AniList blocked by OMDb rate gate: %v", err)
+	}
+}

@@ -63,6 +63,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
   const isMyAnimeList = providerName.toLowerCase() === "myanimelist";
   const isTMDB = providerName.toLowerCase() === "themoviedb";
   const isTVDB = providerName.toLowerCase() === "thetvdb";
+  const isOMDb = providerName.toLowerCase() === "omdb";
   const hasEndorsementInLicenseNote = /endorsed/i.test(
     details.attribution?.licenseNote || "",
   );
@@ -328,7 +329,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
               {attribution.licenseNote}
             </p>
           ) : null}
-          {!hasEndorsementInLicenseNote ? (
+          {!hasEndorsementInLicenseNote || isOMDb ? (
             <p className="text-[11.5px] leading-[1.5] text-[var(--muted)]">
               Rensaku is an independent open-source project and is not
               affiliated with or endorsed by {providerName} or any metadata
@@ -365,6 +366,30 @@ export function ShowDetailsSourcesTab({ details }: Props) {
                 <ExternalLink className="h-3.5 w-3.5" />
                 TheTVDB.com
               </button>
+            ) : null}
+            {isOMDb ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => BrowserOpenURL("https://www.omdbapi.com/")}
+                  className="sd-chip-btn"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  OMDb API
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    BrowserOpenURL(
+                      "https://creativecommons.org/licenses/by-nc/4.0/",
+                    )
+                  }
+                  className="sd-chip-btn"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  CC BY-NC 4.0
+                </button>
+              </>
             ) : null}
             {malUrl ? (
               <button

@@ -464,15 +464,21 @@ export function ShowDetailsOverviewTab({
               {seasonLabel || "Unavailable"}
             </dd>
 
-            <dt className="text-[var(--muted)]">Aired</dt>
+            <dt className="text-[var(--muted)]">
+              {details.format?.toUpperCase() === "MOVIE" ? "Released" : "Aired"}
+            </dt>
             <dd className="text-right font-[550] text-[var(--text)]">
               {airedLabel || "Unavailable"}
             </dd>
 
-            <dt className="text-[var(--muted)]">Episodes</dt>
-            <dd className="text-right font-[550] text-[var(--text)]">
-              {episodesSummaryText}
-            </dd>
+            {details.format?.toUpperCase() !== "MOVIE" ? (
+              <>
+                <dt className="text-[var(--muted)]">Episodes</dt>
+                <dd className="text-right font-[550] text-[var(--text)]">
+                  {episodesSummaryText}
+                </dd>
+              </>
+            ) : null}
 
             <dt className="text-[var(--muted)]">Duration</dt>
             <dd className="text-right font-[550] text-[var(--text)]">
