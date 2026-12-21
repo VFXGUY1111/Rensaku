@@ -924,7 +924,7 @@ func (s *Service) LoadShowDetailsWithCredential(ctx context.Context, providerNam
 		}
 		flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", cacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
 		raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show details", func(callCtx context.Context) (any, error) {
-			res, cast, crew, err := s.newTVDBAdapter().loadShowDetailsAndPeopleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+			res, cast, crew, err := s.newTVDBAdapter(prep.credGen).loadShowDetailsAndPeopleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
 			if err != nil {
 				return ShowDetails{}, err
 			}
@@ -1061,7 +1061,7 @@ func (s *Service) LoadShowEpisodesPageWithCredential(ctx context.Context, provid
 		} else {
 			flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", orderCacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
 			raw, err := prep.flights.DoFor(ctx, flightKey, "TheTVDB", "show episodes", func(callCtx context.Context) (any, error) {
-				res, err := s.newTVDBAdapter().loadOfficialEpisodesOrderWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+				res, err := s.newTVDBAdapter(prep.credGen).loadOfficialEpisodesOrderWithGate(callCtx, canonicalID, prep.creds, prep.gate)
 				if err != nil {
 					return tvdbShowOrderEpisodes{}, err
 				}

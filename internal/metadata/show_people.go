@@ -197,7 +197,7 @@ func (s *Service) LoadShowPeopleWithCredential(ctx context.Context, providerName
 		} else {
 			flightKey := fmt.Sprintf("%s@p%d.a%d.k%d", rawCacheKey, prep.providerEpoch, prep.scopeGen, prep.keyGen)
 			raw, err := prep.flights.DoFor(ctx, flightKey, displayProvider, "show people", func(callCtx context.Context) (any, error) {
-				det, cast, crew, err := s.newTVDBAdapter().loadShowDetailsAndPeopleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
+				det, cast, crew, err := s.newTVDBAdapter(prep.credGen).loadShowDetailsAndPeopleWithGate(callCtx, canonicalID, prep.creds, prep.gate)
 				if err != nil {
 					return nil, err
 				}

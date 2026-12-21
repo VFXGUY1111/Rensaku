@@ -3,6 +3,7 @@ package metadata
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -30,8 +31,9 @@ type Service struct {
 	kitsuURL         string
 	kitsuETagCache   *kitsuConditionalCache
 	tvdbURL          string
-	tvdbCredDigest   string
-	tvdbTokens       map[string]tvdbToken
+	tvdbCredBytes    []byte
+	tvdbCredGen      uint64
+	tvdbTokens       map[uint64]tvdbToken
 	artworkMu        sync.Mutex
 	artworkCache     *artworkSessionCache
 	artworkSem       chan struct{}
@@ -357,7 +359,7 @@ func (s *Service) newKitsuAdapter() *Kitsu {
 	return NewKitsu(s.client)
 }
 
-func (s *Service) newTVDBAdapter() *TVDB {
+func (s *Service) newTVDBAdapter(credGen uint64) *TVDB {
 	var p *TVDB
 	if strings.TrimSpace(s.tvdbURL) != "" {
 		p = newTVDBWithBaseURL(s.client, s.tvdbURL)
@@ -365,33 +367,36 @@ func (s *Service) newTVDBAdapter() *TVDB {
 		p = NewTVDB(s.client)
 	}
 	p.tokenStore = &tvdbTokenStore{
-		get: func(digest string) (string, bool) {
+		get: func() (string, bool) {
 			s.showMu.Lock()
 			defer s.showMu.Unlock()
-			if s.tvdbTokens == nil {
+			if credGen == 0 || s.tvdbCredGen != credGen || s.tvdbTokens == nil {
 				return "", false
 			}
-			tok, ok := s.tvdbTokens[digest]
+			tok, ok := s.tvdbTokens[credGen]
 			if !ok || !time.Now().Before(tok.expiresAt) {
 				return "", false
 			}
 			return tok.value, true
 		},
-		set: func(digest, token string, expiresAt time.Time) {
+		set: func(token string, expiresAt time.Time) {
 			s.showMu.Lock()
 			defer s.showMu.Unlock()
-			if s.tvdbCredDigest == "" || s.tvdbCredDigest != digest {
+			if credGen == 0 || s.tvdbCredGen != credGen || len(s.tvdbCredBytes) == 0 {
 				return
 			}
 			if s.tvdbTokens == nil {
-				s.tvdbTokens = make(map[string]tvdbToken)
+				s.tvdbTokens = make(map[uint64]tvdbToken)
 			}
-			s.tvdbTokens[digest] = tvdbToken{value: token, expiresAt: expiresAt}
+			s.tvdbTokens[credGen] = tvdbToken{value: token, expiresAt: expiresAt}
 		},
-		del: func(digest string) {
+		del: func() {
 			s.showMu.Lock()
 			defer s.showMu.Unlock()
-			delete(s.tvdbTokens, digest)
+			if credGen == 0 || s.tvdbCredGen != credGen {
+				return
+			}
+			delete(s.tvdbTokens, credGen)
 		},
 	}
 	return p
@@ -399,6 +404,21 @@ func (s *Service) newTVDBAdapter() *TVDB {
 
 func (s *Service) prepareTVDBShowCall(
 	legacyCredential string,
+	operation string,
+	canonicalID string,
+	scopeKey string,
+	cacheKey string,
+	forceRefresh bool,
+	invalidateWholeShow bool,
+) (tmdbPreparedCall, error) {
+	return s.prepareTVDBShowCallWithCredentials(
+		CredentialsFromLegacy("TheTVDB", strings.TrimSpace(legacyCredential)),
+		operation, canonicalID, scopeKey, cacheKey, forceRefresh, invalidateWholeShow,
+	)
+}
+
+func (s *Service) prepareTVDBShowCallWithCredentials(
+	creds Credentials,
 	operation string,
 	canonicalID string,
 	scopeKey string,
@@ -425,13 +445,13 @@ func (s *Service) prepareTVDBShowCall(
 		s.showFlights = newShowFlightGroup()
 	}
 
-	trimmed := strings.TrimSpace(legacyCredential)
-	creds := CredentialsFromLegacy("TheTVDB", trimmed)
 	if strings.TrimSpace(creds.APIKey) == "" {
-		if s.tvdbCredDigest != "" {
+		if len(s.tvdbCredBytes) > 0 {
 			s.showCache.InvalidateProvider("thetvdb")
 			s.tvdbTokens = nil
-			s.tvdbCredDigest = ""
+			zeroBytes(s.tvdbCredBytes)
+			s.tvdbCredBytes = nil
+			s.tvdbCredGen++
 		}
 		return tmdbPreparedCall{}, &ProviderError{
 			Code:      ErrorMissingCredentials,
@@ -441,12 +461,19 @@ func (s *Service) prepareTVDBShowCall(
 		}
 	}
 
-	digest := tvdbCredentialDigest(creds)
-	if s.tvdbCredDigest != "" && s.tvdbCredDigest != digest {
+	credBytes := tvdbCredentialBytes(creds)
+	if len(s.tvdbCredBytes) == 0 {
+		s.tvdbCredGen++
+		s.tvdbCredBytes = credBytes
+	} else if subtle.ConstantTimeCompare(s.tvdbCredBytes, credBytes) != 1 {
 		s.showCache.InvalidateProvider("thetvdb")
 		s.tvdbTokens = nil
+		zeroBytes(s.tvdbCredBytes)
+		s.tvdbCredGen++
+		s.tvdbCredBytes = credBytes
+	} else {
+		zeroBytes(credBytes)
 	}
-	s.tvdbCredDigest = digest
 
 	var cached any
 	var hit bool
@@ -472,6 +499,7 @@ func (s *Service) prepareTVDBShowCall(
 		providerEpoch: providerEpoch,
 		scopeGen:      scopeGen,
 		keyGen:        keyGen,
+		credGen:       s.tvdbCredGen,
 	}, nil
 }
 
@@ -589,6 +617,7 @@ type tmdbPreparedCall struct {
 	providerEpoch uint64
 	scopeGen      uint64
 	keyGen        uint64
+	credGen       uint64
 	hasDetails    bool
 	details       ShowDetails
 }

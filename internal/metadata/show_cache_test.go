@@ -1666,3 +1666,233 @@ func TestTVDBCacheIsolationTokenReuseRotationAndRateGate(t *testing.T) {
 		t.Fatalf("AniList blocked by TVDB gate: %v", err)
 	}
 }
+
+func TestTVDBCredentialGenerationsStaleWritesDeletesPINAndConcurrency(t *testing.T) {
+	t.Run("Service stale write, stale delete, A->B->A, PIN rotation, and clear", func(t *testing.T) {
+		svc := NewService(nil)
+
+		prepA, err := svc.prepareTVDBShowCallWithCredentials(
+			Credentials{APIKey: "tvdb-a", PIN: "1111"},
+			"show details", "42", "thetvdb:42", "details:thetvdb:42", false, false,
+		)
+		if err != nil || prepA.credGen == 0 {
+			t.Fatalf("prepare A failed: gen=%d err=%v", prepA.credGen, err)
+		}
+		adapterA := svc.newTVDBAdapter(prepA.credGen)
+		exp := time.Now().Add(time.Hour)
+		adapterA.setCachedToken(prepA.credGen, "tok-a", exp)
+		svc.showCache.Set("details:thetvdb:42", ShowDetails{Provider: "TheTVDB", ID: "42", Title: "Title A"})
+
+		prepB, err := svc.prepareTVDBShowCallWithCredentials(
+			Credentials{APIKey: "tvdb-b", PIN: "1111"},
+			"show details", "42", "thetvdb:42", "details:thetvdb:42", false, false,
+		)
+		if err != nil || prepB.credGen <= prepA.credGen {
+			t.Fatalf("prepare B expected gen > %d, got %d err=%v", prepA.credGen, prepB.credGen, err)
+		}
+		if _, ok := svc.showCache.Get("details:thetvdb:42"); ok || len(svc.tvdbTokens) != 0 {
+			t.Fatalf("rotation A->B did not wipe cache/tokens")
+		}
+		adapterB := svc.newTVDBAdapter(prepB.credGen)
+		adapterB.setCachedToken(prepB.credGen, "tok-b", exp)
+
+		adapterA.setCachedToken(prepA.credGen, "tok-stale", exp)
+		if got, ok := adapterA.getCachedToken(prepA.credGen); ok || got != "" {
+			t.Fatalf("stale adapterA must not read token, got %q ok=%v", got, ok)
+		}
+		if got, ok := adapterB.getCachedToken(prepB.credGen); !ok || got != "tok-b" {
+			t.Fatalf("stale write corrupted gen B token: got=%q ok=%v", got, ok)
+		}
+		adapterA.deleteCachedToken(prepA.credGen)
+		if got, ok := adapterB.getCachedToken(prepB.credGen); !ok || got != "tok-b" || len(svc.tvdbTokens) != 1 {
+			t.Fatalf("stale delete removed gen B token: got=%q ok=%v len=%d", got, ok, len(svc.tvdbTokens))
+		}
+
+		prepA2, err := svc.prepareTVDBShowCallWithCredentials(
+			Credentials{APIKey: "tvdb-a", PIN: "1111"},
+			"show details", "42", "thetvdb:42", "details:thetvdb:42", false, false,
+		)
+		if err != nil || prepA2.credGen <= prepB.credGen {
+			t.Fatalf("prepare A2 expected gen > %d, got %d err=%v", prepB.credGen, prepA2.credGen, err)
+		}
+		adapterA2 := svc.newTVDBAdapter(prepA2.credGen)
+		adapterA2.setCachedToken(prepA2.credGen, "tok-a2", exp)
+		adapterA.setCachedToken(prepA.credGen, "tok-zombie", exp)
+		adapterA.deleteCachedToken(prepA.credGen)
+		if got, ok := adapterA2.getCachedToken(prepA2.credGen); !ok || got != "tok-a2" {
+			t.Fatalf("old gen A interfered with new gen A2: got=%q ok=%v", got, ok)
+		}
+
+		svc.showCache.Set("details:thetvdb:42", ShowDetails{Provider: "TheTVDB", ID: "42", Title: "Title A2"})
+		prepPIN, err := svc.prepareTVDBShowCallWithCredentials(
+			Credentials{APIKey: "tvdb-a", PIN: "2222"},
+			"show details", "42", "thetvdb:42", "details:thetvdb:42", false, false,
+		)
+		if err != nil || prepPIN.credGen <= prepA2.credGen {
+			t.Fatalf("PIN rotation expected gen > %d, got %d err=%v", prepA2.credGen, prepPIN.credGen, err)
+		}
+		if _, ok := svc.showCache.Get("details:thetvdb:42"); ok || len(svc.tvdbTokens) != 0 {
+			t.Fatalf("PIN-only rotation did not wipe cache/tokens")
+		}
+
+		_, clearErr := svc.prepareTVDBShowCallWithCredentials(
+			Credentials{}, "show details", "42", "thetvdb:42", "details:thetvdb:42", false, false,
+		)
+		var pe *ProviderError
+		if !errors.As(clearErr, &pe) || pe.Code != ErrorMissingCredentials {
+			t.Fatalf("expected ErrorMissingCredentials on clear, got %#v", clearErr)
+		}
+		if len(svc.tvdbCredBytes) != 0 || len(svc.tvdbTokens) != 0 {
+			t.Fatalf("clear did not wipe tvdbCredBytes/tvdbTokens")
+		}
+		adapterA2.setCachedToken(prepA2.credGen, "tok-after-clear", exp)
+		if len(svc.tvdbTokens) != 0 {
+			t.Fatalf("stale write succeeded after credential clear")
+		}
+	})
+
+	t.Run("Direct TVDB adapter token rotation, PIN rotation, clear, and zero raw map keys", func(t *testing.T) {
+		var logins atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/login" {
+				n := logins.Add(1)
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					http.Error(w, "bad", http.StatusBadRequest)
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"data":{"token":"dir-tok-%d-%s"}}`, n, body["pin"])
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"id":42,"name":"Direct Show","slug":"direct-show"}}`))
+		}))
+		defer server.Close()
+
+		p := newTVDBWithBaseURL(NewClient(server.Client()), server.URL)
+		gate := newShowRateGate()
+		cred1 := Credentials{APIKey: "direct-key-a", PIN: "1111"}
+		cred2 := Credentials{APIKey: "direct-key-a", PIN: "2222"}
+		cred3 := Credentials{APIKey: "direct-key-b", PIN: "2222"}
+
+		if _, _, _, err := p.loadShowDetailsAndPeopleWithGate(context.Background(), "42", cred1, gate); err != nil || logins.Load() != 1 {
+			t.Fatalf("direct load 1 failed: logins=%d err=%v", logins.Load(), err)
+		}
+		oldGen := p.localCredGen
+		if _, _, _, err := p.loadShowDetailsAndPeopleWithGate(context.Background(), "42", cred1, gate); err != nil || logins.Load() != 1 {
+			t.Fatalf("direct token reuse failed: logins=%d err=%v", logins.Load(), err)
+		}
+		if _, _, _, err := p.loadShowDetailsAndPeopleWithGate(context.Background(), "42", cred2, gate); err != nil || logins.Load() != 2 {
+			t.Fatalf("direct PIN rotation failed: logins=%d err=%v", logins.Load(), err)
+		}
+		curTok, ok := p.getCachedToken(p.localCredGen)
+		if !ok || !strings.HasSuffix(curTok, "-2222") {
+			t.Fatalf("unexpected direct token after PIN rotation: %q ok=%v", curTok, ok)
+		}
+		p.setCachedToken(oldGen, "stale-local", time.Now().Add(time.Hour))
+		p.deleteCachedToken(oldGen)
+		if got, ok := p.getCachedToken(p.localCredGen); !ok || got != curTok {
+			t.Fatalf("stale local write/delete corrupted direct token: got=%q want=%q", got, curTok)
+		}
+		if _, _, _, err := p.loadShowDetailsAndPeopleWithGate(context.Background(), "42", cred3, gate); err != nil || logins.Load() != 3 {
+			t.Fatalf("direct key rotation failed: logins=%d err=%v", logins.Load(), err)
+		}
+		if len(p.tokens) != 0 {
+			t.Fatalf("direct Show Details path must not populate p.tokens map, len=%d", len(p.tokens))
+		}
+		_, _, _, err := p.loadShowDetailsAndPeopleWithGate(context.Background(), "42", Credentials{}, gate)
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorMissingCredentials {
+			t.Fatalf("direct clear expected ErrorMissingCredentials, got %#v", err)
+		}
+		if len(p.localCredBytes) != 0 || p.localToken.value != "" {
+			t.Fatalf("direct clear did not wipe localCredBytes/localToken")
+		}
+	})
+
+	t.Run("Concurrent login and credential rotation keeps newer JWT authoritative", func(t *testing.T) {
+		oldLoginStarted := make(chan struct{}, 1)
+		oldLoginRelease := make(chan struct{})
+		released := false
+		releaseOld := func() {
+			if !released {
+				released = true
+				close(oldLoginRelease)
+			}
+		}
+		defer releaseOld()
+
+		var logins atomic.Int32
+		var extCalls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/login" {
+				logins.Add(1)
+				var body map[string]string
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					http.Error(w, "bad", http.StatusBadRequest)
+					return
+				}
+				if body["apikey"] == "tvdb-old" {
+					select {
+					case oldLoginStarted <- struct{}{}:
+					default:
+					}
+					<-oldLoginRelease
+					_, _ = w.Write([]byte(`{"data":{"token":"tok-old"}}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"data":{"token":"tok-new"}}`))
+				return
+			}
+			extCalls.Add(1)
+			if r.Header.Get("Authorization") == "Bearer tok-old" {
+				_, _ = w.Write([]byte(`{"data":{"id":42,"name":"Old Title","slug":"show-42"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"id":42,"name":"New Title","slug":"show-42"}}`))
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.tvdbURL = server.URL
+
+		oldErrCh := make(chan error, 1)
+		go func() {
+			_, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-old", false)
+			oldErrCh <- err
+		}()
+		select {
+		case <-oldLoginStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for concurrent old login")
+		}
+
+		fresh, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-new", false)
+		if err != nil || fresh.Title != "New Title" {
+			t.Fatalf("new-key request failed: %+v err=%v", fresh, err)
+		}
+		releaseOld()
+		if oldErr := <-oldErrCh; oldErr != nil {
+			t.Fatalf("old-key request returned unexpected error: %v", oldErr)
+		}
+
+		svc.showMu.Lock()
+		activeGen := svc.tvdbCredGen
+		tokCount := len(svc.tvdbTokens)
+		activeTok := svc.tvdbTokens[activeGen].value
+		svc.showMu.Unlock()
+		if tokCount != 1 || activeTok != "tok-new" {
+			t.Fatalf("expected only tok-new cached under active gen %d, got count=%d tok=%q", activeGen, tokCount, activeTok)
+		}
+		cached, ok := svc.showCache.Get("details:thetvdb:42")
+		if !ok || cached.(ShowDetails).Title != "New Title" {
+			t.Fatalf("expected New Title cached, got ok=%v val=%#v", ok, cached)
+		}
+		loginsBefore, extBefore := logins.Load(), extCalls.Load()
+		reused, err := svc.LoadShowDetailsWithCredential(context.Background(), "TheTVDB", "42", "tvdb-new", false)
+		if err != nil || reused.Title != "New Title" || logins.Load() != loginsBefore || extCalls.Load() != extBefore {
+			t.Fatalf("expected cached reuse after rotation race: %+v logins %d->%d ext %d->%d err=%v", reused, loginsBefore, logins.Load(), extBefore, extCalls.Load(), err)
+		}
+	})
+}

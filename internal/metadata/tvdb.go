@@ -3,8 +3,7 @@ package metadata
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,11 +20,14 @@ import (
 const tvdbBaseURL = "https://api4.thetvdb.com/v4"
 
 type TVDB struct {
-	client     *Client
-	baseURL    string
-	mu         sync.Mutex
-	tokens     map[string]tvdbToken
-	tokenStore *tvdbTokenStore
+	client         *Client
+	baseURL        string
+	mu             sync.Mutex
+	tokens         map[string]tvdbToken
+	localCredBytes []byte
+	localCredGen   uint64
+	localToken     tvdbToken
+	tokenStore     *tvdbTokenStore
 }
 
 type tvdbToken struct {
@@ -376,14 +378,54 @@ var (
 )
 
 type tvdbTokenStore struct {
-	get func(digest string) (string, bool)
-	set func(digest, token string, expiresAt time.Time)
-	del func(digest string)
+	get func() (string, bool)
+	set func(token string, expiresAt time.Time)
+	del func()
 }
 
-func tvdbCredentialDigest(credentials Credentials) string {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(credentials.APIKey) + "\x00" + strings.TrimSpace(credentials.PIN)))
-	return hex.EncodeToString(sum[:])
+func tvdbCredentialBytes(credentials Credentials) []byte {
+	key := strings.TrimSpace(credentials.APIKey)
+	if key == "" {
+		return nil
+	}
+	pin := strings.TrimSpace(credentials.PIN)
+	return []byte(strconv.Itoa(len(key)) + ":" + key + ":" + strconv.Itoa(len(pin)) + ":" + pin)
+}
+
+func zeroBytes(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
+func (p *TVDB) resolveShowTokenGen(credentials Credentials) uint64 {
+	if p.tokenStore != nil {
+		return 0
+	}
+	credBytes := tvdbCredentialBytes(credentials)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(credBytes) == 0 {
+		if len(p.localCredBytes) > 0 {
+			zeroBytes(p.localCredBytes)
+			p.localCredBytes = nil
+			p.localToken = tvdbToken{}
+			p.localCredGen++
+		}
+		return 0
+	}
+	if len(p.localCredBytes) == 0 {
+		p.localCredGen++
+		p.localCredBytes = credBytes
+	} else if subtle.ConstantTimeCompare(p.localCredBytes, credBytes) != 1 {
+		zeroBytes(p.localCredBytes)
+		p.localToken = tvdbToken{}
+		p.localCredGen++
+		p.localCredBytes = credBytes
+	} else {
+		zeroBytes(credBytes)
+	}
+	return p.localCredGen
 }
 
 func normalizeTVDBArtworkURL(raw string) string {
@@ -448,52 +490,55 @@ func tvdbYouTubeTrailerURL(raw string) string {
 	return safeShowTrailerURL("youtube", videoID)
 }
 
-func (p *TVDB) getCachedToken(credentials Credentials) (string, bool) {
-	digest := tvdbCredentialDigest(credentials)
+func (p *TVDB) getCachedToken(credGen uint64) (string, bool) {
 	if p.tokenStore != nil && p.tokenStore.get != nil {
-		return p.tokenStore.get(digest)
+		return p.tokenStore.get()
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cached, ok := p.tokens[digest]
-	if ok && time.Now().Before(cached.expiresAt) {
-		return cached.value, true
+	if credGen == 0 || p.localCredGen != credGen || p.localToken.value == "" || !time.Now().Before(p.localToken.expiresAt) {
+		return "", false
 	}
-	return "", false
+	return p.localToken.value, true
 }
 
-func (p *TVDB) setCachedToken(credentials Credentials, token string, expiresAt time.Time) {
-	digest := tvdbCredentialDigest(credentials)
+func (p *TVDB) setCachedToken(credGen uint64, token string, expiresAt time.Time) {
 	if p.tokenStore != nil && p.tokenStore.set != nil {
-		p.tokenStore.set(digest, token, expiresAt)
+		p.tokenStore.set(token, expiresAt)
 		return
 	}
 	p.mu.Lock()
-	p.tokens[digest] = tvdbToken{value: token, expiresAt: expiresAt}
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	if credGen == 0 || p.localCredGen != credGen || len(p.localCredBytes) == 0 {
+		return
+	}
+	p.localToken = tvdbToken{value: token, expiresAt: expiresAt}
 }
 
-func (p *TVDB) deleteCachedToken(credentials Credentials) {
-	digest := tvdbCredentialDigest(credentials)
+func (p *TVDB) deleteCachedToken(credGen uint64) {
 	if p.tokenStore != nil && p.tokenStore.del != nil {
-		p.tokenStore.del(digest)
+		p.tokenStore.del()
 		return
 	}
 	p.mu.Lock()
-	delete(p.tokens, digest)
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	if credGen == 0 || p.localCredGen != credGen {
+		return
+	}
+	p.localToken = tvdbToken{}
 }
 
-func (p *TVDB) loginWithGate(ctx context.Context, credentials Credentials, gate *showRateGate, force bool) (string, error) {
+func (p *TVDB) loginWithGate(ctx context.Context, credentials Credentials, credGen uint64, gate *showRateGate, force bool) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	key := strings.TrimSpace(credentials.APIKey)
 	if key == "" {
+		p.resolveShowTokenGen(credentials)
 		return "", &ProviderError{Code: ErrorMissingCredentials, Provider: p.Name(), Operation: "authentication", Err: fmt.Errorf("API key is required")}
 	}
 	if !force {
-		if token, ok := p.getCachedToken(credentials); ok && token != "" {
+		if token, ok := p.getCachedToken(credGen); ok && token != "" {
 			return token, nil
 		}
 	}
@@ -558,12 +603,13 @@ func (p *TVDB) loginWithGate(ctx context.Context, credentials Credentials, gate 
 	if token == "" {
 		return "", &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: "login", Err: fmt.Errorf("response did not include a token")}
 	}
-	p.setCachedToken(credentials, token, time.Now().Add(29*24*time.Hour))
+	p.setCachedToken(credGen, token, time.Now().Add(29*24*time.Hour))
 	return token, nil
 }
 
 func (p *TVDB) authorizedShowGetWithGate(ctx context.Context, path, operation string, credentials Credentials, gate *showRateGate, target any) error {
-	token, err := p.loginWithGate(ctx, credentials, gate, false)
+	credGen := p.resolveShowTokenGen(credentials)
+	token, err := p.loginWithGate(ctx, credentials, credGen, gate, false)
 	if err != nil {
 		return err
 	}
@@ -581,8 +627,8 @@ func (p *TVDB) authorizedShowGetWithGate(ctx context.Context, path, operation st
 		if !ok || (pe.Status != http.StatusUnauthorized && pe.Status != http.StatusForbidden) || attempt == 1 {
 			return err
 		}
-		p.deleteCachedToken(credentials)
-		token, err = p.loginWithGate(ctx, credentials, gate, true)
+		p.deleteCachedToken(credGen)
+		token, err = p.loginWithGate(ctx, credentials, credGen, gate, true)
 		if err != nil {
 			return err
 		}
