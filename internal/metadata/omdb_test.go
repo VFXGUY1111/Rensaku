@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -349,6 +350,96 @@ func TestOMDbShowDetailsMovieSeriesEpisodesAndSecurity(t *testing.T) {
 		sCancel.omdbURL = server.URL
 		if _, err := sCancel.LoadShowDetailsWithCredential(ctx, "OMDb", "tt12343534", secret, false); !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+	})
+}
+
+type omdbRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn omdbRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return fn(r)
+}
+
+func TestOMDbValidateAndSecretRedaction(t *testing.T) {
+	secret := "omdb-validate-secret-key-901"
+
+	t.Run("missing credential returns ErrorMissingCredentials", func(t *testing.T) {
+		svc := NewService(nil)
+		err := svc.Validate(context.Background(), "OMDb", "   ")
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorMissingCredentials || pe.Provider != "OMDb" {
+			t.Fatalf("expected ErrorMissingCredentials, got %#v", err)
+		}
+	})
+
+	t.Run("valid, HTTP 401/403, and application errors preserve typed ProviderError and scrub secret", func(t *testing.T) {
+		mode := "ok"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("i") != "tt0111161" || r.URL.Query().Get("apikey") != secret {
+				t.Errorf("unexpected validation query: %s", r.URL.RawQuery)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch mode {
+			case "ok":
+				_, _ = w.Write([]byte(`{"Title":"The Shawshank Redemption","Response":"True"}`))
+			case "http401":
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+			case "http403":
+				http.Error(w, "forbidden", http.StatusForbidden)
+			case "echoInvalid":
+				_, _ = fmt.Fprintf(w, `{"Response":"False","Error":"Invalid API key: %s"}`, secret)
+			case "echoRateLimit":
+				_, _ = fmt.Fprintf(w, `{"Response":"False","Error":"Request limit reached for %s"}`, secret)
+			}
+		}))
+		defer server.Close()
+
+		svc := NewService(server.Client())
+		svc.omdbURL = server.URL
+		if err := svc.Validate(context.Background(), "OMDb", secret); err != nil {
+			t.Fatalf("valid Validate() error = %v", err)
+		}
+
+		for _, tc := range []struct {
+			mode       string
+			wantCode   ErrorCode
+			wantStatus int
+		}{
+			{"http401", ErrorInvalidCredentials, http.StatusUnauthorized},
+			{"http403", ErrorInvalidCredentials, http.StatusForbidden},
+			{"echoInvalid", ErrorInvalidCredentials, 0},
+			{"echoRateLimit", ErrorRateLimited, 0},
+		} {
+			mode = tc.mode
+			err := svc.Validate(context.Background(), "OMDb", secret)
+			var pe *ProviderError
+			if !errors.As(err, &pe) || pe.Code != tc.wantCode || pe.Status != tc.wantStatus || pe.Provider != "OMDb" {
+				t.Fatalf("mode %s: expected code=%s status=%d, got %#v", tc.mode, tc.wantCode, tc.wantStatus, err)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("mode %s leaked secret in error: %v", tc.mode, err)
+			}
+		}
+	})
+
+	t.Run("transport error redacts query apikey and raw secret while preserving ProviderError", func(t *testing.T) {
+		httpClient := &http.Client{
+			Transport: omdbRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return nil, &url.Error{
+					Op:  "Get",
+					URL: r.URL.String(),
+					Err: fmt.Errorf("dial failed for raw token %s", secret),
+				}
+			}),
+		}
+		svc := NewService(httpClient)
+		err := svc.Validate(context.Background(), "OMDb", secret)
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorUnavailable || pe.Provider != "OMDb" {
+			t.Fatalf("expected ErrorUnavailable ProviderError, got %#v", err)
+		}
+		if strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "REDACTED") {
+			t.Fatalf("expected redacted transport error, got %q", err.Error())
 		}
 	})
 }
