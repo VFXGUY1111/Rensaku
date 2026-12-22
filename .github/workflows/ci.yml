@@ -41,25 +41,8 @@ jobs:
       - name: Check Prettier formatting
         run: npm run format:check
 
-      - name: Test season verification
-        run: npm run test:season-verification
-
-      - name: Test season metadata
-        run: npm run test:season-metadata
-      - name: Test season override details
-        run: npm run test:season-override
-
-      - name: Test filename templates
-        run: npm run test:filename-template
-
-      - name: Test Kitsu release verification
-        run: npm run test:kitsu-release-verification
-
-      - name: Test folder refresh
-        run: npm run test:folder-refresh
-
-      - name: Test Show Details
-        run: npm run test:show-details
+      - name: Run frontend tests
+        run: npm test
 
       - name: Build frontend
         run: npm run build

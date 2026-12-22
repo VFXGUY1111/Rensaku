@@ -100,13 +100,7 @@ try {
         # Windows checkouts may use CRLF while CI/Linux uses LF. Preserve the repository files
         # and validate all other Prettier formatting rules without treating checkout EOLs as edits.
         Invoke-Checked npm @("run", "format:check", "--prefix", "frontend", "--", "--end-of-line", "auto") "Frontend formatting"
-        foreach ($Script in @(
-            "test:season-verification", "test:season-metadata", "test:season-override",
-            "test:filename-template", "test:kitsu-release-verification", "test:folder-refresh",
-            "test:show-details"
-        )) {
-            Invoke-Checked npm @("run", $Script, "--prefix", "frontend") $Script
-        }
+        Invoke-Checked npm @("test", "--prefix", "frontend") "Frontend tests"
         Invoke-Checked npm @("run", "build", "--prefix", "frontend") "Frontend build"
         Invoke-Checked npm @("audit", "--prefix", "frontend", "--audit-level=high") "Frontend audit"
         Invoke-Checked go @("test", "./...", "-count=1") "Go tests"
