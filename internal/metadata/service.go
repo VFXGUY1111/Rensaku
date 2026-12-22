@@ -58,8 +58,13 @@ func (s *Service) ProviderDescriptors() []ProviderDescriptor {
 }
 
 func (s *Service) resolveProvider(providerName string) (Provider, error) {
-	if normalizeProviderName(providerName) == "themoviedb" {
+	switch normalizeProviderName(providerName) {
+	case "themoviedb":
 		return s.newTMDBAdapter(), nil
+	case "omdb":
+		return s.newOMDbAdapter(), nil
+	case "anidb":
+		return s.newAniDBAdapter(), nil
 	}
 	return Resolve(providerName, s.client)
 }

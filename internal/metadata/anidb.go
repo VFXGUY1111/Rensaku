@@ -233,6 +233,9 @@ func (p *AniDB) loadAnime(ctx context.Context, id string, c Credentials, operati
 	if err := validateAniDBCredentials(p.Name(), operation, c); err != nil {
 		return aniDBAnime{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return aniDBAnime{}, err
+	}
 	aid, err := strconv.Atoi(strings.TrimSpace(id))
 	if err != nil || aid <= 0 {
 		return aniDBAnime{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: operation, Err: fmt.Errorf("invalid AniDB ID")}
@@ -244,7 +247,13 @@ func (p *AniDB) loadAnime(ctx context.Context, id string, c Credentials, operati
 		return aniDBAnime{}, aniDBBlockedError(p.Name(), operation)
 	}
 	if err := p.waitForRequest(ctx); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return aniDBAnime{}, ctxErr
+		}
 		return aniDBAnime{}, &ProviderError{Code: ErrorUnavailable, Provider: p.Name(), Operation: operation, Err: err}
+	}
+	if aniDBRequestsBlocked() {
+		return aniDBAnime{}, aniDBBlockedError(p.Name(), operation)
 	}
 	values := url.Values{}
 	values.Set("request", "anime")
@@ -254,19 +263,42 @@ func (p *AniDB) loadAnime(ctx context.Context, id string, c Credentials, operati
 	values.Set("aid", strconv.Itoa(aid))
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiURL+"?"+values.Encode(), nil)
 	if err != nil {
-		return aniDBAnime{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: operation, Err: err}
+		return aniDBAnime{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: operation, Err: sanitizeMetadataRequestError(err)}
 	}
 	request.Header.Set("User-Agent", p.client.userAgent)
 	response, err := p.client.httpClient.Do(request)
 	if err != nil {
-		return aniDBAnime{}, &ProviderError{Code: ErrorUnavailable, Provider: p.Name(), Operation: operation, Err: err}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return aniDBAnime{}, ctxErr
+		}
+		return aniDBAnime{}, &ProviderError{Code: ErrorUnavailable, Provider: p.Name(), Operation: operation, Err: sanitizeMetadataRequestError(err)}
 	}
 	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return aniDBAnime{}, &ProviderError{Code: ErrorBadResponse, Provider: p.Name(), Operation: operation, Status: response.StatusCode}
+	if response.StatusCode == http.StatusTooManyRequests {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return aniDBAnime{}, &ProviderError{Code: ErrorRateLimited, Provider: p.Name(), Operation: operation, Status: response.StatusCode}
+	}
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return aniDBAnime{}, &ProviderError{Code: ErrorInvalidCredentials, Provider: p.Name(), Operation: operation, Status: response.StatusCode}
+	}
+	if response.StatusCode == http.StatusNotFound {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return aniDBAnime{}, &ProviderError{Code: ErrorNoResults, Provider: p.Name(), Operation: operation, Status: response.StatusCode}
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		code := ErrorBadResponse
+		if response.StatusCode >= http.StatusInternalServerError {
+			code = ErrorUnavailable
+		}
+		return aniDBAnime{}, &ProviderError{Code: code, Provider: p.Name(), Operation: operation, Status: response.StatusCode}
 	}
 	body, err := readAniDBXMLResponse(response)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return aniDBAnime{}, ctxErr
+		}
 		return aniDBAnime{}, &ProviderError{
 			Code:      ErrorBadResponse,
 			Provider:  p.Name(),
@@ -277,9 +309,26 @@ func (p *AniDB) loadAnime(ctx context.Context, id string, c Credentials, operati
 	var apiError aniDBAPIError
 	if err := xml.Unmarshal(body, &apiError); err == nil && apiError.XMLName.Local == "error" {
 		message := strings.TrimSpace(apiError.Message)
-		if apiError.Code == 500 && strings.EqualFold(message, "banned") {
+		lower := strings.ToLower(message)
+		if apiError.Code == 500 || apiError.Code == 555 || strings.Contains(lower, "banned") || strings.Contains(lower, "flood") {
 			blockAniDBRequests()
 			return aniDBAnime{}, aniDBBlockedError(p.Name(), operation)
+		}
+		if apiError.Code == 302 || apiError.Code == 503 || apiError.Code == 505 || strings.Contains(lower, "client") {
+			return aniDBAnime{}, &ProviderError{
+				Code:      ErrorInvalidCredentials,
+				Provider:  p.Name(),
+				Operation: operation,
+				Err:       fmt.Errorf("AniDB API error %d: %s", apiError.Code, message),
+			}
+		}
+		if apiError.Code == 320 || apiError.Code == 303 || apiError.Code == 304 || strings.Contains(lower, "not found") {
+			return aniDBAnime{}, &ProviderError{
+				Code:      ErrorNoResults,
+				Provider:  p.Name(),
+				Operation: operation,
+				Err:       fmt.Errorf("AniDB API error %d: %s", apiError.Code, message),
+			}
 		}
 		return aniDBAnime{}, &ProviderError{
 			Code:      ErrorBadResponse,
@@ -296,7 +345,17 @@ func (p *AniDB) loadAnime(ctx context.Context, id string, c Credentials, operati
 	if item.ID <= 0 {
 		return aniDBAnime{}, &ProviderError{Code: ErrorNoResults, Provider: p.Name(), Operation: operation}
 	}
-	_ = p.writeCachedAnime(aid, body)
+	if item.ID != aid {
+		return aniDBAnime{}, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  p.Name(),
+			Operation: operation,
+			Err:       fmt.Errorf("AniDB returned mismatched anime ID %d instead of %d", item.ID, aid),
+		}
+	}
+	if strings.TrimSpace(p.cacheDir) != "" {
+		_ = p.writeCachedAnime(aid, body)
+	}
 	return item, nil
 }
 
@@ -422,6 +481,9 @@ func (p *AniDB) animeCachePath(aid int) string {
 	return filepath.Join(p.cacheDir, "anime", strconv.Itoa(aid)+".xml")
 }
 func (p *AniDB) readCachedAnime(aid int) (aniDBAnime, bool) {
+	if strings.TrimSpace(p.cacheDir) == "" {
+		return aniDBAnime{}, false
+	}
 	path := p.animeCachePath(aid)
 	info, err := os.Stat(path)
 	if err != nil || p.now().Sub(info.ModTime()) >= aniDBTitleCacheMaxAge {
@@ -432,7 +494,7 @@ func (p *AniDB) readCachedAnime(aid int) (aniDBAnime, bool) {
 		return aniDBAnime{}, false
 	}
 	var item aniDBAnime
-	if xml.Unmarshal(body, &item) != nil || item.ID <= 0 {
+	if xml.Unmarshal(body, &item) != nil || item.ID <= 0 || item.ID != aid {
 		return aniDBAnime{}, false
 	}
 	return item, true

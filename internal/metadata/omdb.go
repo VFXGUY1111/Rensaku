@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -195,10 +196,14 @@ func (p *OMDb) getJSON(ctx context.Context, values url.Values, operation string,
 	values.Set("r", "json")
 	requestURL := p.baseURL + "?" + values.Encode()
 	if err := p.client.DoJSON(ctx, http.MethodGet, requestURL, p.Name()+" "+operation, nil, target); err != nil {
-		if providerError, ok := err.(*ProviderError); ok {
+		var providerError *ProviderError
+		if errors.As(err, &providerError) && providerError != nil {
 			providerError.Provider = p.Name()
+			if providerError.Status == http.StatusUnauthorized || providerError.Status == http.StatusForbidden {
+				providerError.Code = ErrorInvalidCredentials
+			}
 		}
-		return err
+		return scrubOMDbSecretError(err, key)
 	}
 	var response, message string
 	switch typed := target.(type) {
@@ -220,7 +225,7 @@ func (p *OMDb) getJSON(ctx context.Context, values url.Values, operation string,
 		response, message = typed.Response, typed.Error
 	}
 	if strings.EqualFold(strings.TrimSpace(response), "False") {
-		return omdbResponseError(p.Name(), operation, message)
+		return scrubOMDbSecretError(omdbResponseError(p.Name(), operation, message), key)
 	}
 	return nil
 }

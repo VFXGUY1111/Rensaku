@@ -2568,13 +2568,50 @@ func (a *App) ValidateProvider(
 		}
 
 	case "omdb":
-		request, err = http.NewRequest(
-			http.MethodGet,
-			"https://www.omdbapi.com/?apikey="+
-				url.QueryEscape(key)+
-				"&i=tt0111161",
-			nil,
-		)
+		meta := a.metadata
+		if meta == nil {
+			meta = metadata.NewService(a.client)
+		}
+		if valErr := meta.Validate(a.metadataContext(), "OMDb", key); valErr != nil {
+			var pe *metadata.ProviderError
+			if errors.As(valErr, &pe) {
+				if pe.Status > 0 {
+					return ValidationResult{
+						OK: false,
+						Message: fmt.Sprintf(
+							"Rejected (HTTP %d)",
+							pe.Status,
+						),
+					}
+				}
+				switch pe.Code {
+				case metadata.ErrorInvalidCredentials:
+					return ValidationResult{
+						OK:      false,
+						Message: "OMDb rejected this key",
+					}
+				case metadata.ErrorRateLimited:
+					return ValidationResult{
+						OK:      false,
+						Message: validationErrorDetail(pe, "OMDb rate limit reached"),
+					}
+				case metadata.ErrorBadResponse, metadata.ErrorNoResults:
+					return ValidationResult{
+						OK:      false,
+						Message: validationErrorDetail(pe, "OMDb rejected this key"),
+					}
+				}
+			}
+			return ValidationResult{
+				OK: false,
+				Message: "Connection failed: " +
+					valErr.Error(),
+			}
+		}
+		return ValidationResult{
+			OK:      true,
+			Message: "Credential is valid",
+		}
 
 	case "mal":
 		request, err = http.NewRequest(
@@ -2587,17 +2624,50 @@ func (a *App) ValidateProvider(
 		}
 
 	case "anidb":
-		request, err = http.NewRequest(
-			http.MethodGet,
-			"http://api.anidb.net:9001/httpapi"+
-				"?request=anime"+
-				"&client="+
-				url.QueryEscape(key)+
-				"&clientver=1"+
-				"&protover=1"+
-				"&aid=1",
-			nil,
-		)
+		meta := a.metadata
+		if meta == nil {
+			meta = metadata.NewService(a.client)
+		}
+		if valErr := meta.Validate(a.metadataContext(), "AniDB", key); valErr != nil {
+			var pe *metadata.ProviderError
+			if errors.As(valErr, &pe) {
+				if pe.Status > 0 {
+					return ValidationResult{
+						OK: false,
+						Message: fmt.Sprintf(
+							"Rejected (HTTP %d)",
+							pe.Status,
+						),
+					}
+				}
+				switch pe.Code {
+				case metadata.ErrorRateLimited:
+					return ValidationResult{
+						OK:      false,
+						Message: validationErrorDetail(pe, "AniDB temporarily blocked further requests"),
+					}
+				case metadata.ErrorInvalidCredentials:
+					return ValidationResult{
+						OK:      false,
+						Message: validationErrorDetail(pe, "AniDB rejected this client identifier"),
+					}
+				case metadata.ErrorBadResponse, metadata.ErrorNoResults:
+					return ValidationResult{
+						OK:      false,
+						Message: validationErrorDetail(pe, valErr.Error()),
+					}
+				}
+			}
+			return ValidationResult{
+				OK: false,
+				Message: "Connection failed: " +
+					valErr.Error(),
+			}
+		}
+		return ValidationResult{
+			OK:      true,
+			Message: "Credential is valid",
+		}
 
 	default:
 		return ValidationResult{
@@ -2662,19 +2732,19 @@ func (a *App) ValidateProvider(
 		}
 	}
 
-	if provider == "omdb" &&
-		strings.Contains(
-			string(responseBody),
-			`"Response":"False"`,
-		) {
-		return ValidationResult{
-			OK:      false,
-			Message: "OMDb rejected this key",
-		}
-	}
+	_ = responseBody
 
 	return ValidationResult{
 		OK:      true,
 		Message: "Credential is valid",
 	}
+}
+
+func validationErrorDetail(pe *metadata.ProviderError, fallback string) string {
+	if pe != nil && pe.Err != nil {
+		if msg := strings.TrimSpace(pe.Err.Error()); msg != "" {
+			return msg
+		}
+	}
+	return fallback
 }

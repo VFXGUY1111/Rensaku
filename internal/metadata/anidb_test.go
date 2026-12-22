@@ -791,3 +791,182 @@ func TestCleanAniDBShowDescriptionHostnameAwareURLHandling(t *testing.T) {
 		})
 	}
 }
+
+func TestAniDBValidateCacheThrottleBanAndErrors(t *testing.T) {
+	resetBanState := func() {
+		aniDBSharedThrottle.Lock()
+		aniDBSharedThrottle.blocked = false
+		aniDBSharedThrottle.Unlock()
+	}
+	aniDBSharedThrottle.Lock()
+	prevBlocked := aniDBSharedThrottle.blocked
+	prevLastReq := aniDBSharedThrottle.lastRequest
+	aniDBSharedThrottle.blocked = false
+	aniDBSharedThrottle.Unlock()
+	t.Cleanup(func() {
+		aniDBSharedThrottle.Lock()
+		aniDBSharedThrottle.blocked = prevBlocked
+		aniDBSharedThrottle.lastRequest = prevLastReq
+		aniDBSharedThrottle.Unlock()
+	})
+
+	t.Run("validates gzipped XML, reuses 24h cache, and rejects mismatched cached or live anime ID", func(t *testing.T) {
+		resetBanState()
+		var calls atomic.Int32
+		xmlBody := `<anime id="1"><type>TV Series</type><episodecount>13</episodecount><titles><title xml:lang="en" type="official">Crest of the Stars</title></titles></anime>`
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			if r.URL.Query().Get("aid") != "1" || r.URL.Query().Get("client") != "aniloom" {
+				t.Errorf("unexpected AniDB validate query: %s", r.URL.RawQuery)
+			}
+			w.Header().Set("Content-Type", "text/xml")
+			w.Header().Set("Content-Encoding", "gzip")
+			gz := gzip.NewWriter(w)
+			_, _ = gz.Write([]byte(xmlBody))
+			_ = gz.Close()
+		}))
+		defer server.Close()
+
+		cacheDir := t.TempDir()
+		svc := NewService(server.Client())
+		svc.anidbURL = server.URL
+		svc.anidbCacheDir = cacheDir
+
+		if err := svc.Validate(context.Background(), "AniDB", "aniloom"); err != nil {
+			t.Fatalf("first Validate() error = %v", err)
+		}
+		if err := svc.Validate(context.Background(), "AniDB", "aniloom"); err != nil {
+			t.Fatalf("cached Validate() error = %v", err)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("expected 1 HTTP call with 24h cache reuse, got %d", calls.Load())
+		}
+
+		// Corrupted cached 1.xml with wrong anime ID must not satisfy validation.
+		cacheFile := filepath.Join(cacheDir, "anime", "1.xml")
+		if err := os.WriteFile(cacheFile, []byte(`<anime id="999"><type>TV Series</type></anime>`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Validate(context.Background(), "AniDB", "aniloom"); err != nil || calls.Load() != 2 {
+			t.Fatalf("expected corrupted cache refetch, calls=%d err=%v", calls.Load(), err)
+		}
+
+		// Live response with mismatched anime ID returns ErrorBadResponse without caching.
+		xmlBody = `<anime id="999"><type>TV Series</type></anime>`
+		_ = os.Remove(cacheFile)
+		err := svc.Validate(context.Background(), "AniDB", "aniloom")
+		var pe *ProviderError
+		if !errors.As(err, &pe) || pe.Code != ErrorBadResponse {
+			t.Fatalf("expected ErrorBadResponse on mismatched live ID, got %#v", err)
+		}
+		if _, statErr := os.Stat(cacheFile); !os.IsNotExist(statErr) {
+			t.Fatalf("mismatched live XML should not be cached")
+		}
+	})
+
+	t.Run("enforces shared throttle between live Validate calls", func(t *testing.T) {
+		resetBanState()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/xml")
+			_, _ = w.Write([]byte(`<anime id="1"><type>TV Series</type></anime>`))
+		}))
+		defer server.Close()
+
+		sharedMu := &sync.Mutex{}
+		sharedLast := time.Time{}
+		current := time.Unix(200, 0)
+		var waits []time.Duration
+		newThrottled := func() *AniDB {
+			p := newAniDBForTest(NewClient(server.Client()), server.URL, server.URL, t.TempDir())
+			p.throttleMu = sharedMu
+			p.lastRequest = &sharedLast
+			p.now = func() time.Time { return current }
+			p.sleep = func(_ context.Context, delay time.Duration) error {
+				waits = append(waits, delay)
+				current = current.Add(delay)
+				return nil
+			}
+			return p
+		}
+
+		creds := Credentials{ClientID: "aniloom", ClientVer: 1}
+		if err := newThrottled().Validate(context.Background(), creds); err != nil {
+			t.Fatalf("first Validate() error = %v", err)
+		}
+		current = current.Add(500 * time.Millisecond)
+		if err := newThrottled().Validate(context.Background(), creds); err != nil {
+			t.Fatalf("second Validate() error = %v", err)
+		}
+		if len(waits) != 1 || waits[0] != 1500*time.Millisecond {
+			t.Fatalf("expected 1500ms shared throttle wait, got %v", waits)
+		}
+	})
+
+	t.Run("classifies HTTP and XML errors and activates session ban on 500/555/flood", func(t *testing.T) {
+		mode := "xml302"
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Content-Type", "text/xml")
+			switch mode {
+			case "xml302":
+				_, _ = w.Write([]byte(`<error code="302">client invalid</error>`))
+			case "xml503":
+				_, _ = w.Write([]byte(`<error code="503">client version outdated</error>`))
+			case "http401":
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+			case "http429":
+				http.Error(w, "rate limited", http.StatusTooManyRequests)
+			case "http503":
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			case "xml500ban":
+				w.Header().Set("Content-Encoding", "gzip")
+				gz := gzip.NewWriter(w)
+				_, _ = gz.Write([]byte(`<error code="500">banned</error>`))
+				_ = gz.Close()
+			case "xml555ban":
+				_, _ = w.Write([]byte(`<error code="555">Banned</error>`))
+			case "xmlFlood":
+				_, _ = w.Write([]byte(`<error code="598">flood protection</error>`))
+			}
+		}))
+		defer server.Close()
+
+		for _, tc := range []struct {
+			mode       string
+			wantCode   ErrorCode
+			wantStatus int
+			triggers   bool
+		}{
+			{"xml302", ErrorInvalidCredentials, 0, false},
+			{"xml503", ErrorInvalidCredentials, 0, false},
+			{"http401", ErrorInvalidCredentials, http.StatusUnauthorized, false},
+			{"http429", ErrorRateLimited, http.StatusTooManyRequests, false},
+			{"http503", ErrorUnavailable, http.StatusServiceUnavailable, false},
+			{"xml500ban", ErrorRateLimited, 0, true},
+			{"xml555ban", ErrorRateLimited, 0, true},
+			{"xmlFlood", ErrorRateLimited, 0, true},
+		} {
+			resetBanState()
+			calls.Store(0)
+			mode = tc.mode
+			svc := NewService(server.Client())
+			svc.anidbURL = server.URL
+			svc.anidbCacheDir = t.TempDir()
+
+			err := svc.Validate(context.Background(), "AniDB", "aniloom")
+			var pe *ProviderError
+			if !errors.As(err, &pe) || pe.Code != tc.wantCode || pe.Status != tc.wantStatus {
+				t.Fatalf("mode %s: expected code=%s status=%d, got %#v", tc.mode, tc.wantCode, tc.wantStatus, err)
+			}
+			if tc.triggers {
+				// Follow-up Validate must be blocked immediately with zero live HTTP calls.
+				pe = nil
+				err2 := svc.Validate(context.Background(), "AniDB", "aniloom")
+				if !errors.As(err2, &pe) || pe.Code != ErrorRateLimited || calls.Load() != 1 {
+					t.Fatalf("mode %s follow-up: expected blocked with 1 total call, got calls=%d err=%#v", tc.mode, calls.Load(), err2)
+				}
+			}
+		}
+	})
+}
