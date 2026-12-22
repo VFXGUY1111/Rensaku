@@ -36,3 +36,5 @@ build/windows/installer/tmp/
 # Generated Windows release artifacts
 build/bin/
 resource_windows_*.syso
+# Wails-generated frontend checksum cache
+frontend/package.json.md5

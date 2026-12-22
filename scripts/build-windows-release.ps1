@@ -10,7 +10,6 @@ Set-StrictMode -Version Latest
 $Repository = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Version = "1.6.0"
 $GoversioninfoVersion = "v1.7.0"
-$WailsVersion = "v2.17.1"
 $OutputDirectory = Join-Path $Repository "build\bin"
 $Portable = Join-Path $OutputDirectory "Rensaku.exe"
 $Installer = Join-Path $OutputDirectory "Rensaku-$Version-Setup.exe"
@@ -69,6 +68,12 @@ try {
         [void](Get-RequiredCommand $Command)
     }
 
+    $WailsVersion = (& go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $WailsVersion -notmatch '^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+        throw "Failed to resolve valid Wails version from go.mod. Found: '$WailsVersion'"
+    }
+    Write-Status "WAILS" "$WailsVersion (resolved from go.mod)"
+
     $NSISCandidates = [System.Collections.Generic.List[string]]::new()
     $NSISCommand = Get-Command makensis.exe -ErrorAction SilentlyContinue
     if ($NSISCommand) { $NSISCandidates.Add($NSISCommand.Source) }
@@ -97,7 +102,8 @@ try {
         Invoke-Checked npm @("run", "format:check", "--prefix", "frontend", "--", "--end-of-line", "auto") "Frontend formatting"
         foreach ($Script in @(
             "test:season-verification", "test:season-metadata", "test:season-override",
-            "test:filename-template", "test:kitsu-release-verification", "test:folder-refresh"
+            "test:filename-template", "test:kitsu-release-verification", "test:folder-refresh",
+            "test:show-details"
         )) {
             Invoke-Checked npm @("run", $Script, "--prefix", "frontend") $Script
         }
