@@ -3,6 +3,7 @@ package folderwatch
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -355,5 +356,73 @@ func TestRelevantEventDistinguishesDirectoriesFromExtensionlessFiles(t *testing.
 	}
 	if !relevantEvent(fsnotify.Event{Name: filepath.Join(root, "Season 03"), Op: fsnotify.Remove}) {
 		t.Fatal("directory removal should trigger conservative refresh")
+	}
+}
+
+func TestWatcherConcurrentStartFoldersAndStop(t *testing.T) {
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	events := make(chan string, 64)
+	watcher := New(40*time.Millisecond, func(path string) {
+		select {
+		case events <- path:
+		default:
+		}
+	})
+	defer watcher.Stop()
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < 4; worker++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for step := 0; step < 8; step++ {
+				switch (id + step) % 3 {
+				case 0:
+					_ = watcher.StartFolders(rootA, []string{rootA})
+				case 1:
+					_ = watcher.StartFolders(rootB, []string{rootB})
+				default:
+					watcher.Stop()
+				}
+			}
+		}(worker)
+	}
+	wg.Wait()
+
+	watcher.Stop()
+	if watcher.Folder() != "" || len(watcher.WatchedFolders()) != 0 {
+		t.Fatalf("watcher retained state after Stop: folder=%q watched=%#v", watcher.Folder(), watcher.WatchedFolders())
+	}
+	// Allow any pre-Stop timer callback to drain before checking for leaked watchers.
+	time.Sleep(120 * time.Millisecond)
+	for len(events) > 0 {
+		<-events
+	}
+
+	for _, dir := range []string{rootA, rootB} {
+		if err := os.WriteFile(filepath.Join(dir, "AfterStop.mkv"), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case leaked := <-events:
+		t.Fatalf("received event from leaked watcher after Stop: %q", leaked)
+	case <-time.After(220 * time.Millisecond):
+	}
+
+	if err := watcher.StartFolders(rootA, []string{rootA}); err != nil {
+		t.Fatalf("watcher restart after concurrent ops failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(rootA, "Restarted.mkv"), []byte("ok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case received := <-events:
+		if !samePath(received, rootA) {
+			t.Fatalf("callback root = %q, want %q", received, rootA)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for event after watcher restart")
 	}
 }

@@ -1,5 +1,37 @@
 import type { FilenameRow } from "../types/filename";
 export function normalizeLibraryPath(value: string): string;
+export function sameLibraryPath(left?: string, right?: string): boolean;
+export function canUndoLibraryOrganizationForRoot(
+  undoState:
+    | {
+        available?: boolean;
+        recoveryUnresolved?: boolean;
+        root?: string;
+      }
+    | null
+    | undefined,
+  currentRoot?: string,
+): boolean;
+export type LibraryPreviewWatcherOutcome = {
+  applied: boolean;
+  stale: boolean;
+  ok: boolean;
+  root?: string;
+  error?: unknown;
+};
+export type LibraryPreviewWatcherCoordinator = {
+  syncStart: (
+    session: number,
+    root: string,
+  ) => Promise<LibraryPreviewWatcherOutcome>;
+  syncStop: (session: number) => Promise<LibraryPreviewWatcherOutcome>;
+  reconcileCurrent: () => Promise<LibraryPreviewWatcherOutcome>;
+  getState: () => { latestSession: number; desiredRoot: string };
+};
+export function createLibraryPreviewWatcherCoordinator(adapters: {
+  start: (root: string) => Promise<unknown> | unknown;
+  stop: () => Promise<unknown> | unknown;
+}): LibraryPreviewWatcherCoordinator;
 export function enrichLibraryRows(
   rows: FilenameRow[],
   evidence: Array<Record<string, unknown>>,
@@ -56,6 +88,13 @@ export function selectedLibrarySourceFolders(
 ): string[];
 export function buildRefreshedLibrarySelection(
   preview: LibraryScanPreview,
+  selectedPaths: string[],
+  selectedFolders: string[],
+  subtitlesIgnored: boolean,
+): LibraryScanPreview;
+export function mergeRefreshedLibrarySelection(
+  preview: LibraryScanPreview,
+  currentRows: FilenameRow[],
   selectedPaths: string[],
   selectedFolders: string[],
   subtitlesIgnored: boolean,
