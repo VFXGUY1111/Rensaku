@@ -20,18 +20,21 @@ type ExecuteLibraryOrganizationRequest struct {
 type ExecuteLibraryOrganizationResponse struct {
 	Result         libraryorganization.Result `json:"result"`
 	CanUndo        bool                       `json:"canUndo"`
+	Root           string                     `json:"root,omitempty"`
 	WatcherWarning string                     `json:"watcherWarning,omitempty"`
 }
 
 type UndoLibraryOrganizationResponse struct {
 	Result         libraryorganization.UndoResult `json:"result"`
 	CanUndo        bool                           `json:"canUndo"`
+	Root           string                         `json:"root,omitempty"`
 	WatcherWarning string                         `json:"watcherWarning,omitempty"`
 }
 type LibraryOrganizationUndoState struct {
 	Available          bool   `json:"available"`
 	RecoveryUnresolved bool   `json:"recoveryUnresolved"`
 	TransactionID      string `json:"transactionId,omitempty"`
+	Root               string `json:"root,omitempty"`
 }
 
 type organizationWatcherState struct {
@@ -127,6 +130,7 @@ func (a *App) ExecuteLibraryOrganization(request ExecuteLibraryOrganizationReque
 		result.Message = executeErr.Error()
 	}
 	response.Result = result
+	response.Root = transaction.Root
 	response.WatcherWarning = a.restoreOrganizationWatchers(state, transaction.Root)
 	if executeErr != nil {
 		if !result.RollbackComplete {
@@ -157,6 +161,7 @@ func (a *App) UndoLibraryOrganization() (UndoLibraryOrganizationResponse, error)
 	state := a.captureOrganizationWatcherState()
 	result, undoErr := libraryorganization.Undo(completed, libraryorganization.DefaultFileSystem())
 	response.Result = result
+	response.Root = completed.Root
 	response.WatcherWarning = a.restoreOrganizationWatchers(state, completed.Root)
 	if undoErr != nil {
 		if strings.TrimSpace(response.Result.Message) == "" {
@@ -182,6 +187,7 @@ func (a *App) GetLibraryOrganizationUndoState() LibraryOrganizationUndoState {
 	}
 	if a.organizationTransaction != nil {
 		state.TransactionID = a.organizationTransaction.ID
+		state.Root = a.organizationTransaction.Root
 	}
 	return state
 }

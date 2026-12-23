@@ -1,7 +1,147 @@
 export function normalizeLibraryPath(value) {
-  return String(value ?? "")
-    .replace(/\\/g, "/")
-    .toLowerCase();
+  const raw = String(value ?? "")
+    .trim()
+    .replace(/\\/g, "/");
+  if (!raw) return "";
+  const isUnc = /^\/\/[^/]/.test(raw);
+  const body = raw.slice(isUnc ? 2 : 0).replace(/\/+/g, "/");
+  let normalized = (isUnc ? "//" : "") + body;
+  if (isUnc) {
+    normalized = normalized.replace(/\/+$/g, "") || "//";
+  } else if (/^[A-Za-z]:\/+$/.test(normalized)) {
+    normalized = `${normalized[0]}:/`;
+  } else if (normalized !== "/") {
+    normalized = normalized.replace(/\/+$/g, "");
+  }
+  return normalized.toLowerCase();
+}
+export function sameLibraryPath(left, right) {
+  const a = normalizeLibraryPath(left);
+  const b = normalizeLibraryPath(right);
+  return Boolean(a && b && a === b);
+}
+export function canUndoLibraryOrganizationForRoot(undoState, currentRoot) {
+  return Boolean(
+    undoState &&
+    !undoState.recoveryUnresolved &&
+    undoState.available &&
+    sameLibraryPath(undoState.root, currentRoot),
+  );
+}
+export function createLibraryPreviewWatcherCoordinator({ start, stop }) {
+  let latestSession = 0;
+  let desiredRoot = "";
+  let queue = Promise.resolve();
+
+  function enqueue(operation) {
+    const run = queue.then(operation, operation);
+    queue = run.catch(() => false);
+    return run;
+  }
+
+  function syncStart(session, root) {
+    const numericSession = Number(session);
+    const nextRoot = String(root ?? "").trim();
+    if (!Number.isFinite(numericSession) || numericSession < latestSession) {
+      return Promise.resolve({ applied: false, stale: true, ok: false });
+    }
+    if (!nextRoot) {
+      return syncStop(numericSession);
+    }
+    latestSession = numericSession;
+    desiredRoot = nextRoot;
+    return enqueue(async () => {
+      if (
+        numericSession !== latestSession ||
+        !sameLibraryPath(desiredRoot, nextRoot)
+      ) {
+        return { applied: false, stale: true, ok: false };
+      }
+      try {
+        await start(nextRoot);
+        if (numericSession !== latestSession) {
+          return { applied: false, stale: true, ok: false };
+        }
+        return { applied: true, stale: false, ok: true, root: nextRoot };
+      } catch (error) {
+        if (numericSession !== latestSession) {
+          return { applied: false, stale: true, ok: false };
+        }
+        return {
+          applied: true,
+          stale: false,
+          ok: false,
+          root: nextRoot,
+          error,
+        };
+      }
+    });
+  }
+
+  function syncStop(session) {
+    const numericSession = Number(session);
+    if (!Number.isFinite(numericSession) || numericSession < latestSession) {
+      return Promise.resolve({ applied: false, stale: true, ok: false });
+    }
+    latestSession = numericSession;
+    desiredRoot = "";
+    return enqueue(async () => {
+      if (numericSession !== latestSession || desiredRoot !== "") {
+        return { applied: false, stale: true, ok: false };
+      }
+      try {
+        await stop();
+        if (numericSession !== latestSession) {
+          return { applied: false, stale: true, ok: false };
+        }
+        return { applied: true, stale: false, ok: true };
+      } catch (error) {
+        if (numericSession !== latestSession) {
+          return { applied: false, stale: true, ok: false };
+        }
+        return { applied: true, stale: false, ok: false, error };
+      }
+    });
+  }
+
+  function reconcileCurrent() {
+    const snapSession = latestSession;
+    const snapRoot = desiredRoot;
+    return enqueue(async () => {
+      if (snapSession !== latestSession || snapRoot !== desiredRoot) {
+        return { applied: false, stale: true, ok: false };
+      }
+      try {
+        if (snapRoot) {
+          await start(snapRoot);
+        } else {
+          await stop();
+        }
+        if (snapSession !== latestSession || snapRoot !== desiredRoot) {
+          return { applied: false, stale: true, ok: false };
+        }
+        return { applied: true, stale: false, ok: true, root: snapRoot };
+      } catch (error) {
+        if (snapSession !== latestSession || snapRoot !== desiredRoot) {
+          return { applied: false, stale: true, ok: false };
+        }
+        return {
+          applied: true,
+          stale: false,
+          ok: false,
+          root: snapRoot,
+          error,
+        };
+      }
+    });
+  }
+
+  return {
+    syncStart,
+    syncStop,
+    reconcileCurrent,
+    getState: () => ({ latestSession, desiredRoot }),
+  };
 }
 export function enrichLibraryRows(rows, evidence) {
   const byPath = new Map(
@@ -354,6 +494,57 @@ export function buildRefreshedLibrarySelection(
     .map((row) => row.fullPath);
   return buildSelectedLibraryPreview(preview, retainedPaths, subtitlesIgnored);
 }
+export function mergeRefreshedLibrarySelection(
+  preview,
+  currentRows,
+  selectedPaths,
+  selectedFolders,
+  subtitlesIgnored,
+) {
+  const refreshed = buildRefreshedLibrarySelection(
+    preview,
+    selectedPaths,
+    selectedFolders,
+    subtitlesIgnored,
+  );
+  const currentByPath = new Map(
+    (Array.isArray(currentRows) ? currentRows : []).map((row) => [
+      normalizeLibraryPath(row.fullPath),
+      row,
+    ]),
+  );
+  const rows = (refreshed.scanResult?.rows || []).map((row) => {
+    const existing = currentByPath.get(normalizeLibraryPath(row.fullPath));
+    if (!existing) return row;
+    return {
+      ...row,
+      included:
+        typeof existing.included === "boolean" ? existing.included : true,
+      episodeTitle:
+        typeof existing.episodeTitle === "string"
+          ? existing.episodeTitle
+          : row.episodeTitle,
+      ...(existing.absoluteEpisode !== undefined
+        ? {
+            absoluteEpisode: existing.absoluteEpisode,
+            absoluteEpisodeEnd: existing.absoluteEpisodeEnd,
+            absoluteEpisodeSource: existing.absoluteEpisodeSource,
+          }
+        : {}),
+      newName:
+        typeof existing.newName === "string" && existing.newName
+          ? existing.newName
+          : row.original,
+    };
+  });
+  return {
+    ...refreshed,
+    scanResult: {
+      ...refreshed.scanResult,
+      rows,
+    },
+  };
+}
 export function organizationUndoSelectionPaths(rows) {
   return (Array.isArray(rows) ? rows : [])
     .filter((row) => !["blocked", "skipped"].includes(row.action))
@@ -379,11 +570,18 @@ export function resolveOrganizationUndoVideoPaths(
   const restoredTargets = (Array.isArray(restoredMoves) ? restoredMoves : [])
     .map((move) => move?.targetPath)
     .filter((path) => path && videoPathKeys.has(normalizeLibraryPath(path)));
-  if (restoredTargets.length) return restoredTargets;
   const retainedSavedPaths = (
     Array.isArray(savedPaths) ? savedPaths : []
-  ).filter((path) => videoPathKeys.has(normalizeLibraryPath(path)));
-  return retainedSavedPaths.length ? retainedSavedPaths : videoPaths;
+  ).filter((path) => path && videoPathKeys.has(normalizeLibraryPath(path)));
+  const merged = [];
+  const seen = new Set();
+  for (const path of [...restoredTargets, ...retainedSavedPaths]) {
+    const key = normalizeLibraryPath(path);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(path);
+  }
+  return merged.length ? merged : videoPaths;
 }
 export function subtitleStateAfterLibraryRefresh(
   preserveDecision,

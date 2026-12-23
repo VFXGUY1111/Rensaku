@@ -302,3 +302,84 @@ func TestUndoLibraryOrganizationRefusesUnresolvedRecovery(t *testing.T) {
 		t.Fatalf("removed source directory should not be recreated: %v", statErr)
 	}
 }
+
+func TestLibraryOrganizationUndoRootLifecycle(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "Downloads", "Episode.mkv")
+	target := filepath.Join(root, "Show", "Season 01", "Episode.mkv")
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("episode"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp("test")
+	if state := app.GetLibraryOrganizationUndoState(); state.Root != "" || state.Available || state.RecoveryUnresolved {
+		t.Fatalf("expected empty undo state, got %+v", state)
+	}
+
+	execResp, err := app.ExecuteLibraryOrganization(ExecuteLibraryOrganizationRequest{
+		Root:       root,
+		Candidates: []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}},
+	})
+	if err != nil || !execResp.Result.Success || !execResp.CanUndo {
+		t.Fatalf("execute failed: resp=%+v err=%v", execResp, err)
+	}
+	if !sameCleanPath(execResp.Root, root) {
+		t.Fatalf("execute root = %q, want %q", execResp.Root, root)
+	}
+	state := app.GetLibraryOrganizationUndoState()
+	if !state.Available || state.RecoveryUnresolved || !sameCleanPath(state.Root, execResp.Root) {
+		t.Fatalf("unexpected undo state after execute: %+v", state)
+	}
+
+	// Retryable Undo failure still returns canonical root and preserves undo state.
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("intruder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	failedUndo, err := app.UndoLibraryOrganization()
+	if err != nil || failedUndo.Result.Success || !failedUndo.CanUndo || !sameCleanPath(failedUndo.Root, execResp.Root) {
+		t.Fatalf("expected retryable undo with root, got resp=%+v err=%v", failedUndo, err)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+
+	undoResp, err := app.UndoLibraryOrganization()
+	if err != nil || !undoResp.Result.Success || undoResp.CanUndo || !sameCleanPath(undoResp.Root, execResp.Root) {
+		t.Fatalf("undo failed: resp=%+v err=%v", undoResp, err)
+	}
+	if state := app.GetLibraryOrganizationUndoState(); state.Available || state.RecoveryUnresolved || state.TransactionID != "" || state.Root != "" {
+		t.Fatalf("undo state should clear after successful undo: %+v", state)
+	}
+
+	// Resolved Clear clears Root; unresolved Clear preserves Root and lockout.
+	execResp2, err := app.ExecuteLibraryOrganization(ExecuteLibraryOrganizationRequest{
+		Root:       root,
+		Candidates: []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}},
+	})
+	if err != nil || !execResp2.Result.Success {
+		t.Fatalf("second execute failed: resp=%+v err=%v", execResp2, err)
+	}
+	app.ClearLibraryOrganizationUndo()
+	if state := app.GetLibraryOrganizationUndoState(); state.Available || state.RecoveryUnresolved || state.TransactionID != "" || state.Root != "" {
+		t.Fatalf("resolved clear should clear root: %+v", state)
+	}
+
+	app.organizationTransaction = &libraryorganization.Transaction{ID: "unresolved-root-tx", Root: root}
+	app.organizationRecoveryUnresolved = true
+	app.ClearLibraryOrganizationUndo()
+	unresolvedState := app.GetLibraryOrganizationUndoState()
+	if unresolvedState.Available || !unresolvedState.RecoveryUnresolved || unresolvedState.TransactionID != "unresolved-root-tx" || !sameCleanPath(unresolvedState.Root, root) {
+		t.Fatalf("unresolved clear must preserve root and lockout: %+v", unresolvedState)
+	}
+	if _, err := app.UndoLibraryOrganization(); err == nil || !strings.Contains(err.Error(), "unresolved recovery artifacts") {
+		t.Fatalf("unresolved undo should remain blocked: %v", err)
+	}
+	if after := app.GetLibraryOrganizationUndoState(); !after.RecoveryUnresolved || !sameCleanPath(after.Root, root) {
+		t.Fatalf("unresolved state mutated: %+v", after)
+	}
+}

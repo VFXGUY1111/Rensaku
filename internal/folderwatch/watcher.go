@@ -15,7 +15,8 @@ import (
 type Callback func(string)
 
 type Watcher struct {
-	mu sync.Mutex
+	opMu sync.Mutex
+	mu   sync.Mutex
 
 	watcher *fsnotify.Watcher
 	stop    chan struct{}
@@ -42,6 +43,8 @@ func (w *Watcher) Start(folder string) error {
 }
 
 func (w *Watcher) StartFolders(root string, folders []string) error {
+	w.opMu.Lock()
+	defer w.opMu.Unlock()
 	root = filepath.Clean(strings.TrimSpace(root))
 	if root == "." || root == "" {
 		return errors.New("watch root is required")
@@ -62,7 +65,7 @@ func (w *Watcher) StartFolders(root string, folders []string) error {
 		}
 	}
 
-	w.Stop()
+	w.stopLocked()
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	w.mu.Lock()
@@ -125,6 +128,12 @@ func validateWatchFolders(root string, folders []string) ([]string, error) {
 }
 
 func (w *Watcher) Stop() {
+	w.opMu.Lock()
+	defer w.opMu.Unlock()
+	w.stopLocked()
+}
+
+func (w *Watcher) stopLocked() {
 	w.mu.Lock()
 	currentWatcher := w.watcher
 	stop := w.stop

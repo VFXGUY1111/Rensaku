@@ -126,14 +126,18 @@ import type {
   LibraryScanSummary as LibraryScanSummaryType,
 } from "./types/filename";
 import {
+  canUndoLibraryOrganizationForRoot,
+  createLibraryPreviewWatcherCoordinator,
   enrichLibraryRows,
   hasLibraryRowEvidence,
   libraryActionBlocked,
+  mergeRefreshedLibrarySelection,
+  normalizeLibraryPath,
   organizationUndoSelectionPaths,
   buildPostOrganizationLibrarySelection,
-  buildRefreshedLibrarySelection,
   resolveOrganizationUndoVideoPaths,
   buildSelectedLibraryPreview,
+  sameLibraryPath,
   selectedLibrarySourceFolders,
   subtitleStateAfterLibraryRefresh,
   recursivePreviewCanvasClass,
@@ -646,6 +650,8 @@ type ImportedEvidence = {
 };
 
 const MINIMUM_MANUAL_UPDATE_FEEDBACK_MS = 700;
+const UNRESOLVED_RECOVERY_WARNING =
+  "A previous organization transaction has unresolved recovery artifacts. Do not start another organization operation.";
 
 export default function App() {
   const { sidebarWidth, startSidebarResize, resetSidebarWidth } =
@@ -874,8 +880,12 @@ export default function App() {
   > | null>(null);
   const detectedSubtitlesIgnoredRef = useRef(false);
   const manualTitleRef = useRef(false);
+  const workspaceSessionRef = useRef(0);
   const folderRefreshPendingRef = useRef(false);
-  const folderRefreshRunningRef = useRef(false);
+  const folderRefreshRunIdRef = useRef(0);
+  const folderRefreshActiveRunIdRef = useRef(0);
+  const fileOpRunningRef = useRef(false);
+  const [fileOpRunning, setFileOpRunning] = useState(false);
   const windowBlurredRef = useRef(false);
   const [folderWatchActive, setFolderWatchActive] = useState(false);
   const [libraryPreviewRoot, setLibraryPreviewRoot] = useState("");
@@ -894,13 +904,45 @@ export default function App() {
     useState<LibraryOrganizationPlan | null>(null);
   const [organizationExecuting, setOrganizationExecuting] = useState(false);
   const [canOrganizationUndo, setCanOrganizationUndo] = useState(false);
+  const [organizationUndoRoot, setOrganizationUndoRoot] = useState("");
+  const [organizationRecoveryUnresolved, setOrganizationRecoveryUnresolved] =
+    useState(false);
   const [organizationResultMessage, setOrganizationResultMessage] =
     useState("");
   const [organizationRecoveryWarning, setOrganizationRecoveryWarning] =
     useState("");
   const [organizationWatcherWarning, setOrganizationWatcherWarning] =
     useState("");
-  const libraryRefreshRunningRef = useRef(false);
+  const libraryWatcherCoordinatorRef = useRef<ReturnType<
+    typeof createLibraryPreviewWatcherCoordinator
+  > | null>(null);
+  if (!libraryWatcherCoordinatorRef.current) {
+    libraryWatcherCoordinatorRef.current =
+      createLibraryPreviewWatcherCoordinator({
+        start: (root: string) => api.startLibraryPreviewWatcher(root, true),
+        stop: () => api.stopLibraryPreviewWatcher(),
+      });
+  }
+  const libraryRefreshPendingRef = useRef(false);
+  const libraryRefreshRunIdRef = useRef(0);
+  const libraryRefreshActiveRunIdRef = useRef(0);
+  const folderRefreshBlockedRef = useRef(false);
+  const libraryRefreshBlockedRef = useRef(false);
+  const renameActionMessageRef = useRef("");
+  const addDroppedFolderRef = useRef<(paths: string[]) => Promise<void>>(
+    async () => {},
+  );
+  const libraryChangedHandlerRef = useRef<(eventPath?: string) => void>(
+    () => {},
+  );
+  const folderChangedHandlerRef = useRef<() => void>(() => {});
+  const windowFocusHandlerRef = useRef<() => void>(() => {});
+  const refreshWatchedFolderRef = useRef<
+    (reason?: "automatic" | "focus" | "manual") => Promise<void>
+  >(async () => {});
+  const refreshLibraryPreviewRef = useRef<
+    (reason?: "automatic" | "manual") => Promise<void>
+  >(async () => {});
   const libraryEvidenceRef = useRef<LibraryScanPreview["evidence"]>([]);
   const librarySelectedPathsRef = useRef<string[]>([]);
   const librarySelectedFoldersRef = useRef<string[]>([]);
@@ -962,10 +1004,10 @@ export default function App() {
 
   useEffect(() => {
     OnFileDrop((_x, _y, paths) => {
-      void addDroppedFolder(paths);
+      void addDroppedFolderRef.current(paths);
     }, true);
     return () => OnFileDropOff();
-  }, [format, customNaming, quotes]);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -994,11 +1036,34 @@ export default function App() {
 
   const folderRefreshBlocked =
     busy ||
+    fileOpRunning ||
     metadataApplying ||
     Boolean(sidebarMetadataApplying) ||
     episodeTitlesLoading ||
     mismatchOpen ||
     renameConfirmOpen;
+  const libraryRefreshBlocked =
+    busy ||
+    fileOpRunning ||
+    organizationExecuting ||
+    organizationPlanLoading ||
+    organizationPlanOpen ||
+    libraryReviewOpen ||
+    metadataApplying ||
+    Boolean(sidebarMetadataApplying) ||
+    episodeTitlesLoading ||
+    mismatchOpen ||
+    subtitleLanguageOpen;
+  const effectiveCanOrganizationUndo = canUndoLibraryOrganizationForRoot(
+    {
+      available: canOrganizationUndo,
+      recoveryUnresolved: organizationRecoveryUnresolved,
+      root: organizationUndoRoot,
+    },
+    libraryPreviewRoot,
+  );
+  folderRefreshBlockedRef.current = folderRefreshBlocked;
+  libraryRefreshBlockedRef.current = libraryRefreshBlocked;
 
   useEffect(() => {
     if (
@@ -1017,52 +1082,44 @@ export default function App() {
     }
   }, [rows, libraryPreviewActive, detectedSeasons]);
   useEffect(() => {
-    const cancelLibraryListener = EventsOn("library:changed", () => {
-      if (!libraryRefreshRunningRef.current && libraryPreviewRoot) {
-        void refreshLibraryPreview();
-      }
-    });
+    const cancelLibraryListener = EventsOn(
+      "library:changed",
+      (eventPath?: string) => {
+        libraryChangedHandlerRef.current(eventPath);
+      },
+    );
     return () => cancelLibraryListener();
-  }, [libraryPreviewRoot, rows, format, customNaming, quotes]);
+  }, []);
   useEffect(() => {
     const cancelFolderListener = EventsOn("folder:changed", () => {
-      folderRefreshPendingRef.current = true;
-
-      if (!folderRefreshBlocked) {
-        void refreshWatchedFolder();
-      }
+      folderChangedHandlerRef.current();
     });
 
     return () => cancelFolderListener();
-  }, [
-    folderRefreshBlocked,
-    rows,
-    title,
-    season,
-    first,
-    format,
-    customNaming,
-    quotes,
-  ]);
+  }, []);
 
   useEffect(() => {
     if (
       !folderRefreshBlocked &&
       folderRefreshPendingRef.current &&
-      !folderRefreshRunningRef.current
+      folderRefreshActiveRunIdRef.current === 0 &&
+      folderWatchActive
     ) {
-      void refreshWatchedFolder();
+      void refreshWatchedFolderRef.current();
     }
-  }, [
-    folderRefreshBlocked,
-    rows,
-    title,
-    season,
-    first,
-    format,
-    customNaming,
-    quotes,
-  ]);
+  }, [folderRefreshBlocked, folderWatchActive]);
+
+  useEffect(() => {
+    if (
+      !libraryRefreshBlocked &&
+      libraryRefreshPendingRef.current &&
+      libraryRefreshActiveRunIdRef.current === 0 &&
+      libraryPreviewActive &&
+      libraryPreviewRoot
+    ) {
+      void refreshLibraryPreviewRef.current();
+    }
+  }, [libraryRefreshBlocked, libraryPreviewActive, libraryPreviewRoot]);
 
   useEffect(() => {
     const handleWindowBlur = () => {
@@ -1070,14 +1127,7 @@ export default function App() {
     };
 
     const handleWindowFocus = () => {
-      if (!windowBlurredRef.current || !folderWatchActive) return;
-
-      windowBlurredRef.current = false;
-      folderRefreshPendingRef.current = true;
-
-      if (!folderRefreshBlocked) {
-        void refreshWatchedFolder("focus");
-      }
+      windowFocusHandlerRef.current();
     };
 
     window.addEventListener("blur", handleWindowBlur);
@@ -1087,17 +1137,7 @@ export default function App() {
       window.removeEventListener("blur", handleWindowBlur);
       window.removeEventListener("focus", handleWindowFocus);
     };
-  }, [
-    folderWatchActive,
-    folderRefreshBlocked,
-    rows,
-    title,
-    season,
-    first,
-    format,
-    customNaming,
-    quotes,
-  ]);
+  }, []);
 
   useEffect(() => {
     const load = async () => {
@@ -1227,12 +1267,13 @@ export default function App() {
       .getLibraryOrganizationUndoState()
       .then((state: any) => {
         if (cancelled || !state) return;
-        setCanOrganizationUndo(Boolean(state.available));
-        if (state.recoveryUnresolved) {
-          setOrganizationRecoveryWarning(
-            "A previous organization transaction has unresolved recovery artifacts. Do not start another organization operation.",
-          );
-        }
+        const unresolved = Boolean(state.recoveryUnresolved);
+        setCanOrganizationUndo(Boolean(state.available) && !unresolved);
+        setOrganizationRecoveryUnresolved(unresolved);
+        setOrganizationUndoRoot(String(state.root || ""));
+        setOrganizationRecoveryWarning(
+          unresolved ? UNRESOLVED_RECOVERY_WARNING : "",
+        );
       })
       .catch(() => {
         // Startup state probing is best-effort; normal organization actions still report errors.
@@ -1685,6 +1726,8 @@ export default function App() {
     pendingFolderOrganization,
     folderOrganizationTemplateValid,
     settings.folderOrganizationTemplate,
+    recursiveActionBlocked,
+    settings.folderOrganizationEnabled,
     canUndo,
     status,
     seasonMismatch,
@@ -1694,6 +1737,7 @@ export default function App() {
     absoluteTemplateRequested,
     absoluteTemplateAvailable,
   ]);
+  renameActionMessageRef.current = renameActionMessage;
 
   const settingsDirty = useMemo(() => {
     const savedFonts = localStorage.getItem("aniloom-added-fonts") || "[]";
@@ -2141,11 +2185,63 @@ export default function App() {
     });
   }
 
+  async function syncOrganizationUndoState() {
+    try {
+      const state = await api.getLibraryOrganizationUndoState();
+      if (!state) return null;
+      const unresolved = Boolean(state.recoveryUnresolved);
+      const available = Boolean(state.available) && !unresolved;
+      const root = String(state.root || "");
+      setCanOrganizationUndo(available);
+      setOrganizationRecoveryUnresolved(unresolved);
+      setOrganizationUndoRoot(root);
+      setOrganizationRecoveryWarning(
+        unresolved ? UNRESOLVED_RECOVERY_WARNING : "",
+      );
+      return { available, recoveryUnresolved: unresolved, root };
+    } catch {
+      return null;
+    }
+  }
+  async function clearOrganizationUndoForWorkspaceSwitch() {
+    try {
+      await api.clearLibraryOrganizationUndo();
+    } catch {
+      // Fall through to authoritative backend probe.
+    }
+    const state = await syncOrganizationUndoState();
+    if (state && !state.available && !state.recoveryUnresolved) {
+      libraryOrganizationUndoPathsRef.current = [];
+    }
+  }
+  async function resetLibraryPreviewWorkspace(session: number) {
+    libraryRefreshPendingRef.current = false;
+    libraryRefreshActiveRunIdRef.current = 0;
+    libraryRefreshRunIdRef.current += 1;
+    libraryEvidenceRef.current = [];
+    librarySelectedPathsRef.current = [];
+    librarySelectedFoldersRef.current = [];
+    setLibraryPreviewActive(false);
+    setLibraryPreviewRoot("");
+    setLibrarySummary(null);
+    setLibrarySubtitleState("none");
+    setOrganizationPlanOpen(false);
+    setOrganizationPlan(null);
+    setOrganizationResultMessage("");
+    setOrganizationWatcherWarning("");
+    if (!organizationRecoveryUnresolved) {
+      setCanOrganizationUndo(false);
+      setOrganizationUndoRoot("");
+      libraryOrganizationUndoPathsRef.current = [];
+    }
+    await libraryWatcherCoordinatorRef.current!.syncStop(session);
+  }
   async function applyFolderResult(
     result: any,
     preserveDetectedSubtitlePreference = false,
+    expectedSession = workspaceSessionRef.current,
   ) {
-    if (!result) return;
+    if (!result || expectedSession !== workspaceSessionRef.current) return;
     const curGroupId = activeEpisodeGroupIdForHit(
       episodeGroupStateRef.current,
       selectedHit,
@@ -2308,6 +2404,7 @@ export default function App() {
     } catch {
       finalRows = enrichedRows;
     }
+    if (expectedSession !== workspaceSessionRef.current) return;
 
     setRows(finalRows);
     if (
@@ -2354,19 +2451,21 @@ export default function App() {
   }
 
   async function chooseFiles() {
-    await api.stopLibraryPreviewWatcher();
-    setLibraryPreviewActive(false);
-    setLibraryPreviewRoot("");
-    setLibrarySummary(null);
-    librarySelectedPathsRef.current = [];
-    librarySelectedFoldersRef.current = [];
     try {
       const result = await api.pickFiles();
       if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
         return;
       }
+      const nextSession = ++workspaceSessionRef.current;
+      folderRefreshPendingRef.current = false;
+      folderRefreshActiveRunIdRef.current = 0;
+      folderRefreshRunIdRef.current += 1;
+      setManualFolderRefreshing(false);
+      await resetLibraryPreviewWorkspace(nextSession);
+      await clearOrganizationUndoForWorkspaceSwitch();
+      if (nextSession !== workspaceSessionRef.current) return;
       if (rows.length > 0) manualTitleRef.current = false;
-      await applyFolderResult(result);
+      await applyFolderResult(result, false, nextSession);
     } catch (error) {
       setStatus(cleanStatusError(error));
       playErrorSound();
@@ -2526,10 +2625,11 @@ export default function App() {
   async function applyLibraryPreview(
     preview: LibraryScanPreview,
     preserveSubtitleDecision = false,
+    expectedSession = workspaceSessionRef.current,
   ) {
+    if (expectedSession !== workspaceSessionRef.current) return;
     const evidence = Array.isArray(preview.evidence) ? preview.evidence : [];
     const result = preview.scanResult;
-    libraryEvidenceRef.current = evidence;
     const enriched = enrichLibraryRows(
       result.rows || [],
       evidence,
@@ -2537,7 +2637,10 @@ export default function App() {
     await applyFolderResult(
       { ...result, rows: enriched, watchFolder: false },
       preserveSubtitleDecision,
+      expectedSession,
     );
+    if (expectedSession !== workspaceSessionRef.current) return;
+    libraryEvidenceRef.current = evidence;
     setLibraryPreviewRoot(preview.root);
     setLibraryPreviewActive(true);
     if (preserveSubtitleDecision) {
@@ -2567,7 +2670,19 @@ export default function App() {
       subtitleMatched: result.subtitleMatched || 0,
       subtitleUnmatched: result.subtitleUnmatched || 0,
     });
-    await api.startLibraryPreviewWatcher(preview.root, true);
+    const watchOutcome = await libraryWatcherCoordinatorRef.current!.syncStart(
+      expectedSession,
+      preview.root,
+    );
+    if (watchOutcome.stale || expectedSession !== workspaceSessionRef.current) {
+      return;
+    }
+    if (!watchOutcome.ok) {
+      setStatus(
+        `Recursive preview loaded ${enriched.length} video${enriched.length === 1 ? "" : "s"}, but automatic folder monitoring could not be started: ${cleanStatusError(watchOutcome.error)}`,
+      );
+      return;
+    }
     setStatus(
       result.selectedSeason === 0
         ? `Recursive preview loaded ${enriched.length} videos across multiple seasons.`
@@ -2606,6 +2721,14 @@ export default function App() {
       detectedSubtitlesIgnoredRef.current,
     ) as LibraryScanPreview;
     if (!selectedPreview.scanResult.rows.length) return;
+    const nextSession = ++workspaceSessionRef.current;
+    folderRefreshPendingRef.current = false;
+    folderRefreshActiveRunIdRef.current = 0;
+    folderRefreshRunIdRef.current += 1;
+    libraryRefreshPendingRef.current = false;
+    libraryRefreshActiveRunIdRef.current = 0;
+    libraryRefreshRunIdRef.current += 1;
+    setManualFolderRefreshing(false);
     librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
       (row) => row.fullPath,
     );
@@ -2613,12 +2736,29 @@ export default function App() {
       libraryReviewPreview,
       selectedPaths,
     );
+    if (!sameLibraryPath(libraryPreviewRoot, selectedPreview.root)) {
+      void libraryWatcherCoordinatorRef.current!.syncStop(nextSession);
+    }
     setLibraryReviewOpen(false);
     setLibraryReviewPreview(null);
-    await api.stopFolderWatch();
+    setOrganizationPlanOpen(false);
+    setOrganizationPlan(null);
+    setOrganizationResultMessage("");
+    setOrganizationWatcherWarning("");
+    if (!sameLibraryPath(organizationUndoRoot, selectedPreview.root)) {
+      await clearOrganizationUndoForWorkspaceSwitch();
+    } else {
+      await syncOrganizationUndoState();
+    }
+    try {
+      await api.stopFolderWatch();
+    } catch {
+      // Best-effort teardown when switching to recursive preview.
+    }
+    if (nextSession !== workspaceSessionRef.current) return;
     setFolderWatchActive(false);
     if (rows.length > 0) manualTitleRef.current = false;
-    await applyLibraryPreview(selectedPreview);
+    await applyLibraryPreview(selectedPreview, false, nextSession);
   }
   function cancelLibraryReview() {
     setLibraryReviewOpen(false);
@@ -2822,43 +2962,78 @@ export default function App() {
     if (
       !organizationPlan ||
       organizationExecuting ||
+      organizationRecoveryUnresolved ||
       organizationPlan.hasBlockingConflicts
     )
       return;
+    const session = workspaceSessionRef.current;
+    const targetRoot = libraryPreviewRoot;
     const appliedPlan = organizationPlan;
     const undoSelectionPaths = organizationUndoSelectionPaths(appliedPlan.rows);
     const candidates = organizationCandidates(appliedPlan);
     if (!candidates.length) return;
     setOrganizationExecuting(true);
     setOrganizationResultMessage("");
-    setOrganizationRecoveryWarning("");
+    if (!organizationRecoveryUnresolved) {
+      setOrganizationRecoveryWarning("");
+    }
     setOrganizationWatcherWarning("");
     try {
       const response = await api.executeLibraryOrganization({
-        root: libraryPreviewRoot,
+        root: targetRoot,
         candidates,
       });
+      const reconcileOutcome =
+        await libraryWatcherCoordinatorRef.current!.reconcileCurrent();
+      await syncOrganizationUndoState();
+      if (session !== workspaceSessionRef.current) {
+        return;
+      }
       const result = response?.result;
-      setOrganizationWatcherWarning(response?.watcherWarning || "");
-      setCanOrganizationUndo(Boolean(response?.canUndo));
-      setOrganizationResultMessage(
-        result?.success
-          ? "Organization completed successfully. No further video or subtitle changes are needed."
-          : result?.message || "Organization did not complete.",
+      const watcherWarningParts = [response?.watcherWarning || ""].filter(
+        Boolean,
       );
+      if (
+        reconcileOutcome.applied &&
+        !reconcileOutcome.stale &&
+        !reconcileOutcome.ok
+      ) {
+        watcherWarningParts.push(
+          `Automatic folder monitoring could not be restored: ${cleanStatusError(reconcileOutcome.error)}`,
+        );
+      }
+      setOrganizationWatcherWarning(watcherWarningParts.join("; "));
       if (!result?.success) {
         const leftovers = Array.isArray(result?.leftoverTemporaryPaths)
           ? result.leftoverTemporaryPaths.length
           : 0;
-        setOrganizationRecoveryWarning(
-          result?.rollbackComplete
-            ? "The operation failed, but all staged files were restored."
-            : `Recovery is incomplete${leftovers ? `; ${leftovers} transaction artifact${leftovers === 1 ? "" : "s"} remain` : ""}. Do not start another organization operation.`,
-        );
+        if (result?.rollbackComplete) {
+          setOrganizationResultMessage(
+            `${result?.message || "Organization did not complete."} All staged files were restored.`,
+          );
+        } else {
+          setOrganizationResultMessage(
+            result?.message || "Organization did not complete.",
+          );
+          setOrganizationRecoveryWarning(
+            `Recovery is incomplete${leftovers ? `; ${leftovers} transaction artifact${leftovers === 1 ? "" : "s"} remain` : ""}. Do not start another organization operation.`,
+          );
+        }
         playErrorSound();
         return;
       }
+      setOrganizationResultMessage(
+        "Organization completed successfully. No further video or subtitle changes are needed.",
+      );
+      libraryRefreshPendingRef.current = false;
       libraryOrganizationUndoPathsRef.current = undoSelectionPaths;
+      if (
+        session !== workspaceSessionRef.current ||
+        !sameLibraryPath(libraryPreviewRoot, response?.root || targetRoot)
+      ) {
+        playSuccessSound();
+        return;
+      }
       const videoTargets = appliedPlan.rows
         .filter((row) => !["blocked", "skipped"].includes(row.action))
         .map((row) => row.proposedPath);
@@ -2866,9 +3041,10 @@ export default function App() {
       librarySelectedFoldersRef.current = [];
       try {
         const preview = (await api.previewLibraryFolder(
-          libraryPreviewRoot,
+          String(response?.root || targetRoot),
           true,
         )) as LibraryScanPreview;
+        if (session !== workspaceSessionRef.current) return;
         const selectedPreview = buildPostOrganizationLibrarySelection(
           preview,
           videoTargets,
@@ -2877,13 +3053,15 @@ export default function App() {
         librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
           (row) => row.fullPath,
         );
-        await applyLibraryPreview(selectedPreview, true);
+        await applyLibraryPreview(selectedPreview, true, session);
+        if (session !== workspaceSessionRef.current) return;
         setOrganizationPlanOpen(false);
         setOrganizationPlan(null);
         setStatus(
           `Organized ${result.completed?.length || candidates.length} file${(result.completed?.length || candidates.length) === 1 ? "" : "s"} and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}. Undo is available.`,
         );
       } catch (refreshError) {
+        if (session !== workspaceSessionRef.current) return;
         setOrganizationPlanOpen(false);
         setOrganizationPlan(null);
         setStatus(
@@ -2892,6 +3070,19 @@ export default function App() {
       }
       playSuccessSound();
     } catch (error) {
+      const reconcileOutcome =
+        await libraryWatcherCoordinatorRef.current!.reconcileCurrent();
+      await syncOrganizationUndoState();
+      if (session !== workspaceSessionRef.current) return;
+      if (
+        reconcileOutcome.applied &&
+        !reconcileOutcome.stale &&
+        !reconcileOutcome.ok
+      ) {
+        setOrganizationWatcherWarning(
+          `Automatic folder monitoring could not be restored: ${cleanStatusError(reconcileOutcome.error)}`,
+        );
+      }
       setOrganizationResultMessage(
         `Organization failed: ${cleanStatusError(error)}`,
       );
@@ -2902,29 +3093,66 @@ export default function App() {
   }
 
   async function undoLibraryOrganization() {
-    if (!canOrganizationUndo || organizationExecuting) return;
+    if (!effectiveCanOrganizationUndo || organizationExecuting) return;
+    const session = workspaceSessionRef.current;
+    const initialRoot = organizationUndoRoot || libraryPreviewRoot;
     setOrganizationExecuting(true);
     try {
       const response = await api.undoLibraryOrganization();
+      const reconcileOutcome =
+        await libraryWatcherCoordinatorRef.current!.reconcileCurrent();
+      await syncOrganizationUndoState();
+      if (session !== workspaceSessionRef.current) {
+        return;
+      }
       const result = response?.result;
-      setOrganizationWatcherWarning(response?.watcherWarning || "");
-      setCanOrganizationUndo(Boolean(response?.canUndo));
-      setOrganizationResultMessage(result?.message || "Undo did not complete.");
-      setOrganizationRecoveryWarning(
-        result?.success || result?.recoveryComplete
-          ? ""
-          : "Undo recovery is incomplete. Do not start another organization operation.",
+      const targetRoot = String(response?.root || initialRoot || "");
+      const watcherWarningParts = [response?.watcherWarning || ""].filter(
+        Boolean,
       );
+      if (
+        reconcileOutcome.applied &&
+        !reconcileOutcome.stale &&
+        !reconcileOutcome.ok
+      ) {
+        watcherWarningParts.push(
+          `Automatic folder monitoring could not be restored: ${cleanStatusError(reconcileOutcome.error)}`,
+        );
+      }
+      setOrganizationWatcherWarning(watcherWarningParts.join("; "));
+      setOrganizationResultMessage(result?.message || "Undo did not complete.");
       if (!result?.success) {
+        if (!result?.recoveryComplete) {
+          setOrganizationRecoveryWarning(
+            "Undo recovery is incomplete. Do not start another organization operation.",
+          );
+        }
         playErrorSound();
+        return;
+      }
+      libraryRefreshPendingRef.current = false;
+      if (
+        session !== workspaceSessionRef.current ||
+        !sameLibraryPath(libraryPreviewRoot, targetRoot)
+      ) {
+        playSuccessSound();
         return;
       }
       librarySelectedFoldersRef.current = [];
       try {
+        if (!targetRoot) {
+          throw new Error("the original library root is unavailable");
+        }
         const preview = (await api.previewLibraryFolder(
-          libraryPreviewRoot,
+          targetRoot,
           true,
         )) as LibraryScanPreview;
+        if (
+          session !== workspaceSessionRef.current ||
+          !sameLibraryPath(libraryPreviewRoot, targetRoot)
+        ) {
+          return;
+        }
         const undoSelectionPaths = resolveOrganizationUndoVideoPaths(
           preview,
           result?.restored,
@@ -2943,7 +3171,8 @@ export default function App() {
         librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
           (row) => row.fullPath,
         );
-        await applyLibraryPreview(selectedPreview, true);
+        await applyLibraryPreview(selectedPreview, true, session);
+        if (session !== workspaceSessionRef.current) return;
         libraryOrganizationUndoPathsRef.current = [];
         setOrganizationPlanOpen(false);
         setOrganizationPlan(null);
@@ -2951,12 +3180,26 @@ export default function App() {
           `Library organization undone and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}.`,
         );
       } catch (refreshError) {
+        if (session !== workspaceSessionRef.current) return;
         setStatus(
           `Library organization was undone, but the restored files could not be reloaded: ${cleanStatusError(refreshError)}. Refresh the library to try again.`,
         );
       }
       playSuccessSound();
     } catch (error) {
+      const reconcileOutcome =
+        await libraryWatcherCoordinatorRef.current!.reconcileCurrent();
+      await syncOrganizationUndoState();
+      if (session !== workspaceSessionRef.current) return;
+      if (
+        reconcileOutcome.applied &&
+        !reconcileOutcome.stale &&
+        !reconcileOutcome.ok
+      ) {
+        setOrganizationWatcherWarning(
+          `Automatic folder monitoring could not be restored: ${cleanStatusError(reconcileOutcome.error)}`,
+        );
+      }
       setOrganizationResultMessage(`Undo failed: ${cleanStatusError(error)}`);
       playErrorSound();
     } finally {
@@ -2964,44 +3207,312 @@ export default function App() {
     }
   }
 
-  async function refreshLibraryPreview() {
-    if (!libraryPreviewRoot || libraryRefreshRunningRef.current) return;
-    libraryRefreshRunningRef.current = true;
+  async function refreshLibraryPreview(
+    reason: "automatic" | "manual" = "automatic",
+  ) {
+    if (!libraryPreviewActive || !libraryPreviewRoot) return;
+    if (libraryRefreshActiveRunIdRef.current !== 0) {
+      libraryRefreshPendingRef.current = true;
+      if (reason === "manual") {
+        setStatus("A library refresh is already in progress.");
+      }
+      return;
+    }
+    if (libraryRefreshBlocked) {
+      libraryRefreshPendingRef.current = true;
+      if (reason === "manual") {
+        setStatus(
+          "Library refresh queued until the current operation finishes.",
+        );
+      }
+      return;
+    }
+
+    const session = workspaceSessionRef.current;
+    const rootAtStart = libraryPreviewRoot;
+    const runId = ++libraryRefreshRunIdRef.current;
+    libraryRefreshPendingRef.current = false;
+    libraryRefreshActiveRunIdRef.current = runId;
+
+    const manualRefreshStartedAt = reason === "manual" ? performance.now() : 0;
+    let manualRefreshSuccessMessage: string | null = null;
+    let hadEmptyRoot = false;
+    const snapshotRows = rows;
+    const snapshotSelectedPaths = [...librarySelectedPathsRef.current];
+    const snapshotSelectedFolders = [...librarySelectedFoldersRef.current];
+    const snapshotSubtitlesIgnored = detectedSubtitlesIgnoredRef.current;
+    const snapshotTitle = title;
+    const snapshotSeason = season;
+    const snapshotFirst = first;
+    const snapshotFormat =
+      activeFormat === "custom" ? activeCustomNaming : activeFormat;
+    const snapshotQuotes = quotes;
+    const snapshotTemplateCtx = filenameTemplateContext;
+
+    if (reason === "manual") {
+      setManualFolderRefreshing(true);
+      setStatus("Refreshing the selected library...");
+    }
+
     try {
       const preview = (await api.previewLibraryFolder(
-        libraryPreviewRoot,
+        rootAtStart,
         true,
       )) as LibraryScanPreview;
-      const selectedPreview = buildRefreshedLibrarySelection(
+      if (session !== workspaceSessionRef.current) return;
+
+      const selectedPreview = mergeRefreshedLibrarySelection(
         preview,
-        librarySelectedPathsRef.current,
-        librarySelectedFoldersRef.current,
-        detectedSubtitlesIgnoredRef.current,
+        snapshotRows,
+        snapshotSelectedPaths,
+        snapshotSelectedFolders,
+        snapshotSubtitlesIgnored,
       ) as LibraryScanPreview;
-      librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
-        (row) => row.fullPath,
+      const snapshotRowKeys = new Set(
+        snapshotRows.map((row) => normalizeLibraryPath(row.fullPath)),
       );
-      await applyLibraryPreview(selectedPreview, true);
+      const mergedRows: FilenameRow[] = (
+        selectedPreview.scanResult.rows || []
+      ).map((row) =>
+        snapshotRowKeys.has(normalizeLibraryPath(row.fullPath))
+          ? row
+          : { ...row, episodeTitle: importedEpisodeTitle(row) },
+      );
+
+      libraryEvidenceRef.current = selectedPreview.evidence || [];
+      librarySelectedPathsRef.current = mergedRows.map((row) => row.fullPath);
+
+      const nextMatched = selectedPreview.scanResult.subtitleMatched || 0;
+      const nextUnmatched = selectedPreview.scanResult.subtitleUnmatched || 0;
+      setLibrarySummary({
+        ...selectedPreview.summary,
+        directoriesScanned: sourceFolderCount(selectedPreview.evidence),
+        subtitleMatched: nextMatched,
+        subtitleUnmatched: nextUnmatched,
+      });
+      setLibrarySubtitleState((current) =>
+        snapshotSubtitlesIgnored
+          ? "ignored"
+          : nextMatched > 0
+            ? current === "none"
+              ? "pending"
+              : current
+            : "none",
+      );
+
+      if (!mergedRows.length) {
+        setRows([]);
+        importedBaselinesRef.current = new Map();
+        importedEpisodeTitlesRef.current = new Map();
+        setStatus(
+          "No selected video files remain in the library. Waiting for new files.",
+        );
+        if (reason === "manual") {
+          manualRefreshSuccessMessage =
+            "Library refreshed: 0 selected video files.";
+        }
+        const watchOutcome =
+          await libraryWatcherCoordinatorRef.current!.syncStart(
+            session,
+            preview.root,
+          );
+        if (watchOutcome.stale || session !== workspaceSessionRef.current) {
+          return;
+        }
+        if (!watchOutcome.ok) {
+          manualRefreshSuccessMessage = null;
+          setStatus(
+            `No selected video files remain in the library, and automatic folder monitoring could not be updated: ${cleanStatusError(watchOutcome.error)}`,
+          );
+        }
+        return;
+      }
+
+      const hasResolvedEpisodicRows = mergedRows.some(
+        (row) =>
+          row.numberingConfidence !== "unresolved" &&
+          row.numberingConfidence !== "metadata-required",
+      );
+      const canPreview =
+        Boolean(snapshotTitle.trim()) &&
+        (!selectedPreview.scanResult.needsMetadata || hasResolvedEpisodicRows);
+      let finalRows = mergedRows;
+      if (canPreview) {
+        try {
+          const previewRows = await buildPreviewWithEffectiveSeasons(
+            mergedRows.map((row) => ({ ...row, ...snapshotTemplateCtx })),
+            snapshotTitle,
+            snapshotSeason,
+            snapshotFirst,
+            snapshotFormat,
+            snapshotQuotes,
+          );
+          if (session !== workspaceSessionRef.current) return;
+          if (Array.isArray(previewRows)) {
+            const mergedByPath = new Map(
+              mergedRows.map((row) => [
+                normalizeLibraryPath(row.fullPath),
+                row,
+              ]),
+            );
+            finalRows = previewRows.map((row: FilenameRow) => {
+              const preserved = mergedByPath.get(
+                normalizeLibraryPath(row.fullPath),
+              );
+              if (!preserved) return row;
+              const readOnlyUnresolved =
+                selectedPreview.scanResult.needsMetadata &&
+                (row.numberingConfidence === "unresolved" ||
+                  row.numberingConfidence === "metadata-required");
+              return {
+                ...row,
+                included: preserved.included,
+                episodeTitle: preserved.episodeTitle,
+                ...(preserved.absoluteEpisode !== undefined
+                  ? {
+                      absoluteEpisode: preserved.absoluteEpisode,
+                      absoluteEpisodeEnd: preserved.absoluteEpisodeEnd,
+                      absoluteEpisodeSource: preserved.absoluteEpisodeSource,
+                    }
+                  : {}),
+                newName: readOnlyUnresolved ? preserved.newName : row.newName,
+              };
+            });
+          }
+        } catch {
+          if (session !== workspaceSessionRef.current) return;
+          finalRows = mergedRows;
+        }
+      }
+
+      setRows(finalRows);
+      if (session !== workspaceSessionRef.current) return;
+
+      const nextBaseMap = new Map<string, ImportedRowBaseline>();
+      for (const row of finalRows) {
+        const key = normalizeBaselinePath(row.fullPath);
+        nextBaseMap.set(
+          key,
+          importedBaselinesRef.current.get(key) ??
+            buildImportedRowBaseline(row),
+        );
+      }
+      importedBaselinesRef.current = nextBaseMap;
+      importedEpisodeTitlesRef.current = new Map(
+        finalRows.map((row) => [
+          row.fullPath,
+          importedBaselinesRef.current.get(normalizeBaselinePath(row.fullPath))
+            ?.episodeTitle ||
+            row.episodeTitle ||
+            `Episode ${row.episode}`,
+        ]),
+      );
+
+      const watchOutcome =
+        await libraryWatcherCoordinatorRef.current!.syncStart(
+          session,
+          preview.root,
+        );
+      if (watchOutcome.stale || session !== workspaceSessionRef.current) {
+        return;
+      }
+      if (!watchOutcome.ok) {
+        manualRefreshSuccessMessage = null;
+        setStatus(
+          `Library refreshed, but automatic folder monitoring could not be updated: ${cleanStatusError(watchOutcome.error)}`,
+        );
+        return;
+      }
+
+      if (reason === "manual") {
+        manualRefreshSuccessMessage = `Library refreshed: ${finalRows.length} video file${
+          finalRows.length === 1 ? "" : "s"
+        }.`;
+      }
     } catch (error) {
+      if (session !== workspaceSessionRef.current) return;
+      if (isEmptyLibraryPreviewError(error)) {
+        hadEmptyRoot = true;
+        libraryEvidenceRef.current = [];
+        librarySelectedPathsRef.current = [];
+        setRows([]);
+        importedBaselinesRef.current = new Map();
+        importedEpisodeTitlesRef.current = new Map();
+        setLibrarySummary((current) =>
+          current
+            ? {
+                ...current,
+                videosFound: 0,
+                directoriesScanned: 0,
+                subtitleMatched: 0,
+                subtitleUnmatched: 0,
+              }
+            : current,
+        );
+        setLibrarySubtitleState(snapshotSubtitlesIgnored ? "ignored" : "none");
+        // Keep the existing libraryWatcher active; libraryscan.Scan errors when 0 videos exist.
+        setStatus(
+          "No supported video files remain in the selected library. Waiting for new files.",
+        );
+        if (reason === "manual") {
+          manualRefreshSuccessMessage =
+            "Library refreshed: 0 video files remain.";
+        }
+        return;
+      }
       setStatus(`Library preview refresh failed: ${cleanStatusError(error)}`);
     } finally {
-      libraryRefreshRunningRef.current = false;
+      if (libraryRefreshActiveRunIdRef.current === runId) {
+        libraryRefreshActiveRunIdRef.current = 0;
+      }
+      if (reason === "manual" && session === workspaceSessionRef.current) {
+        const elapsed = performance.now() - manualRefreshStartedAt;
+        const remaining = Math.max(0, 450 - elapsed);
+        if (remaining > 0) {
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, remaining);
+          });
+        }
+        if (session === workspaceSessionRef.current) {
+          setManualFolderRefreshing(false);
+          if (manualRefreshSuccessMessage) {
+            setTemporaryStatus(
+              manualRefreshSuccessMessage,
+              hadEmptyRoot
+                ? "No supported video files remain in the selected library. Waiting for new files."
+                : renameActionMessageRef.current,
+              4000,
+            );
+          }
+        }
+      }
+      if (
+        session === workspaceSessionRef.current &&
+        libraryRefreshPendingRef.current &&
+        !libraryRefreshBlockedRef.current
+      ) {
+        window.setTimeout(() => {
+          void refreshLibraryPreviewRef.current();
+        }, 0);
+      }
     }
   }
   async function chooseFolder() {
-    await api.stopLibraryPreviewWatcher();
-    setLibraryPreviewActive(false);
-    setLibraryPreviewRoot("");
-    setLibrarySummary(null);
-    librarySelectedPathsRef.current = [];
-    librarySelectedFoldersRef.current = [];
     try {
       const result = await api.pickFolder();
       if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
         return;
       }
+      const nextSession = ++workspaceSessionRef.current;
+      folderRefreshPendingRef.current = false;
+      folderRefreshActiveRunIdRef.current = 0;
+      folderRefreshRunIdRef.current += 1;
+      setManualFolderRefreshing(false);
+      await resetLibraryPreviewWorkspace(nextSession);
+      await clearOrganizationUndoForWorkspaceSwitch();
+      if (nextSession !== workspaceSessionRef.current) return;
       if (rows.length > 0) manualTitleRef.current = false;
-      await applyFolderResult(result);
+      await applyFolderResult(result, false, nextSession);
     } catch (error) {
       setStatus(cleanStatusError(error));
       playErrorSound();
@@ -3017,8 +3528,19 @@ export default function App() {
     }
     try {
       const result = await api.scanFolder(paths[0]);
+      if (!result || !Array.isArray(result.rows) || result.rows.length === 0) {
+        return;
+      }
+      const nextSession = ++workspaceSessionRef.current;
+      folderRefreshPendingRef.current = false;
+      folderRefreshActiveRunIdRef.current = 0;
+      folderRefreshRunIdRef.current += 1;
+      setManualFolderRefreshing(false);
+      await resetLibraryPreviewWorkspace(nextSession);
+      await clearOrganizationUndoForWorkspaceSwitch();
+      if (nextSession !== workspaceSessionRef.current) return;
       if (rows.length > 0) manualTitleRef.current = false;
-      await applyFolderResult(result);
+      await applyFolderResult(result, false, nextSession);
     } catch (error) {
       recordDiagnostic({
         operation: "Scan dropped folder",
@@ -3034,7 +3556,7 @@ export default function App() {
   ) {
     if (!folderWatchActive) return;
 
-    if (folderRefreshRunningRef.current) {
+    if (folderRefreshActiveRunIdRef.current !== 0) {
       folderRefreshPendingRef.current = true;
 
       if (reason === "manual") {
@@ -3056,8 +3578,10 @@ export default function App() {
       return;
     }
 
+    const session = workspaceSessionRef.current;
+    const runId = ++folderRefreshRunIdRef.current;
     folderRefreshPendingRef.current = false;
-    folderRefreshRunningRef.current = true;
+    folderRefreshActiveRunIdRef.current = runId;
 
     const manualRefreshStartedAt = reason === "manual" ? performance.now() : 0;
     let manualRefreshSuccessMessage: string | null = null;
@@ -3069,6 +3593,7 @@ export default function App() {
 
     try {
       const result = await api.refreshCurrentFolder();
+      if (session !== workspaceSessionRef.current) return;
       if (!result || !Array.isArray(result.rows)) return;
 
       const scannedRows: FilenameRow[] = result.rows.map(
@@ -3125,6 +3650,7 @@ export default function App() {
           activeFormat === "custom" ? activeCustomNaming : activeFormat,
           quotes,
         );
+        if (session !== workspaceSessionRef.current) return;
 
         if (Array.isArray(preview)) {
           const titlesByPath = new Map(
@@ -3200,6 +3726,7 @@ export default function App() {
         );
       }
     } catch (error) {
+      if (session !== workspaceSessionRef.current) return;
       setStatus(
         `${
           reason === "manual"
@@ -3210,13 +3737,11 @@ export default function App() {
         } failed: ${cleanStatusError(error)}`,
       );
     } finally {
-      folderRefreshRunningRef.current = false;
-
-      if (reason === "focus") {
-        folderRefreshPendingRef.current = false;
+      if (folderRefreshActiveRunIdRef.current === runId) {
+        folderRefreshActiveRunIdRef.current = 0;
       }
 
-      if (reason === "manual") {
+      if (reason === "manual" && session === workspaceSessionRef.current) {
         const elapsed = performance.now() - manualRefreshStartedAt;
         const remaining = Math.max(0, 450 - elapsed);
 
@@ -3226,24 +3751,53 @@ export default function App() {
           });
         }
 
-        setManualFolderRefreshing(false);
+        if (session === workspaceSessionRef.current) {
+          setManualFolderRefreshing(false);
 
-        if (manualRefreshSuccessMessage) {
-          setTemporaryStatus(
-            manualRefreshSuccessMessage,
-            renameActionMessage,
-            4000,
-          );
+          if (manualRefreshSuccessMessage) {
+            setTemporaryStatus(
+              manualRefreshSuccessMessage,
+              renameActionMessageRef.current,
+              4000,
+            );
+          }
         }
       }
 
-      if (folderRefreshPendingRef.current && !folderRefreshBlocked) {
+      if (
+        session === workspaceSessionRef.current &&
+        folderRefreshPendingRef.current &&
+        !folderRefreshBlockedRef.current
+      ) {
         window.setTimeout(() => {
-          void refreshWatchedFolder();
+          void refreshWatchedFolderRef.current();
         }, 0);
       }
     }
   }
+  addDroppedFolderRef.current = addDroppedFolder;
+  refreshWatchedFolderRef.current = refreshWatchedFolder;
+  refreshLibraryPreviewRef.current = refreshLibraryPreview;
+  libraryChangedHandlerRef.current = (eventPath?: string) => {
+    if (!libraryPreviewActive || !libraryPreviewRoot) return;
+    if (eventPath && !sameLibraryPath(eventPath, libraryPreviewRoot)) return;
+    void refreshLibraryPreviewRef.current();
+  };
+  folderChangedHandlerRef.current = () => {
+    if (!folderWatchActive) return;
+    folderRefreshPendingRef.current = true;
+    if (!folderRefreshBlockedRef.current) {
+      void refreshWatchedFolderRef.current();
+    }
+  };
+  windowFocusHandlerRef.current = () => {
+    if (!windowBlurredRef.current || !folderWatchActive) return;
+    windowBlurredRef.current = false;
+    folderRefreshPendingRef.current = true;
+    if (!folderRefreshBlockedRef.current) {
+      void refreshWatchedFolderRef.current("focus");
+    }
+  };
 
   async function rebuild(
     source = rows,
@@ -3305,8 +3859,13 @@ export default function App() {
     }
 
     statusVersionRef.current += 1;
+    const nextSession = ++workspaceSessionRef.current;
     folderRefreshPendingRef.current = false;
-    folderRefreshRunningRef.current = false;
+    folderRefreshActiveRunIdRef.current = 0;
+    folderRefreshRunIdRef.current += 1;
+    libraryRefreshPendingRef.current = false;
+    libraryRefreshActiveRunIdRef.current = 0;
+    libraryRefreshRunIdRef.current += 1;
     windowBlurredRef.current = false;
     setManualFolderRefreshing(false);
     setFolderWatchActive(false);
@@ -3316,19 +3875,21 @@ export default function App() {
     setLibrarySubtitleState("none");
     setOrganizationPlanOpen(false);
     setOrganizationPlan(null);
-    setCanOrganizationUndo(false);
     setOrganizationResultMessage("");
-    setOrganizationRecoveryWarning("");
     setOrganizationWatcherWarning("");
-    void api.clearLibraryOrganizationUndo();
+    if (!organizationRecoveryUnresolved) {
+      setCanOrganizationUndo(false);
+      setOrganizationUndoRoot("");
+      libraryOrganizationUndoPathsRef.current = [];
+    }
+    void clearOrganizationUndoForWorkspaceSwitch();
     libraryEvidenceRef.current = [];
     librarySelectedPathsRef.current = [];
     librarySelectedFoldersRef.current = [];
-    libraryOrganizationUndoPathsRef.current = [];
     setLibraryReviewOpen(false);
     setLibraryReviewPreview(null);
     void api.stopFolderWatch();
-    void api.stopLibraryPreviewWatcher();
+    void libraryWatcherCoordinatorRef.current!.syncStop(nextSession);
 
     const table = document.querySelector<HTMLElement>(
       "[data-filename-table-scroll]",
@@ -4686,6 +5247,7 @@ export default function App() {
   }
 
   async function rename() {
+    if (fileOpRunningRef.current) return;
     if (selectedSeasonRangeIssue) {
       setRenameConfirmOpen(false);
       setStatus(selectedSeasonRangeIssue);
@@ -4708,6 +5270,9 @@ export default function App() {
       playErrorSound();
       return;
     }
+    const session = workspaceSessionRef.current;
+    fileOpRunningRef.current = true;
+    setFileOpRunning(true);
     try {
       const previousRows = rows.map((row) => ({
         ...row,
@@ -4722,6 +5287,7 @@ export default function App() {
             title,
           )
         : await api.rename(rows, settings.renameConflictBehavior);
+      if (session !== workspaceSessionRef.current) return;
       const renamedPairs = Array.isArray(result?.renamed) ? result.renamed : [];
       const skippedFiles = Array.isArray(result?.skipped) ? result.skipped : [];
       const resolvedConflicts = Number(result?.resolvedConflicts ?? 0);
@@ -4837,19 +5403,27 @@ export default function App() {
         conflictBehavior: settings.renameConflictBehavior,
         reason: sanitizedDiagnosticReason(error),
       });
+      if (session !== workspaceSessionRef.current) return;
       setStatus(`Rename failed: ${cleanStatusError(error)}`);
 
       playErrorSound();
+    } finally {
+      fileOpRunningRef.current = false;
+      setFileOpRunning(false);
     }
   }
 
   async function undo() {
-    if (!canUndo) {
+    if (!canUndo || fileOpRunningRef.current) {
       return;
     }
 
+    const session = workspaceSessionRef.current;
+    fileOpRunningRef.current = true;
+    setFileOpRunning(true);
     try {
       await api.undo();
+      if (session !== workspaceSessionRef.current) return;
 
       if (rowsBeforeRename) {
         setRows(rowsBeforeRename.map((row) => ({ ...row })));
@@ -4887,9 +5461,13 @@ export default function App() {
         operation: "Undo rename",
         reason: sanitizedDiagnosticReason(error),
       });
+      if (session !== workspaceSessionRef.current) return;
       setStatus(`Undo failed: ${cleanStatusError(error)}`);
 
       playErrorSound();
+    } finally {
+      fileOpRunningRef.current = false;
+      setFileOpRunning(false);
     }
   }
 
@@ -6253,15 +6831,24 @@ export default function App() {
               ready={ready}
               clearDisabled={!rows.length}
               refreshDisabled={
-                !folderWatchActive ||
-                folderRefreshBlocked ||
+                !(
+                  folderWatchActive ||
+                  (libraryPreviewActive && Boolean(libraryPreviewRoot))
+                ) ||
+                (libraryPreviewActive
+                  ? libraryRefreshBlocked
+                  : folderRefreshBlocked) ||
                 manualFolderRefreshing
               }
               refreshing={manualFolderRefreshing}
               onClear={clearList}
               onRefresh={() => {
                 setGroupDetailsRefreshNonce((value) => value + 1);
-                void refreshWatchedFolder("manual");
+                if (libraryPreviewActive) {
+                  void refreshLibraryPreview("manual");
+                } else {
+                  void refreshWatchedFolder("manual");
+                }
               }}
               onAddFiles={chooseFiles}
               onAddFolder={chooseFolder}
@@ -6587,7 +7174,7 @@ export default function App() {
           plan={organizationPlan}
           root={libraryPreviewRoot}
           executing={organizationExecuting}
-          canUndo={canOrganizationUndo}
+          canUndo={effectiveCanOrganizationUndo}
           resultMessage={organizationResultMessage}
           recoveryWarning={organizationRecoveryWarning}
           watcherWarning={organizationWatcherWarning}

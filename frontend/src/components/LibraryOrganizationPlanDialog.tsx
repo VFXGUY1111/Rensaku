@@ -530,6 +530,7 @@ export function LibraryOrganizationPlanDialog({
                   disabled={
                     executing ||
                     canUndo ||
+                    Boolean(recoveryWarning) ||
                     Boolean(plan?.hasBlockingConflicts) ||
                     !plan ||
                     plan.counts.actionable === 0

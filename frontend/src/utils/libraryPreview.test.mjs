@@ -4,6 +4,8 @@ import {
   buildPostOrganizationLibrarySelection,
   buildRefreshedLibrarySelection,
   buildSelectedLibraryPreview,
+  canUndoLibraryOrganizationForRoot,
+  createLibraryPreviewWatcherCoordinator,
   deriveSelectedLibraryTitle,
   enrichLibraryRows,
   formatLibraryFolderLabel,
@@ -12,10 +14,13 @@ import {
   libraryActionBlocked,
   libraryGroupFullPath,
   libraryRootFolderLabel,
+  mergeRefreshedLibrarySelection,
+  normalizeLibraryPath,
   organizationUndoSelectionPaths,
   preserveReadOnlyLibraryNames,
   recursivePreviewCanvasClass,
   resolveOrganizationUndoVideoPaths,
+  sameLibraryPath,
   shouldApplyEpisodeRangeValidation,
   shouldShowRowSourceContext,
   selectedLibrarySourceFolders,
@@ -593,4 +598,497 @@ test("derives series title for 4-digit year-based season folders like Naruto and
     ),
     "One Piece",
   );
+});
+
+test("normalizes Windows, POSIX, and UNC library paths without collisions", () => {
+  assert.equal(normalizeLibraryPath("C:\\Show\\A.mkv"), "c:/show/a.mkv");
+  assert.equal(normalizeLibraryPath("c:/Show//A.mkv/"), "c:/show/a.mkv");
+  assert.equal(normalizeLibraryPath("C:\\"), "c:/");
+  assert.equal(normalizeLibraryPath("C:///"), "c:/");
+  assert.equal(
+    normalizeLibraryPath("\\\\NAS\\Show\\A.mkv"),
+    "//nas/show/a.mkv",
+  );
+  assert.equal(
+    normalizeLibraryPath("\\\\NAS\\Show\\\\A.mkv\\"),
+    "//nas/show/a.mkv",
+  );
+  assert.equal(normalizeLibraryPath("/NAS/Show/A.mkv"), "/nas/show/a.mkv");
+  assert.equal(normalizeLibraryPath("///NAS/Show/A.mkv"), "/nas/show/a.mkv");
+  assert.equal(normalizeLibraryPath("/"), "/");
+  assert.notEqual(
+    normalizeLibraryPath("C:\\Show\\A.mkv"),
+    normalizeLibraryPath("\\\\NAS\\Show\\A.mkv"),
+  );
+  assert.notEqual(
+    normalizeLibraryPath("\\\\NAS\\Show\\A.mkv"),
+    normalizeLibraryPath("/NAS/Show/A.mkv"),
+  );
+  assert.equal(sameLibraryPath("C:\\Anime\\Show\\", "c:/anime//show"), true);
+  assert.equal(
+    sameLibraryPath("\\\\NAS\\Anime\\Show", "/NAS/Anime/Show"),
+    false,
+  );
+  assert.equal(sameLibraryPath("", ""), false);
+});
+
+test("canUndoLibraryOrganizationForRoot enforces root match and recovery lockout", () => {
+  assert.equal(
+    canUndoLibraryOrganizationForRoot(
+      {
+        available: true,
+        recoveryUnresolved: false,
+        root: "C:\\Anime\\ShowA",
+      },
+      "c:/anime//showa/",
+    ),
+    true,
+  );
+  assert.equal(
+    canUndoLibraryOrganizationForRoot(
+      {
+        available: true,
+        recoveryUnresolved: false,
+        root: "C:\\Anime\\ShowA",
+      },
+      "C:\\Anime\\ShowB",
+    ),
+    false,
+  );
+  assert.equal(
+    canUndoLibraryOrganizationForRoot(
+      {
+        available: true,
+        recoveryUnresolved: true,
+        root: "C:\\Anime\\ShowA",
+      },
+      "C:\\Anime\\ShowA",
+    ),
+    false,
+  );
+  assert.equal(
+    canUndoLibraryOrganizationForRoot(
+      { available: false, recoveryUnresolved: false, root: "C:\\Anime\\ShowA" },
+      "C:\\Anime\\ShowA",
+    ),
+    false,
+  );
+});
+
+test("mergeRefreshedLibrarySelection preserves user edits, checkboxes, and absolutes while updating disk fields", () => {
+  const preview = {
+    root: "C:/Anime",
+    summary: { videosFound: 3, subtitlesFound: 2 },
+    evidence: [
+      {
+        fullPath: "C:/Anime/Season 01/E01.mkv",
+        relativeDirectory: "Season 01",
+        folderKind: "season",
+        detectedFolderSeason: 1,
+        scanWarning: "Updated warning",
+      },
+      {
+        fullPath: "C:/Anime/Season 01/E02.mkv",
+        relativeDirectory: "Season 01",
+        folderKind: "season",
+        detectedFolderSeason: 1,
+      },
+      {
+        fullPath: "C:/Anime/Season 01/E04.mkv",
+        relativeDirectory: "Season 01",
+        folderKind: "season",
+        detectedFolderSeason: 1,
+      },
+    ],
+    scanResult: {
+      rows: [
+        {
+          fullPath: "C:/Anime/Season 01/E01.mkv",
+          original: "E01.mkv",
+          episodeTitle: "Disk Title",
+          subtitleSidecars: [{ fullPath: "C:/Anime/Season 01/E01.en.srt" }],
+        },
+        {
+          fullPath: "C:/Anime/Season 01/E02.mkv",
+          original: "E02.mkv",
+          episodeTitle: "Episode 2",
+          subtitleSidecars: [],
+        },
+        {
+          fullPath: "C:/Anime/Season 01/E04.mkv",
+          original: "E04.mkv",
+          episodeTitle: "Episode 4",
+          subtitleSidecars: [{ fullPath: "C:/Anime/Season 01/E04.en.srt" }],
+        },
+      ],
+      subtitleMatched: 2,
+      subtitleUnmatched: 0,
+    },
+  };
+  const currentRows = [
+    {
+      fullPath: "c:\\anime\\season 01\\e01.mkv",
+      original: "E01.mkv",
+      included: false,
+      episodeTitle: "Manually Edited Title",
+      absoluteEpisode: 25,
+      absoluteEpisodeEnd: 26,
+      absoluteEpisodeSource: "provider",
+      newName: "Show S01E01 - Manually Edited Title.mkv",
+      subtitleSidecars: [],
+      scanWarning: "Old warning",
+    },
+    {
+      fullPath: "C:/Anime/Season 01/E02.mkv",
+      original: "E02.mkv",
+      included: true,
+      episodeTitle: "Loaded Provider Title",
+      absoluteEpisode: 27,
+      absoluteEpisodeSource: "derived",
+      newName: "Show S01E02 - Loaded Provider Title.mkv",
+      subtitleSidecars: [],
+    },
+    {
+      fullPath: "C:/Anime/Season 01/E03.mkv",
+      original: "E03.mkv",
+      included: true,
+      episodeTitle: "Deleted Episode",
+      newName: "Deleted.mkv",
+      subtitleSidecars: [],
+    },
+  ];
+  const merged = mergeRefreshedLibrarySelection(
+    preview,
+    currentRows,
+    currentRows.map((row) => row.fullPath),
+    ["season 01"],
+    false,
+  );
+  assert.deepEqual(
+    merged.scanResult.rows.map((row) => row.original),
+    ["E01.mkv", "E02.mkv", "E04.mkv"],
+  );
+  const [e01, e02, e04] = merged.scanResult.rows;
+  assert.equal(e01.included, false);
+  assert.equal(e01.episodeTitle, "Manually Edited Title");
+  assert.equal(e01.absoluteEpisode, 25);
+  assert.equal(e01.absoluteEpisodeEnd, 26);
+  assert.equal(e01.absoluteEpisodeSource, "provider");
+  assert.equal(e01.newName, "Show S01E01 - Manually Edited Title.mkv");
+  assert.equal(e01.scanWarning, "Updated warning");
+  assert.deepEqual(e01.subtitleSidecars, [
+    { fullPath: "C:/Anime/Season 01/E01.en.srt" },
+  ]);
+  assert.equal(e02.included, true);
+  assert.equal(e02.episodeTitle, "Loaded Provider Title");
+  assert.equal(e02.absoluteEpisode, 27);
+  assert.equal(e02.absoluteEpisodeSource, "derived");
+  assert.equal(e04.included, true);
+  assert.equal(e04.newName, "E04.mkv");
+  assert.equal(e04.episodeTitle, "Episode 4");
+});
+
+test("resolveOrganizationUndoVideoPaths retains unchanged saved videos alongside restored moves", () => {
+  const preview = selectionPreview();
+  const paths = resolveOrganizationUndoVideoPaths(
+    preview,
+    [
+      { targetPath: "c:/anime/s1/e01.mkv" },
+      { targetPath: "C:/Anime/S1/E01.en.ass" },
+    ],
+    ["C:/Anime/S1/E01.mkv", "C:/Anime/S2/E01.mkv", "C:/Anime/missing.mkv"],
+  );
+  assert.deepEqual(paths, ["c:/anime/s1/e01.mkv", "C:/Anime/S2/E01.mkv"]);
+});
+
+function createDeferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test("watcher coordinator serializes Root A start followed by Clear list", async () => {
+  const calls = [];
+  let backendWatcher = "";
+  const rootAStarted = createDeferred();
+  const rootADeferred = createDeferred();
+  const coordinator = createLibraryPreviewWatcherCoordinator({
+    start: (root) => {
+      calls.push(`start:${root}:begin`);
+      if (root === "C:/RootA") {
+        rootAStarted.resolve();
+        return rootADeferred.promise.then(() => {
+          backendWatcher = root;
+          calls.push(`start:${root}:end`);
+        });
+      }
+      backendWatcher = root;
+      calls.push(`start:${root}:end`);
+      return Promise.resolve();
+    },
+    stop: () => {
+      calls.push("stop:begin");
+      backendWatcher = "";
+      calls.push("stop:end");
+      return Promise.resolve();
+    },
+  });
+
+  const pStartA = coordinator.syncStart(1, "C:/RootA");
+  await rootAStarted.promise;
+  const pStop = coordinator.syncStop(2);
+  assert.deepEqual(coordinator.getState(), {
+    latestSession: 2,
+    desiredRoot: "",
+  });
+  assert.deepEqual(calls, ["start:C:/RootA:begin"]);
+
+  rootADeferred.resolve();
+  const [resA, resStop] = await Promise.all([pStartA, pStop]);
+  assert.deepEqual(resA, { applied: false, stale: true, ok: false });
+  assert.deepEqual(resStop, { applied: true, stale: false, ok: true });
+  assert.equal(backendWatcher, "");
+  assert.deepEqual(calls, [
+    "start:C:/RootA:begin",
+    "start:C:/RootA:end",
+    "stop:begin",
+    "stop:end",
+  ]);
+});
+
+test("watcher coordinator serializes Root A start followed by Root B start", async () => {
+  const calls = [];
+  let backendWatcher = "";
+  const rootAStarted = createDeferred();
+  const rootADeferred = createDeferred();
+  const rootBDeferred = createDeferred();
+  const coordinator = createLibraryPreviewWatcherCoordinator({
+    start: (root) => {
+      calls.push(`start:${root}:begin`);
+      if (root === "C:/RootA") {
+        rootAStarted.resolve();
+        return rootADeferred.promise.then(() => {
+          backendWatcher = root;
+          calls.push(`start:${root}:end`);
+        });
+      }
+      return rootBDeferred.promise.then(() => {
+        backendWatcher = root;
+        calls.push(`start:${root}:end`);
+      });
+    },
+    stop: () => {
+      backendWatcher = "";
+      return Promise.resolve();
+    },
+  });
+
+  const pA = coordinator.syncStart(1, "C:/RootA");
+  await rootAStarted.promise;
+  const pB = coordinator.syncStart(2, "C:/RootB");
+  assert.deepEqual(calls, ["start:C:/RootA:begin"]);
+
+  rootADeferred.resolve();
+  rootBDeferred.resolve();
+  const [resA, resB] = await Promise.all([pA, pB]);
+  assert.equal(resA.stale, true);
+  assert.equal(resB.ok, true);
+  assert.equal(backendWatcher, "C:/RootB");
+  assert.deepEqual(calls, [
+    "start:C:/RootA:begin",
+    "start:C:/RootA:end",
+    "start:C:/RootB:begin",
+    "start:C:/RootB:end",
+  ]);
+});
+
+test("watcher coordinator skips intermediate root on rapid A -> B -> C switch", async () => {
+  const calls = [];
+  let backendWatcher = "";
+  const rootAStarted = createDeferred();
+  const rootADeferred = createDeferred();
+  const coordinator = createLibraryPreviewWatcherCoordinator({
+    start: (root) => {
+      calls.push(`start:${root}`);
+      if (root === "C:/RootA") {
+        rootAStarted.resolve();
+        return rootADeferred.promise.then(() => {
+          backendWatcher = root;
+        });
+      }
+      backendWatcher = root;
+      return Promise.resolve();
+    },
+    stop: () => {
+      calls.push("stop");
+      backendWatcher = "";
+      return Promise.resolve();
+    },
+  });
+
+  const pA = coordinator.syncStart(1, "C:/RootA");
+  await rootAStarted.promise;
+  const pB = coordinator.syncStart(2, "C:/RootB");
+  const pC = coordinator.syncStart(3, "C:/RootC");
+  assert.deepEqual(calls, ["start:C:/RootA"]);
+
+  rootADeferred.resolve();
+  const [resA, resB, resC] = await Promise.all([pA, pB, pC]);
+  assert.equal(resA.stale, true);
+  assert.equal(resB.stale, true);
+  assert.equal(resC.ok, true);
+  assert.equal(backendWatcher, "C:/RootC");
+  assert.deepEqual(calls, ["start:C:/RootA", "start:C:/RootC"]);
+});
+
+test("watcher coordinator rejects obsolete sessions without calling backend", async () => {
+  const calls = [];
+  const coordinator = createLibraryPreviewWatcherCoordinator({
+    start: (root) => {
+      calls.push(`start:${root}`);
+      return Promise.resolve();
+    },
+    stop: () => {
+      calls.push("stop");
+      return Promise.resolve();
+    },
+  });
+
+  await coordinator.syncStart(2, "C:/RootB");
+  const staleStart = await coordinator.syncStart(1, "C:/RootA");
+  const staleStop = await coordinator.syncStop(1);
+  assert.deepEqual(staleStart, { applied: false, stale: true, ok: false });
+  assert.deepEqual(staleStop, { applied: false, stale: true, ok: false });
+  assert.deepEqual(coordinator.getState(), {
+    latestSession: 2,
+    desiredRoot: "C:/RootB",
+  });
+  assert.deepEqual(calls, ["start:C:/RootB"]);
+});
+
+test("watcher coordinator recovers after active and stale start rejections", async () => {
+  let backendWatcher = "";
+  const staleStarted = createDeferred();
+  const staleDeferred = createDeferred();
+  const coordinator = createLibraryPreviewWatcherCoordinator({
+    start: (root) => {
+      if (root === "C:/FailActive") {
+        return Promise.reject(new Error("watcher limit"));
+      }
+      if (root === "C:/FailStale") {
+        staleStarted.resolve();
+        return staleDeferred.promise;
+      }
+      backendWatcher = root;
+      return Promise.resolve();
+    },
+    stop: () => {
+      backendWatcher = "";
+      return Promise.resolve();
+    },
+  });
+
+  const failedActive = await coordinator.syncStart(1, "C:/FailActive");
+  assert.equal(failedActive.applied, true);
+  assert.equal(failedActive.stale, false);
+  assert.equal(failedActive.ok, false);
+  assert.match(String(failedActive.error), /watcher limit/);
+
+  const recovered = await coordinator.syncStart(2, "C:/Good");
+  assert.equal(recovered.ok, true);
+  assert.equal(backendWatcher, "C:/Good");
+
+  const stalePromise = coordinator.syncStart(3, "C:/FailStale");
+  await staleStarted.promise;
+  const nextPromise = coordinator.syncStart(4, "C:/Final");
+  staleDeferred.reject(new Error("obsolete failure"));
+  const [staleResult, nextResult] = await Promise.all([
+    stalePromise,
+    nextPromise,
+  ]);
+  assert.deepEqual(staleResult, { applied: false, stale: true, ok: false });
+  assert.equal(nextResult.ok, true);
+  assert.equal(backendWatcher, "C:/Final");
+  assert.deepEqual(coordinator.getState(), {
+    latestSession: 4,
+    desiredRoot: "C:/Final",
+  });
+});
+
+test("watcher coordinator reconciles backend transaction watcher restarts", async () => {
+  let backendWatcher = "";
+  const coordinator = createLibraryPreviewWatcherCoordinator({
+    start: (root) => {
+      backendWatcher = root;
+      return Promise.resolve();
+    },
+    stop: () => {
+      backendWatcher = "";
+      return Promise.resolve();
+    },
+  });
+
+  await coordinator.syncStop(2);
+  // Simulate backend Execute/Undo restoreOrganizationWatchers restarting Root A.
+  backendWatcher = "C:/RootA";
+  const stoppedAgain = await coordinator.reconcileCurrent();
+  assert.equal(stoppedAgain.ok, true);
+  assert.equal(backendWatcher, "");
+
+  await coordinator.syncStart(3, "C:/RootB");
+  // Simulate backend restoring obsolete Root A over active Root B.
+  backendWatcher = "C:/RootA";
+  const restoredB = await coordinator.reconcileCurrent();
+  assert.equal(restoredB.ok, true);
+  assert.equal(backendWatcher, "C:/RootB");
+});
+
+test("watcher coordinator skips stale reconciliation when another switch overlaps", async () => {
+  const calls = [];
+  let backendWatcher = "";
+  const rootAStarted = createDeferred();
+  const rootADeferred = createDeferred();
+  const coordinator = createLibraryPreviewWatcherCoordinator({
+    start: (root) => {
+      calls.push(`start:${root}`);
+      if (root === "C:/RootA") {
+        rootAStarted.resolve();
+        return rootADeferred.promise.then(() => {
+          backendWatcher = root;
+        });
+      }
+      backendWatcher = root;
+      return Promise.resolve();
+    },
+    stop: () => {
+      calls.push("stop");
+      backendWatcher = "";
+      return Promise.resolve();
+    },
+  });
+
+  const pA = coordinator.syncStart(1, "C:/RootA");
+  await rootAStarted.promise;
+  const pStop2 = coordinator.syncStop(2);
+  const pReconcile2 = coordinator.reconcileCurrent();
+  const pC = coordinator.syncStart(3, "C:/RootC");
+  assert.deepEqual(calls, ["start:C:/RootA"]);
+
+  rootADeferred.resolve();
+  const [resA, resStop2, resReconcile2, resC] = await Promise.all([
+    pA,
+    pStop2,
+    pReconcile2,
+    pC,
+  ]);
+  assert.equal(resA.stale, true);
+  assert.equal(resStop2.stale, true);
+  assert.equal(resReconcile2.stale, true);
+  assert.equal(resC.ok, true);
+  assert.equal(backendWatcher, "C:/RootC");
+  assert.deepEqual(calls, ["start:C:/RootA", "start:C:/RootC"]);
 });
