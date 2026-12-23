@@ -71,6 +71,16 @@ func cleanupDirectories(created []string, fs FileSystem) {
 	}
 }
 
+func remainingDirectories(paths []string, fs FileSystem) []string {
+	remaining := []string{}
+	for _, path := range paths {
+		if _, err := fs.Lstat(path); err == nil || !os.IsNotExist(err) {
+			remaining = append(remaining, path)
+		}
+	}
+	return remaining
+}
+
 func directoryDepth(path string) int {
 	return strings.Count(filepath.Clean(path), string(os.PathSeparator))
 }
@@ -334,11 +344,26 @@ func failedExecution(transaction *Transaction, fs FileSystem, err error) (Result
 func Execute(transaction *Transaction, fs FileSystem) (Result, error) {
 	result := Result{Completed: []MoveResult{}, RolledBack: []string{}, RollbackFailures: []Operation{}}
 	if err := validateFreshTransaction(transaction, fs); err != nil {
+		result.Success = false
+		result.RollbackComplete = true
+		result.Message = err.Error()
 		return result, err
 	}
 	transaction.Executed = true
 	if err := createDirectories(transaction, fs); err != nil {
-		cleanupDirectories(transaction.CreatedDirectories, fs)
+		created := append([]string(nil), transaction.CreatedDirectories...)
+		cleanupDirectories(created, fs)
+		leftoverDirs := remainingDirectories(created, fs)
+		transaction.CreatedDirectories = leftoverDirs
+		result.CreatedDirectories = leftoverDirs
+		result.Success = false
+		if len(leftoverDirs) == 0 {
+			result.RollbackComplete = true
+			result.Message = err.Error()
+		} else {
+			result.RollbackComplete = false
+			result.Message = fmt.Sprintf("%s; created directory cleanup was incomplete", err.Error())
+		}
 		return result, err
 	}
 	result.CreatedDirectories = append([]string(nil), transaction.CreatedDirectories...)

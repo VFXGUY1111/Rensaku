@@ -20,7 +20,7 @@ type UndoResult struct {
 	Message                string       `json:"message"`
 }
 
-func recreateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]string, error) {
+func validateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]string, error) {
 	directories := append([]string(nil), completed.RemovedSourceDirectories...)
 	sort.Slice(directories, func(i, j int) bool {
 		if directoryDepth(directories[i]) == directoryDepth(directories[j]) {
@@ -28,14 +28,34 @@ func recreateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]s
 		}
 		return directoryDepth(directories[i]) < directoryDepth(directories[j])
 	})
-	recreated := []string{}
 	for _, directory := range directories {
 		if pathKey(directory) == pathKey(completed.Root) {
-			return recreated, errors.New("refusing to recreate library root")
+			return nil, errors.New("refusing to recreate library root")
 		}
 		if err := fs.ValidatePath(completed.Root, directory); err != nil {
-			return recreated, fmt.Errorf("validate removed source directory: %w", err)
+			return nil, fmt.Errorf("validate removed source directory: %w", err)
 		}
+		info, err := fs.Lstat(directory)
+		if err == nil {
+			if !info.IsDir() {
+				return nil, fmt.Errorf("removed source path is occupied: %s", filepath.Base(directory))
+			}
+			continue
+		}
+		if !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	return directories, nil
+}
+
+func recreateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]string, error) {
+	directories, err := validateRemovedSourceDirectories(completed, fs)
+	if err != nil {
+		return nil, err
+	}
+	recreated := []string{}
+	for _, directory := range directories {
 		info, err := fs.Lstat(directory)
 		if err == nil {
 			if !info.IsDir() {
@@ -81,13 +101,37 @@ func PrepareUndoWithFileSystem(completed Transaction, fs FileSystem) (Transactio
 }
 
 func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
-	recreated, err := recreateRemovedSourceDirectories(completed, fs)
-	if err != nil {
-		return UndoResult{RecreatedDirectories: recreated}, err
-	}
 	reverse, err := PrepareUndoWithFileSystem(completed, fs)
 	if err != nil {
-		return UndoResult{}, err
+		return UndoResult{
+			Restored:               []MoveResult{},
+			ForwardRecovered:       []MoveResult{},
+			RecoveryFailures:       []Operation{},
+			LeftoverTemporaryPaths: []string{},
+			RecoveryComplete:       true,
+			Success:                false,
+			Message:                err.Error(),
+		}, err
+	}
+	recreated, err := recreateRemovedSourceDirectories(completed, fs)
+	if err != nil {
+		cleanupDirectories(recreated, fs)
+		leftoverRecreated := remainingDirectories(recreated, fs)
+		result := UndoResult{
+			Restored:               []MoveResult{},
+			ForwardRecovered:       []MoveResult{},
+			RecoveryFailures:       []Operation{},
+			LeftoverTemporaryPaths: []string{},
+			RecreatedDirectories:   leftoverRecreated,
+			RecoveryComplete:       len(leftoverRecreated) == 0,
+			Success:                false,
+		}
+		if result.RecoveryComplete {
+			result.Message = err.Error()
+		} else {
+			result.Message = fmt.Sprintf("%s; recreated directory cleanup was incomplete", err.Error())
+		}
+		return result, err
 	}
 	execution, executeErr := Execute(&reverse, fs)
 	result := UndoResult{
@@ -107,9 +151,21 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 				})
 			}
 		}
+		if result.RecoveryComplete {
+			cleanupDirectories(recreated, fs)
+			leftoverRecreated := remainingDirectories(recreated, fs)
+			result.RecreatedDirectories = leftoverRecreated
+			if len(leftoverRecreated) > 0 {
+				result.RecoveryComplete = false
+			}
+		}
 		result.Success = false
 		if result.RecoveryComplete {
-			result.Message = "undo failed; original organized state was restored"
+			if len(result.ForwardRecovered) > 0 || len(execution.CreatedDirectories) > 0 {
+				result.Message = "undo failed; original organized state was restored"
+			} else {
+				result.Message = executeErr.Error()
+			}
 		} else {
 			result.Message = "undo failed and forward recovery was incomplete"
 		}

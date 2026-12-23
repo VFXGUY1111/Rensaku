@@ -123,8 +123,11 @@ func (a *App) ExecuteLibraryOrganization(request ExecuteLibraryOrganizationReque
 	}
 	state := a.captureOrganizationWatcherState()
 	result, executeErr := libraryorganization.Execute(&transaction, libraryorganization.DefaultFileSystem())
+	if executeErr != nil && strings.TrimSpace(result.Message) == "" {
+		result.Message = executeErr.Error()
+	}
 	response.Result = result
-	response.WatcherWarning = a.restoreOrganizationWatchers(state, root)
+	response.WatcherWarning = a.restoreOrganizationWatchers(state, transaction.Root)
 	if executeErr != nil {
 		if !result.RollbackComplete {
 			a.organizationTransaction = &transaction
@@ -147,12 +150,18 @@ func (a *App) UndoLibraryOrganization() (UndoLibraryOrganizationResponse, error)
 	if a.organizationTransaction == nil {
 		return response, errors.New("there is no library organization transaction to undo")
 	}
+	if a.organizationRecoveryUnresolved {
+		return response, errors.New("the previous organization transaction has unresolved recovery artifacts")
+	}
 	completed := *a.organizationTransaction
 	state := a.captureOrganizationWatcherState()
 	result, undoErr := libraryorganization.Undo(completed, libraryorganization.DefaultFileSystem())
 	response.Result = result
 	response.WatcherWarning = a.restoreOrganizationWatchers(state, completed.Root)
 	if undoErr != nil {
+		if strings.TrimSpace(response.Result.Message) == "" {
+			response.Result.Message = undoErr.Error()
+		}
 		a.organizationRecoveryUnresolved = !result.RecoveryComplete
 		response.CanUndo = result.RecoveryComplete
 		return response, nil
