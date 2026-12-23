@@ -908,8 +908,7 @@ func (a *App) RefreshCurrentFolder() (ScanResult, error) {
 	}
 
 	result, err := scanFolderContents(a.folder)
-	if err != nil &&
-		err.Error() == "the selected folder does not contain video files" {
+	if errors.Is(err, errNoDirectVideoFiles) {
 		return ScanResult{
 			Rows:           []FileRow{},
 			Title:          filepath.Base(a.folder),
@@ -1232,6 +1231,9 @@ func scanSelectedFiles(paths []string) ScanResult {
 	}
 	return result
 }
+
+var errNoDirectVideoFiles = errors.New("No supported video files were found directly in the selected folder. Use “Select folder & subfolders” to scan nested folders.")
+
 func scanFolderContents(dir string) (ScanResult, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -1244,7 +1246,7 @@ func scanFolderContents(dir string) (ScanResult, error) {
 		}
 	}
 	if len(names) == 0 {
-		return ScanResult{}, errors.New("No supported video files were found directly in the selected folder. Use “Select folder & subfolders” to scan nested folders.")
+		return ScanResult{}, errNoDirectVideoFiles
 	}
 	sort.Strings(names)
 	paths := make([]string, len(names))

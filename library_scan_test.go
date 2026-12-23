@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -357,5 +358,51 @@ func TestScanFolderContentsDirectHintGuidesToSelectFolderAndSubfolders(t *testin
 	}
 	if strings.Contains(err.Error(), "Include media in subfolders") {
 		t.Fatalf("error = %q still references removed checkbox label", err.Error())
+	}
+}
+
+func TestRefreshCurrentFolderReturnsEmptyResultWhenLastVideoRemoved(t *testing.T) {
+	root := t.TempDir()
+	video := filepath.Join(root, "Show S01E01.mkv")
+	writeLibraryPreviewFile(t, video)
+	writeLibraryPreviewFile(t, filepath.Join(root, "Season 01", "Nested S01E02.mkv"))
+
+	app := NewApp("test")
+	app.folder = root
+	if err := os.Remove(video); err != nil {
+		t.Fatal(err)
+	}
+	_, scanErr := scanFolderContents(root)
+	if !errors.Is(scanErr, errNoDirectVideoFiles) {
+		t.Fatalf("scanFolderContents error = %v, want errNoDirectVideoFiles", scanErr)
+	}
+	res, err := app.RefreshCurrentFolder()
+	if err != nil {
+		t.Fatalf("RefreshCurrentFolder() error = %v, want nil", err)
+	}
+	if len(res.Rows) != 0 || res.Title != filepath.Base(root) || !reflect.DeepEqual(res.Seasons, []int{1}) || res.SelectedSeason != 1 {
+		t.Fatalf("unexpected empty refresh result: %+v", res)
+	}
+}
+
+func TestRefreshCurrentFolderPreservesFilesystemErrorWhenFolderDeleted(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "RemovedShow")
+	if err := os.MkdirAll(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp("test")
+	app.folder = root
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	_, err := app.RefreshCurrentFolder()
+	if err == nil {
+		t.Fatal("expected filesystem error for deleted watched folder")
+	}
+	if errors.Is(err, errNoDirectVideoFiles) {
+		t.Fatalf("deleted folder was misclassified as empty video folder: %v", err)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected os.ErrNotExist, got %v", err)
 	}
 }

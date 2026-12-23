@@ -263,3 +263,217 @@ func TestUndoRecreatesRemovedNestedSourceDirectories(t *testing.T) {
 		t.Fatalf("recreated=%#v", undo.RecreatedDirectories)
 	}
 }
+
+func TestUndoPreMutationFailureIsRetryableAndLeavesNoRecreatedDirectories(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/Nested/A.mkv", "alpha")
+	target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Execute(&tx, DefaultFileSystem()); err != nil {
+		t.Fatal(err)
+	}
+	backupTarget := filepath.Join(root, "backup.mkv")
+	if err := os.Rename(target, backupTarget); err != nil {
+		t.Fatal(err)
+	}
+	result, undoErr := Undo(tx, DefaultFileSystem())
+	if undoErr == nil {
+		t.Fatal("expected missing organized file error")
+	}
+	if result.Success || !result.RecoveryComplete || len(result.RecreatedDirectories) != 0 || !strings.Contains(result.Message, "unavailable") {
+		t.Fatalf("unexpected pre-mutation undo result: %+v (err=%v)", result, undoErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "Downloads")); !os.IsNotExist(statErr) {
+		t.Fatalf("removed source directory was recreated despite failed Undo preflight: %v", statErr)
+	}
+
+	if err := os.Rename(backupTarget, target); err != nil {
+		t.Fatal(err)
+	}
+	retry, retryErr := Undo(tx, DefaultFileSystem())
+	if retryErr != nil || !retry.Success || !retry.RecoveryComplete {
+		t.Fatalf("retry undo failed: result=%+v err=%v", retry, retryErr)
+	}
+	if data, readErr := os.ReadFile(source); readErr != nil || string(data) != "alpha" {
+		t.Fatalf("restored source mismatch: %q, %v", data, readErr)
+	}
+}
+
+func TestUndoRejectsRemovedSourceDirectoryOccupiedByFile(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/Nested/A.mkv", "alpha")
+	target := filepath.Join(root, "Show", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Execute(&tx, DefaultFileSystem()); err != nil {
+		t.Fatal(err)
+	}
+	blockingFile := filepath.Join(root, "Downloads")
+	if err := os.WriteFile(blockingFile, []byte("blocker"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, undoErr := Undo(tx, DefaultFileSystem())
+	if undoErr == nil {
+		t.Fatal("expected occupied removed source directory error")
+	}
+	if result.Success || !result.RecoveryComplete || len(result.RecreatedDirectories) != 0 || strings.TrimSpace(result.Message) == "" {
+		t.Fatalf("unexpected result: %+v (err=%v)", result, undoErr)
+	}
+	if data, readErr := os.ReadFile(blockingFile); readErr != nil || string(data) != "blocker" {
+		t.Fatalf("blocking file changed: %q, %v", data, readErr)
+	}
+	if data, readErr := os.ReadFile(target); readErr != nil || string(data) != "alpha" {
+		t.Fatalf("organized file changed: %q, %v", data, readErr)
+	}
+}
+
+func TestUndoRecreateDirectoriesFailureCleansUpAndVerifies(t *testing.T) {
+	t.Run("clean cleanup marks RecoveryComplete true", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "Downloads/Nested/A.mkv", "alpha")
+		target := filepath.Join(root, "Show", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Execute(&tx, DefaultFileSystem()); err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realMkdir := fs.Mkdir
+		calls := 0
+		fs.Mkdir = func(path string, perm os.FileMode) error {
+			calls++
+			if calls == 2 {
+				return errors.New("injected recreate failure")
+			}
+			return realMkdir(path, perm)
+		}
+		result, undoErr := Undo(tx, fs)
+		if undoErr == nil || !strings.Contains(undoErr.Error(), "injected recreate failure") {
+			t.Fatalf("expected recreate failure, got %v", undoErr)
+		}
+		if result.Success || !result.RecoveryComplete || len(result.RecreatedDirectories) != 0 || !strings.Contains(result.Message, "injected recreate failure") {
+			t.Fatalf("unexpected result: %+v", result)
+		}
+		if _, statErr := os.Stat(filepath.Join(root, "Downloads")); !os.IsNotExist(statErr) {
+			t.Fatalf("partially recreated directory remained: %v", statErr)
+		}
+	})
+
+	t.Run("failed cleanup keeps RecoveryComplete false", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "Downloads/Nested/A.mkv", "alpha")
+		target := filepath.Join(root, "Show", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Execute(&tx, DefaultFileSystem()); err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realMkdir := fs.Mkdir
+		calls := 0
+		fs.Mkdir = func(path string, perm os.FileMode) error {
+			calls++
+			if calls == 2 {
+				return errors.New("injected recreate failure")
+			}
+			return realMkdir(path, perm)
+		}
+		fs.Remove = func(string) error {
+			return errors.New("injected remove failure")
+		}
+		result, undoErr := Undo(tx, fs)
+		if undoErr == nil {
+			t.Fatal("expected recreate failure")
+		}
+		if result.Success || result.RecoveryComplete || len(result.RecreatedDirectories) != 1 || !strings.Contains(result.Message, "incomplete") {
+			t.Fatalf("unexpected incomplete cleanup result: %+v", result)
+		}
+	})
+}
+
+func TestUndoExecutePreValidationFailureIsRetryableAndCleansRecreatedDirectories(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/Nested/A.mkv", "alpha")
+	target := filepath.Join(root, "Show", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Execute(&tx, DefaultFileSystem()); err != nil {
+		t.Fatal(err)
+	}
+	fs := DefaultFileSystem()
+	realLstat := fs.Lstat
+	targetStats := 0
+	fs.Lstat = func(path string) (os.FileInfo, error) {
+		if pathKey(path) == pathKey(target) {
+			targetStats++
+			if targetStats == 2 {
+				return nil, errors.New("injected revalidation stat failure")
+			}
+		}
+		return realLstat(path)
+	}
+	result, undoErr := Undo(tx, fs)
+	if undoErr == nil || !strings.Contains(undoErr.Error(), "injected revalidation stat failure") {
+		t.Fatalf("expected revalidation failure, got %v", undoErr)
+	}
+	if result.Success || !result.RecoveryComplete || len(result.RecreatedDirectories) != 0 || len(result.ForwardRecovered) != 0 {
+		t.Fatalf("expected retryable clean undo failure, got %+v", result)
+	}
+	if !strings.Contains(result.Message, "injected revalidation stat failure") {
+		t.Fatalf("expected real message, got %q", result.Message)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "Downloads")); !os.IsNotExist(statErr) {
+		t.Fatalf("recreated source directory leaked: %v", statErr)
+	}
+	retry, retryErr := Undo(tx, DefaultFileSystem())
+	if retryErr != nil || !retry.Success || !retry.RecoveryComplete {
+		t.Fatalf("retry undo failed: result=%+v err=%v", retry, retryErr)
+	}
+}
+
+func TestUndoIncompleteForwardRecoveryRetainsIncompleteStatus(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/A.mkv", "alpha")
+	target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Execute(&tx, DefaultFileSystem()); err != nil {
+		t.Fatal(err)
+	}
+	fs := DefaultFileSystem()
+	realRename := fs.Rename
+	calls := 0
+	fs.Rename = func(oldPath, newPath string) error {
+		calls++
+		if calls == 2 {
+			return errors.New("injected undo finalize failure")
+		}
+		if calls == 3 {
+			return errors.New("injected undo forward recovery failure")
+		}
+		return realRename(oldPath, newPath)
+	}
+	result, undoErr := Undo(tx, fs)
+	if undoErr == nil {
+		t.Fatal("expected undo failure")
+	}
+	if result.Success || result.RecoveryComplete || len(result.RecoveryFailures) != 1 || len(result.LeftoverTemporaryPaths) != 1 {
+		t.Fatalf("expected incomplete recovery protection, got %+v", result)
+	}
+	if !strings.Contains(result.Message, "incomplete") {
+		t.Fatalf("expected incomplete message, got %q", result.Message)
+	}
+}

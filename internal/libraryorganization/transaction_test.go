@@ -573,3 +573,94 @@ func TestExecutePreservesNonEmptySource(t *testing.T) {
 		t.Fatalf("removed=%#v", tx.RemovedSourceDirectories)
 	}
 }
+
+func TestExecutePreMutationValidationFailureIsSafelyRecoverable(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/A.mkv", "alpha")
+	target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	result, execErr := Execute(&tx, DefaultFileSystem())
+	if execErr == nil {
+		t.Fatal("expected revalidation error")
+	}
+	if result.Success || !result.RollbackComplete || !strings.Contains(result.Message, "unavailable") {
+		t.Fatalf("expected RollbackComplete=true with real message, got %+v (err=%v)", result, execErr)
+	}
+	if tx.Executed {
+		t.Fatal("pre-mutation validation failure should not mark transaction executed")
+	}
+}
+
+func TestExecuteCreateDirectoriesFailureCleansAndVerifiesDirectories(t *testing.T) {
+	t.Run("clean removal marks RollbackComplete true", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "A.mkv", "alpha")
+		target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realMkdir := fs.Mkdir
+		calls := 0
+		fs.Mkdir = func(path string, perm os.FileMode) error {
+			calls++
+			if calls == 2 {
+				return errors.New("injected mkdir failure")
+			}
+			return realMkdir(path, perm)
+		}
+		result, execErr := Execute(&tx, fs)
+		if execErr == nil || !strings.Contains(execErr.Error(), "injected mkdir failure") {
+			t.Fatalf("expected mkdir failure, got %v", execErr)
+		}
+		if result.Success || !result.RollbackComplete || len(result.CreatedDirectories) != 0 || len(tx.CreatedDirectories) != 0 {
+			t.Fatalf("expected clean verified rollback, got result=%+v tx.Created=%#v", result, tx.CreatedDirectories)
+		}
+		if !strings.Contains(result.Message, "injected mkdir failure") {
+			t.Fatalf("expected real message, got %q", result.Message)
+		}
+		if _, statErr := os.Stat(filepath.Join(root, "Show")); !os.IsNotExist(statErr) {
+			t.Fatalf("partially created directory remained: %v", statErr)
+		}
+	})
+
+	t.Run("failed cleanup keeps RollbackComplete false", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "A.mkv", "alpha")
+		target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realMkdir := fs.Mkdir
+		calls := 0
+		fs.Mkdir = func(path string, perm os.FileMode) error {
+			calls++
+			if calls == 2 {
+				return errors.New("injected mkdir failure")
+			}
+			return realMkdir(path, perm)
+		}
+		fs.Remove = func(string) error {
+			return errors.New("injected remove failure")
+		}
+		result, execErr := Execute(&tx, fs)
+		if execErr == nil {
+			t.Fatal("expected mkdir failure")
+		}
+		if result.Success || result.RollbackComplete || len(result.CreatedDirectories) != 1 || len(tx.CreatedDirectories) != 1 {
+			t.Fatalf("expected incomplete cleanup lockout, got result=%+v tx.Created=%#v", result, tx.CreatedDirectories)
+		}
+		if !strings.Contains(result.Message, "incomplete") {
+			t.Fatalf("expected incomplete message, got %q", result.Message)
+		}
+	})
+}
