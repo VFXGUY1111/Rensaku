@@ -63,6 +63,12 @@ export function hasPendingFolderOrganization(
 ): boolean;
 export const EMPTY_SUBTITLE_FOLDER_ERROR: string;
 export function isEmptySubtitleFolderError(error: unknown): boolean;
+export const DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX: string;
+export function isDirectUndoWatcherRestartError(error: unknown): boolean;
+export function directUndoRestoredStatus(
+  previousStatus: string,
+  options?: { watcherRestartFailed?: boolean },
+): string;
 export function folderSegmentOverlap(
   baseSegments: string[],
   targetSegments: string[],

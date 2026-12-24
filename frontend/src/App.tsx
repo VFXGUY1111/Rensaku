@@ -99,6 +99,8 @@ import {
   hasPendingFolderOrganization,
   hasWatchedFolderContentsChanged,
   mergeFolderRows,
+  directUndoRestoredStatus,
+  isDirectUndoWatcherRestartError,
   renderOrganizedDestination,
   isEmptySubtitleFolderError,
 } from "./utils/folderRefresh.js";
@@ -5383,12 +5385,7 @@ export default function App() {
     }
 
     const session = workspaceSessionRef.current;
-    fileOpRunningRef.current = true;
-    setFileOpRunning(true);
-    try {
-      await api.undo();
-      if (session !== workspaceSessionRef.current) return;
-
+    const applyRestoredUndoState = () => {
       if (rowsBeforeRename) {
         setRows(rowsBeforeRename.map((row) => ({ ...row })));
         if (baselinesBeforeRenameRef.current) {
@@ -5411,16 +5408,35 @@ export default function App() {
       setCanUndo(false);
       setRowsBeforeRename(null);
       baselinesBeforeRenameRef.current = null;
+    };
 
-      if (status.startsWith("Renamed and organized ")) {
-        setStatus("Last rename and organization undone.");
-      } else if (status.startsWith("Organized ")) {
-        setStatus("Last organization undone.");
-      } else {
-        setStatus("Last rename undone.");
-      }
+    fileOpRunningRef.current = true;
+    setFileOpRunning(true);
+    try {
+      await api.undo();
+      if (session !== workspaceSessionRef.current) return;
+
+      applyRestoredUndoState();
+      setStatus(directUndoRestoredStatus(status));
       playSuccessSound();
     } catch (error) {
+      if (isDirectUndoWatcherRestartError(error)) {
+        recordDiagnostic({
+          operation: "Restart folder watcher after undo",
+          reason: sanitizedDiagnosticReason(error),
+        });
+        if (session !== workspaceSessionRef.current) return;
+
+        applyRestoredUndoState();
+        setFolderWatchActive(false);
+        folderRefreshPendingRef.current = false;
+        setStatus(
+          directUndoRestoredStatus(status, { watcherRestartFailed: true }),
+        );
+        playSuccessSound();
+        return;
+      }
+
       recordDiagnostic({
         operation: "Undo rename",
         reason: sanitizedDiagnosticReason(error),
