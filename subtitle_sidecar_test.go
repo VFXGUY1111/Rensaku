@@ -207,3 +207,495 @@ func TestMatchSubtitleRowsPrefersExactStemOverPrefixOverlap(t *testing.T) {
 		t.Fatalf("E10 subtitle = %q, want %q", updated[1].SubtitleSidecars[0].FullPath, sub10)
 	}
 }
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertFileContent(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %q failed: %v", path, err)
+	}
+	if string(got) != want {
+		t.Fatalf("content of %q = %q, want %q", path, string(got), want)
+	}
+}
+
+func assertMissing(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("expected %q to be absent, err=%v", path, err)
+	}
+}
+
+func TestRenamePropagatesVideoSuffixToSubtitlesAndUndo(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "Pilot.mkv"), "existing-video")
+	writeTestFile(t, filepath.Join(dir, "Pilot.en.srt"), "existing-en")
+	writeTestFile(t, filepath.Join(dir, "Pilot.en.forced.ass"), "existing-forced")
+
+	videoSrc := filepath.Join(dir, "Ep1.mkv")
+	subEnSrc := filepath.Join(dir, "Ep1.en.srt")
+	subForcedSrc := filepath.Join(dir, "Ep1.en.forced.ass")
+	writeTestFile(t, videoSrc, "new-video")
+	writeTestFile(t, subEnSrc, "new-en")
+	writeTestFile(t, subForcedSrc, "new-forced")
+
+	app := NewApp("test")
+	app.folder = dir
+	res, err := app.Rename([]FileRow{{
+		Original: "Ep1.mkv",
+		NewName:  "Pilot.mkv",
+		FullPath: videoSrc,
+		Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: subEnSrc, Language: "en", Matched: true},
+			{Original: "Ep1.en.forced.ass", NewName: "Pilot.en.forced.ass", FullPath: subForcedSrc, Language: "en", Flags: "forced", Matched: true},
+		},
+	}}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 1 || len(res.Renamed) != 3 || len(res.Skipped) != 0 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	assertFileContent(t, filepath.Join(dir, "Pilot.mkv"), "existing-video")
+	assertFileContent(t, filepath.Join(dir, "Pilot.en.srt"), "existing-en")
+	assertFileContent(t, filepath.Join(dir, "Pilot.en.forced.ass"), "existing-forced")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).mkv"), "new-video")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).en.srt"), "new-en")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).en.forced.ass"), "new-forced")
+
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, videoSrc, "new-video")
+	assertFileContent(t, subEnSrc, "new-en")
+	assertFileContent(t, subForcedSrc, "new-forced")
+	assertMissing(t, filepath.Join(dir, "Pilot (2).mkv"))
+	assertMissing(t, filepath.Join(dir, "Pilot (2).en.srt"))
+	assertMissing(t, filepath.Join(dir, "Pilot (2).en.forced.ass"))
+}
+
+func TestRenameInBatchDuplicateVideosSyncSubtitlesAndUndo(t *testing.T) {
+	dir := t.TempDir()
+	v1, s1e, s1f := filepath.Join(dir, "a.mkv"), filepath.Join(dir, "a.en.srt"), filepath.Join(dir, "a.en.forced.ass")
+	v2, s2e, s2f := filepath.Join(dir, "b.mkv"), filepath.Join(dir, "b.en.srt"), filepath.Join(dir, "b.en.forced.ass")
+	writeTestFile(t, v1, "v1")
+	writeTestFile(t, s1e, "s1e")
+	writeTestFile(t, s1f, "s1f")
+	writeTestFile(t, v2, "v2")
+	writeTestFile(t, s2e, "s2e")
+	writeTestFile(t, s2f, "s2f")
+
+	app := NewApp("test")
+	app.folder = dir
+	res, err := app.Rename([]FileRow{
+		{
+			Original: "a.mkv", NewName: "Pilot.mkv", FullPath: v1, Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "a.en.srt", NewName: "Pilot.en.srt", FullPath: s1e, Language: "en", Matched: true},
+				{Original: "a.en.forced.ass", NewName: "Pilot.en.forced.ass", FullPath: s1f, Language: "en", Flags: "forced", Matched: true},
+			},
+		},
+		{
+			Original: "b.mkv", NewName: "Pilot.mkv", FullPath: v2, Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "b.en.srt", NewName: "Pilot.en.srt", FullPath: s2e, Language: "en", Matched: true},
+				{Original: "b.en.forced.ass", NewName: "Pilot.en.forced.ass", FullPath: s2f, Language: "en", Flags: "forced", Matched: true},
+			},
+		},
+	}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 1 || len(res.Renamed) != 6 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	assertFileContent(t, filepath.Join(dir, "Pilot.mkv"), "v1")
+	assertFileContent(t, filepath.Join(dir, "Pilot.en.srt"), "s1e")
+	assertFileContent(t, filepath.Join(dir, "Pilot.en.forced.ass"), "s1f")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).mkv"), "v2")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).en.srt"), "s2e")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).en.forced.ass"), "s2f")
+
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, v1, "v1")
+	assertFileContent(t, s1e, "s1e")
+	assertFileContent(t, s1f, "s1f")
+	assertFileContent(t, v2, "v2")
+	assertFileContent(t, s2e, "s2e")
+	assertFileContent(t, s2f, "s2f")
+}
+
+func TestRenameCoordinatedSuffixSkipsOccupiedSubtitleCandidate(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "Pilot.mkv"), "existing-1")
+	writeTestFile(t, filepath.Join(dir, "Pilot (2).en.srt"), "orphan-2")
+
+	v := filepath.Join(dir, "Ep1.mkv")
+	s := filepath.Join(dir, "Ep1.en.srt")
+	writeTestFile(t, v, "new-v")
+	writeTestFile(t, s, "new-s")
+
+	app := NewApp("test")
+	app.folder = dir
+	res, err := app.Rename([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+		},
+	}}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 1 || len(res.Renamed) != 2 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	assertMissing(t, filepath.Join(dir, "Pilot (2).mkv"))
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).en.srt"), "orphan-2")
+	assertFileContent(t, filepath.Join(dir, "Pilot (3).mkv"), "new-v")
+	assertFileContent(t, filepath.Join(dir, "Pilot (3).en.srt"), "new-s")
+
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, v, "new-v")
+	assertFileContent(t, s, "new-s")
+}
+
+func TestRenameSubtitleOnlyCollisionsPreserveLanguageAndFlags(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "Pilot.en.forced.ass"), "existing-forced")
+	writeTestFile(t, filepath.Join(dir, "Pilot.pt-br.default.sdh.srt"), "existing-pt")
+
+	src1 := filepath.Join(dir, "Track1.en.forced.ass")
+	src2 := filepath.Join(dir, "Track2.pt-br.default.sdh.srt")
+	writeTestFile(t, src1, "new-forced")
+	writeTestFile(t, src2, "new-pt")
+
+	app := NewApp("test")
+	app.folder = dir
+	res, err := app.Rename([]FileRow{
+		{Original: "Track1.en.forced.ass", NewName: "Pilot.en.forced.ass", FullPath: src1, Included: true, SubtitleOnly: true, SubtitleLanguage: "en", SubtitleFlags: "forced"},
+		{Original: "Track2.pt-br.default.sdh.srt", NewName: "Pilot.pt-br.default.sdh.srt", FullPath: src2, Included: true, SubtitleOnly: true, SubtitleLanguage: "pt-br", SubtitleFlags: "default.sdh"},
+	}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 2 || len(res.Renamed) != 2 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).en.forced.ass"), "new-forced")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).pt-br.default.sdh.srt"), "new-pt")
+
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, src1, "new-forced")
+	assertFileContent(t, src2, "new-pt")
+}
+
+func TestRenameUnchangedVideoWithCollidingSubtitleHonorsAllBehaviors(t *testing.T) {
+	makeFixture := func(t *testing.T) (string, string, string, []FileRow, *App) {
+		t.Helper()
+		dir := t.TempDir()
+		video := filepath.Join(dir, "Pilot.mkv")
+		existingSub := filepath.Join(dir, "Pilot.en.srt")
+		srcSub := filepath.Join(dir, "Track01.en.srt")
+		writeTestFile(t, video, "video")
+		writeTestFile(t, existingSub, "existing-sub")
+		writeTestFile(t, srcSub, "new-sub")
+		app := NewApp("test")
+		app.folder = dir
+		rows := []FileRow{{
+			Original: "Pilot.mkv", NewName: "Pilot.mkv", FullPath: video, Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Track01.en.srt", NewName: "Pilot.en.srt", FullPath: srcSub, Language: "en", Matched: true},
+			},
+		}}
+		return dir, existingSub, srcSub, rows, app
+	}
+
+	t.Run("stop", func(t *testing.T) {
+		_, existingSub, srcSub, rows, app := makeFixture(t)
+		_, err := app.Rename(rows, "stop")
+		if err == nil || !strings.Contains(err.Error(), "target already exists: Pilot.en.srt") {
+			t.Fatalf("expected target already exists error, got %v", err)
+		}
+		assertFileContent(t, existingSub, "existing-sub")
+		assertFileContent(t, srcSub, "new-sub")
+	})
+
+	t.Run("skip", func(t *testing.T) {
+		_, existingSub, srcSub, rows, app := makeFixture(t)
+		res, err := app.Rename(rows, "skip")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Renamed) != 0 || len(res.Skipped) != 1 || res.Skipped[0] != "Track01.en.srt" {
+			t.Fatalf("unexpected skip result: %+v", res)
+		}
+		assertFileContent(t, existingSub, "existing-sub")
+		assertFileContent(t, srcSub, "new-sub")
+	})
+
+	t.Run("suffix", func(t *testing.T) {
+		dir, existingSub, srcSub, rows, app := makeFixture(t)
+		res, err := app.Rename(rows, "suffix")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.ResolvedConflicts != 1 || len(res.Renamed) != 1 {
+			t.Fatalf("unexpected suffix result: %+v", res)
+		}
+		assertFileContent(t, existingSub, "existing-sub")
+		assertFileContent(t, filepath.Join(dir, "Pilot (2).en.srt"), "new-sub")
+		if err := app.Undo(); err != nil {
+			t.Fatal(err)
+		}
+		assertFileContent(t, srcSub, "new-sub")
+	})
+}
+
+func TestRenameDuplicateErrorMessagesAndDuplicateSourceGuard(t *testing.T) {
+	dir := t.TempDir()
+	video := filepath.Join(dir, "Pilot.mkv")
+	s1, s2 := filepath.Join(dir, "t1.en.ass"), filepath.Join(dir, "t2.en.ass")
+	writeTestFile(t, video, "video")
+	writeTestFile(t, s1, "s1")
+	writeTestFile(t, s2, "s2")
+
+	app := NewApp("test")
+	app.folder = dir
+	_, err := app.Rename([]FileRow{{
+		Original: "Pilot.mkv", NewName: "Pilot.mkv", FullPath: video, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "t1.en.ass", NewName: "Pilot.en.ass", FullPath: s1, Language: "en", Matched: true},
+			{Original: "t2.en.ass", NewName: "Pilot.en.ass", FullPath: s2, Language: "en", Matched: true},
+		},
+	}}, "stop")
+	if err == nil || !strings.Contains(err.Error(), "duplicate target filename: Pilot.en.ass") {
+		t.Fatalf("expected duplicate target filename error, got %v", err)
+	}
+
+	_, dupSrcErr := app.Rename([]FileRow{{
+		Original: "Pilot.mkv", NewName: "Pilot.mkv", FullPath: video, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "t1.en.ass", NewName: "Pilot.en.ass", FullPath: s1, Language: "en", Matched: true},
+			{Original: "t1.en.ass", NewName: "Pilot.ja.ass", FullPath: s1, Language: "ja", Matched: true},
+		},
+	}}, "stop")
+	if dupSrcErr == nil || !strings.Contains(dupSrcErr.Error(), "duplicate source file in rename plan") {
+		t.Fatalf("expected duplicate source guard error, got %v", dupSrcErr)
+	}
+	assertFileContent(t, s1, "s1")
+	assertMissing(t, filepath.Join(dir, "Pilot.en.ass"))
+	assertMissing(t, filepath.Join(dir, "Pilot.ja.ass"))
+}
+
+func TestRenameDuplicateSiblingSubtitleTracksKeepVideoSuffixAndSeparateCleanly(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "Pilot.mkv"), "existing")
+
+	v := filepath.Join(dir, "Ep1.mkv")
+	s1 := filepath.Join(dir, "a1.en.ass")
+	s2 := filepath.Join(dir, "a2.en.ass")
+	writeTestFile(t, v, "new-v")
+	writeTestFile(t, s1, "track-1")
+	writeTestFile(t, s2, "track-2")
+
+	app := NewApp("test")
+	app.folder = dir
+	res, err := app.Rename([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "a1.en.ass", NewName: "Pilot.en.ass", FullPath: s1, Language: "en", Matched: true},
+			{Original: "a2.en.ass", NewName: "Pilot.en.ass", FullPath: s2, Language: "en", Matched: true},
+		},
+	}}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 2 || len(res.Renamed) != 3 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).mkv"), "new-v")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).en.ass"), "track-1")
+	assertFileContent(t, filepath.Join(dir, "Pilot (2) (2).en.ass"), "track-2")
+
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, v, "new-v")
+	assertFileContent(t, s1, "track-1")
+	assertFileContent(t, s2, "track-2")
+}
+
+func TestRenameDottedAndUnicodeVideoStemSuffixPropagation(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "Show.en.mkv"), "existing-dot")
+	writeTestFile(t, filepath.Join(dir, "Café.mkv"), "existing-uni")
+
+	vDot := filepath.Join(dir, "src-dot.mkv")
+	sDot := filepath.Join(dir, "src-dot.ass")
+	vUni := filepath.Join(dir, "src-uni.mkv")
+	sUni := filepath.Join(dir, "src-uni.srt")
+	writeTestFile(t, vDot, "dot-v")
+	writeTestFile(t, sDot, "dot-s")
+	writeTestFile(t, vUni, "uni-v")
+	writeTestFile(t, sUni, "uni-s")
+
+	app := NewApp("test")
+	app.folder = dir
+	res, err := app.Rename([]FileRow{
+		{
+			Original: "src-dot.mkv", NewName: "Show.en.mkv", FullPath: vDot, Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "src-dot.ass", NewName: "Show.en.en.forced.ass", FullPath: sDot, Language: "en", Flags: "forced", Matched: true},
+			},
+		},
+		{
+			Original: "src-uni.mkv", NewName: "Café.mkv", FullPath: vUni, Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "src-uni.srt", NewName: "CAFÉ.fr.forced.srt", FullPath: sUni, Language: "fr", Flags: "forced", Matched: true},
+			},
+		},
+	}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 2 || len(res.Renamed) != 4 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	assertFileContent(t, filepath.Join(dir, "Show.en (2).mkv"), "dot-v")
+	assertFileContent(t, filepath.Join(dir, "Show.en (2).en.forced.ass"), "dot-s")
+	assertFileContent(t, filepath.Join(dir, "Café (2).mkv"), "uni-v")
+	assertFileContent(t, filepath.Join(dir, "Café (2).fr.forced.srt"), "uni-s")
+
+	if got := propagateSubtitleName("İstanbul.mkv", "İstanbul (2).mkv", "İstanbul.tr.forced.srt"); got != "İstanbul (2).tr.forced.srt" {
+		t.Fatalf("Turkish exact rune prefix propagation = %q", got)
+	}
+	if got := propagateSubtitleName("Pilot.mkv", "Pilot (2).mkv", "İ.en.srt"); got != "Pilot (2).en.srt" {
+		t.Fatalf("unmatched multi-byte rune fallback = %q", got)
+	}
+}
+
+func TestRenameExternalSubtitleDirectoryPreservedWithVideoSuffix(t *testing.T) {
+	base := t.TempDir()
+	videoDir := filepath.Join(base, "Videos")
+	subsDir := filepath.Join(base, "Subs")
+	writeTestFile(t, filepath.Join(videoDir, "Pilot.mkv"), "existing-video")
+
+	v := filepath.Join(videoDir, "Ep1.mkv")
+	s := filepath.Join(subsDir, "Ep1.en.srt")
+	writeTestFile(t, v, "new-v")
+	writeTestFile(t, s, "new-s")
+
+	app := NewApp("test")
+	app.folder = videoDir
+	res, err := app.Rename([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+		},
+	}}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 1 || len(res.Renamed) != 2 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	assertFileContent(t, filepath.Join(videoDir, "Pilot (2).mkv"), "new-v")
+	assertFileContent(t, filepath.Join(subsDir, "Pilot (2).en.srt"), "new-s")
+	assertMissing(t, filepath.Join(videoDir, "Pilot (2).en.srt"))
+
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, v, "new-v")
+	assertFileContent(t, s, "new-s")
+}
+
+func TestRenameOrganizedVideoSuffixSyncsSubtitlesAndUndo(t *testing.T) {
+	root := t.TempDir()
+	destDir := filepath.Join(root, "Show", "Season 01")
+	writeTestFile(t, filepath.Join(destDir, "Pilot.mkv"), "existing-org")
+
+	v := filepath.Join(root, "a.mkv")
+	se := filepath.Join(root, "a.en.srt")
+	sf := filepath.Join(root, "a.en.forced.ass")
+	writeTestFile(t, v, "new-v")
+	writeTestFile(t, se, "new-en")
+	writeTestFile(t, sf, "new-forced")
+
+	app := NewApp("test")
+	app.folder = root
+	rows := []FileRow{{
+		Original: "a.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "a.en.srt", NewName: "Pilot.en.srt", FullPath: se, Language: "en", Matched: true},
+			{Original: "a.en.forced.ass", NewName: "Pilot.en.forced.ass", FullPath: sf, Language: "en", Flags: "forced", Matched: true},
+		},
+	}}
+
+	if _, err := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Show"); err == nil || !strings.Contains(err.Error(), "target already exists: Pilot.mkv") {
+		t.Fatalf("stop organized error = %v", err)
+	}
+
+	res, err := app.RenameOrganized(rows, "suffix", "{series_title}/Season {season:02}", 1, "Show")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 1 || len(res.Renamed) != 3 {
+		t.Fatalf("unexpected organized result: %+v", res)
+	}
+	assertFileContent(t, filepath.Join(destDir, "Pilot (2).mkv"), "new-v")
+	assertFileContent(t, filepath.Join(destDir, "Pilot (2).en.srt"), "new-en")
+	assertFileContent(t, filepath.Join(destDir, "Pilot (2).en.forced.ass"), "new-forced")
+
+	if err := app.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, v, "new-v")
+	assertFileContent(t, se, "new-en")
+	assertFileContent(t, sf, "new-forced")
+	assertFileContent(t, filepath.Join(destDir, "Pilot.mkv"), "existing-org")
+
+	freshRoot := t.TempDir()
+	fv := filepath.Join(freshRoot, "a.mkv")
+	writeTestFile(t, fv, "v")
+	freshDest := filepath.Join(freshRoot, "Show", "Season 01")
+	writeTestFile(t, filepath.Join(freshDest, "Pilot.en.srt"), "existing-sub")
+	fs := filepath.Join(freshRoot, "a.en.srt")
+	writeTestFile(t, fs, "sub")
+	freshApp := NewApp("test")
+	freshApp.folder = freshRoot
+	if _, err := freshApp.RenameOrganized([]FileRow{{
+		Original: "a.mkv", NewName: "Pilot.mkv", FullPath: fv, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "a.en.srt", NewName: "Pilot.en.srt", FullPath: fs, Language: "en", Matched: true},
+		},
+	}}, "stop", "{series_title}/Season {season:02}", 1, "Show"); err == nil || !strings.Contains(err.Error(), "target already exists: Pilot.en.srt") {
+		t.Fatalf("fresh organized subtitle stop error = %v", err)
+	}
+	assertMissing(t, filepath.Join(freshDest, "Pilot.mkv"))
+}
+
+func TestRenameSuffixPropagatesUnexpectedStatError(t *testing.T) {
+	dir := t.TempDir()
+	badDest := filepath.Join(dir, "Bad\x00Name.en.srt")
+	if _, err := availableConflictDestination(badDest, map[string]bool{}, "subtitle"); err == nil || os.IsNotExist(err) {
+		t.Fatalf("expected non-IsNotExist stat error, got %v", err)
+	}
+}

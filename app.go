@@ -2009,9 +2009,17 @@ func removeCreatedEmptyDirectories(created []string) {
 	}
 }
 
-func availableConflictDestination(destination string, reserved map[string]bool) (string, error) {
+type plannedSidecarTarget struct {
+	sidecar   SubtitleSidecar
+	directory string
+}
+
+func availableConflictDestination(destination string, reserved map[string]bool, kind ...string) (string, error) {
 	extension := filepath.Ext(destination)
 	base := strings.TrimSuffix(destination, extension)
+	if len(kind) > 0 && strings.EqualFold(strings.TrimSpace(kind[0]), "subtitle") {
+		base, extension = splitSubtitleDestination(destination)
+	}
 	for index := 2; index < 10000; index++ {
 		candidate := fmt.Sprintf("%s (%d)%s", base, index, extension)
 		normalized := strings.ToLower(filepath.Clean(candidate))
@@ -2022,6 +2030,87 @@ func availableConflictDestination(destination string, reserved map[string]bool) 
 			return candidate, nil
 		} else if err != nil {
 			return "", err
+		}
+	}
+	return "", errors.New("could not find an available numeric filename suffix")
+}
+
+// propagateSubtitleName replaces the leading video stem while keeping exact UTF-8 runes.
+func propagateSubtitleName(initialVideoName, finalVideoName, sidecarName string) string {
+	initialStem := strings.TrimSuffix(filepath.Base(initialVideoName), filepath.Ext(initialVideoName))
+	finalStem := strings.TrimSuffix(filepath.Base(finalVideoName), filepath.Ext(finalVideoName))
+	sidecarBase := filepath.Base(sidecarName)
+	if initialStem != "" {
+		prefix := initialStem + "."
+		if strings.HasPrefix(sidecarBase, prefix) && len(sidecarBase) > len(prefix) {
+			return finalStem + sidecarBase[len(initialStem):]
+		}
+		prefixRunes := []rune(prefix)
+		sidecarRunes := []rune(sidecarBase)
+		if len(sidecarRunes) > len(prefixRunes) {
+			matched := true
+			for i, want := range prefixRunes {
+				if !strings.EqualFold(string(sidecarRunes[i]), string(want)) {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return finalStem + string(sidecarRunes[len(prefixRunes)-1:])
+			}
+		}
+	}
+	_, tail := splitSubtitleDestination(sidecarBase)
+	return finalStem + tail
+}
+
+func availableConflictDestinationWithSidecars(destination, initialVideoName string, sidecars []plannedSidecarTarget, reserved map[string]bool, kind string) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(kind), "subtitle") || len(sidecars) == 0 {
+		return availableConflictDestination(destination, reserved, kind)
+	}
+	extension := filepath.Ext(destination)
+	base := strings.TrimSuffix(destination, extension)
+	for index := 2; index < 10000; index++ {
+		videoCandidate := fmt.Sprintf("%s (%d)%s", base, index, extension)
+		videoKey := strings.ToLower(filepath.Clean(videoCandidate))
+		if reserved[videoKey] {
+			continue
+		}
+		if _, err := os.Stat(videoCandidate); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+
+		finalVideoName := filepath.Base(videoCandidate)
+		collision := false
+		// Deduplicate candidates within this row so duplicate sibling subtitle tracks
+		// do not reject an otherwise available video suffix.
+		seenRowKeys := make(map[string]bool, len(sidecars))
+		for _, item := range sidecars {
+			propagatedName := propagateSubtitleName(initialVideoName, finalVideoName, item.sidecar.NewName)
+			sidecarCandidate := filepath.Join(item.directory, propagatedName)
+			if sameCleanPath(sidecarCandidate, item.sidecar.FullPath) {
+				continue
+			}
+			sidecarKey := strings.ToLower(filepath.Clean(sidecarCandidate))
+			if seenRowKeys[sidecarKey] {
+				continue
+			}
+			seenRowKeys[sidecarKey] = true
+			if reserved[sidecarKey] {
+				collision = true
+				break
+			}
+			if _, err := os.Stat(sidecarCandidate); err == nil {
+				collision = true
+				break
+			} else if !os.IsNotExist(err) {
+				return "", err
+			}
+		}
+		if !collision {
+			return videoCandidate, nil
 		}
 	}
 	return "", errors.New("could not find an available numeric filename suffix")
@@ -2075,52 +2164,7 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 		if !row.Included {
 			continue
 		}
-		destination := filepath.Join(destinationDirectory, row.NewName)
-		videoNeedsRename := filepath.Clean(row.FullPath) != filepath.Clean(destination)
-		if videoNeedsRename {
-			normalized := strings.ToLower(filepath.Clean(destination))
-			if reserved[normalized] {
-				switch behavior {
-				case "skip":
-					result.Skipped = append(result.Skipped, row.Original)
-					continue
-				case "suffix":
-					var suffixErr error
-					destination, suffixErr = availableConflictDestination(destination, reserved)
-					if suffixErr != nil {
-						return result, suffixErr
-					}
-					normalized = strings.ToLower(filepath.Clean(destination))
-					result.ResolvedConflicts++
-				default:
-					return result, errors.New("duplicate target filename: " + row.NewName)
-				}
-			}
-			if _, err := os.Stat(destination); err == nil {
-				switch behavior {
-				case "skip":
-					result.Skipped = append(result.Skipped, row.Original)
-					continue
-				case "suffix":
-					var suffixErr error
-					destination, suffixErr = availableConflictDestination(destination, reserved)
-					if suffixErr != nil {
-						return result, suffixErr
-					}
-					normalized = strings.ToLower(filepath.Clean(destination))
-					result.ResolvedConflicts++
-				default:
-					return result, errors.New("target already exists: " + row.NewName)
-				}
-			} else if !os.IsNotExist(err) {
-				return result, err
-			}
-			if reserved[normalized] {
-				return result, errors.New("duplicate target filename: " + filepath.Base(destination))
-			}
-			reserved[normalized] = true
-			todo = append(todo, RenamePair{Old: row.FullPath, New: destination})
-		}
+		plannedSidecars := make([]plannedSidecarTarget, 0, len(row.SubtitleSidecars))
 		for _, sidecar := range row.SubtitleSidecars {
 			if !sidecar.Matched || strings.TrimSpace(sidecar.NewName) == "" {
 				continue
@@ -2129,22 +2173,119 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 			if organized {
 				sidecarDirectory = destinationDirectory
 			}
-			sidecarDestination := filepath.Join(sidecarDirectory, sidecar.NewName)
+			plannedSidecars = append(plannedSidecars, plannedSidecarTarget{
+				sidecar:   sidecar,
+				directory: sidecarDirectory,
+			})
+		}
+		initialVideoName := row.NewName
+		destination := filepath.Join(destinationDirectory, initialVideoName)
+		finalVideoName := filepath.Base(destination)
+		videoSuffixed := false
+		rowKind := "video"
+		if row.SubtitleOnly {
+			rowKind = "subtitle"
+		}
+		videoNeedsRename := filepath.Clean(row.FullPath) != filepath.Clean(destination)
+		if videoNeedsRename {
+			normalized := strings.ToLower(filepath.Clean(destination))
+			reservedConflict := reserved[normalized]
+			existsConflict := false
+			if !reservedConflict {
+				if _, err := os.Stat(destination); err == nil {
+					existsConflict = true
+				} else if !os.IsNotExist(err) {
+					return result, err
+				}
+			}
+			if reservedConflict || existsConflict {
+				switch behavior {
+				case "skip":
+					result.Skipped = append(result.Skipped, row.Original)
+					continue
+				case "suffix":
+					var suffixErr error
+					destination, suffixErr = availableConflictDestinationWithSidecars(destination, initialVideoName, plannedSidecars, reserved, rowKind)
+					if suffixErr != nil {
+						return result, suffixErr
+					}
+					normalized = strings.ToLower(filepath.Clean(destination))
+					finalVideoName = filepath.Base(destination)
+					videoSuffixed = !row.SubtitleOnly
+					result.ResolvedConflicts++
+				default:
+					if reservedConflict {
+						return result, errors.New("duplicate target filename: " + row.NewName)
+					}
+					return result, errors.New("target already exists: " + row.NewName)
+				}
+			}
+			if reserved[normalized] {
+				return result, errors.New("duplicate target filename: " + filepath.Base(destination))
+			}
+			reserved[normalized] = true
+			todo = append(todo, RenamePair{Old: row.FullPath, New: destination})
+		}
+		for _, item := range plannedSidecars {
+			sidecar := item.sidecar
+			targetSidecarName := sidecar.NewName
+			if videoSuffixed {
+				targetSidecarName = propagateSubtitleName(initialVideoName, finalVideoName, sidecar.NewName)
+			}
+			sidecarDestination := filepath.Join(item.directory, targetSidecarName)
 			if filepath.Clean(sidecar.FullPath) == filepath.Clean(sidecarDestination) {
 				continue
 			}
 			sidecarNormalized := strings.ToLower(filepath.Clean(sidecarDestination))
-			if reserved[sidecarNormalized] {
-				return result, errors.New("duplicate target filename: " + sidecar.NewName)
+			sidecarReservedConflict := reserved[sidecarNormalized]
+			sidecarExistsConflict := false
+			if !sidecarReservedConflict {
+				if _, err := os.Stat(sidecarDestination); err == nil {
+					sidecarExistsConflict = true
+				} else if !os.IsNotExist(err) {
+					return result, err
+				}
 			}
-			if _, err := os.Stat(sidecarDestination); err == nil {
-				return result, errors.New("target already exists: " + sidecar.NewName)
-			} else if !os.IsNotExist(err) {
-				return result, err
+			if sidecarReservedConflict || sidecarExistsConflict {
+				switch behavior {
+				case "skip":
+					result.Skipped = append(result.Skipped, sidecar.Original)
+					continue
+				case "suffix":
+					var suffixErr error
+					sidecarDestination, suffixErr = availableConflictDestination(sidecarDestination, reserved, "subtitle")
+					if suffixErr != nil {
+						return result, suffixErr
+					}
+					sidecarNormalized = strings.ToLower(filepath.Clean(sidecarDestination))
+					result.ResolvedConflicts++
+				default:
+					if sidecarReservedConflict {
+						return result, errors.New("duplicate target filename: " + targetSidecarName)
+					}
+					return result, errors.New("target already exists: " + targetSidecarName)
+				}
+			}
+			if reserved[sidecarNormalized] {
+				return result, errors.New("duplicate target filename: " + filepath.Base(sidecarDestination))
 			}
 			reserved[sidecarNormalized] = true
 			todo = append(todo, RenamePair{Old: sidecar.FullPath, New: sidecarDestination})
 		}
+	}
+	plannedSources := make(map[string]bool, len(todo))
+	plannedDestinations := make(map[string]bool, len(todo))
+	for _, pair := range todo {
+		sourceKey := strings.ToLower(filepath.Clean(pair.Old))
+		if plannedSources[sourceKey] {
+			return result, errors.New("duplicate source file in rename plan: " + filepath.Base(pair.Old))
+		}
+		plannedSources[sourceKey] = true
+		targetKey := strings.ToLower(filepath.Clean(pair.New))
+		if plannedDestinations[targetKey] {
+			return result, errors.New("duplicate target filename: " + filepath.Base(pair.New))
+		}
+		plannedDestinations[targetKey] = true
 	}
 	if len(todo) == 0 {
 		return result, nil
