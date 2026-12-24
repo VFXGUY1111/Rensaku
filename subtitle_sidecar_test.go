@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"rensaku/internal/folderwatch"
 )
 
 func TestMatchSubtitleRowsTrackSuffixAndLanguage(t *testing.T) {
@@ -1106,4 +1109,184 @@ func TestRenamePhase2TOCTOUAbortsAndRollsBackCleanly(t *testing.T) {
 	}
 	assertFileContent(t, v, "video")
 	assertFileContent(t, target, "race-intruder")
+}
+
+func TestRenameOrganizedWatcherRollbackOutcomes(t *testing.T) {
+	makeCase := func(t *testing.T) (string, string, string, string, *App, []FileRow) {
+		t.Helper()
+		root := t.TempDir()
+		destDir := filepath.Join(root, "Show", "Season 01")
+		v := filepath.Join(root, "Ep1.mkv")
+		s := filepath.Join(root, "Ep1.en.srt")
+		writeTestFile(t, v, "video")
+		writeTestFile(t, s, "sub")
+
+		app := NewApp("test")
+		app.folder = root
+		app.watcher = folderwatch.New(50*time.Millisecond, nil)
+		t.Cleanup(func() { app.stopFolderWatcher() })
+		if err := app.startFolderWatcher(root); err != nil {
+			t.Fatal(err)
+		}
+
+		rows := []FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}
+		return root, destDir, v, s, app, rows
+	}
+
+	t.Run("clean_rollback_watcher_restored", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeCase(t)
+		fs := defaultDirectRenameFS()
+		fs.startWatcher = func(dir string) error {
+			if sameCleanPath(dir, destDir) {
+				return errors.New("simulated destination watcher failure")
+			}
+			return app.startFolderWatcher(dir)
+		}
+
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil || !strings.Contains(err.Error(), "watch organized destination: simulated destination watcher failure") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if strings.Contains(err.Error(), "failed to restore original folder watcher") {
+			t.Fatalf("did not expect restore failure clause in %v", err)
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+		assertMissing(t, filepath.Join(root, "Show"))
+		if !sameCleanPath(app.folder, root) {
+			t.Fatalf("app.folder = %q, want %q", app.folder, root)
+		}
+		if !sameCleanPath(app.watcher.Folder(), root) {
+			t.Fatalf("watcher.Folder() = %q, want %q", app.watcher.Folder(), root)
+		}
+		if app.directRecoveryUnresolved || len(app.directRecoveryArtifacts) != 0 {
+			t.Fatalf("clean rollback should not lock recovery: unresolved=%v artifacts=%v", app.directRecoveryUnresolved, app.directRecoveryArtifacts)
+		}
+	})
+
+	t.Run("clean_rollback_watcher_restore_failed", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeCase(t)
+		fs := defaultDirectRenameFS()
+		fs.startWatcher = func(dir string) error {
+			if sameCleanPath(dir, destDir) {
+				return errors.New("simulated destination watcher failure")
+			}
+			return errors.New("simulated original watcher restore failure")
+		}
+
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil ||
+			!strings.Contains(err.Error(), "watch organized destination: simulated destination watcher failure") ||
+			!strings.Contains(err.Error(), "(and failed to restore original folder watcher: simulated original watcher restore failure)") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+		assertMissing(t, filepath.Join(root, "Show"))
+		if !sameCleanPath(app.folder, root) {
+			t.Fatalf("app.folder = %q, want %q", app.folder, root)
+		}
+		if got := app.watcher.Folder(); got != "" {
+			t.Fatalf("expected watcher stopped after restore failure, got Folder()=%q", got)
+		}
+		if app.directRecoveryUnresolved || len(app.directRecoveryArtifacts) != 0 {
+			t.Fatalf("clean rollback should not lock recovery: unresolved=%v artifacts=%v", app.directRecoveryUnresolved, app.directRecoveryArtifacts)
+		}
+	})
+
+	t.Run("incomplete_rollback_watcher_restored", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeCase(t)
+		fs := defaultDirectRenameFS()
+		fs.startWatcher = func(dir string) error {
+			if sameCleanPath(dir, destDir) {
+				writeTestFile(t, v, "intruder")
+				return errors.New("simulated destination watcher failure")
+			}
+			return app.startFolderWatcher(dir)
+		}
+
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil ||
+			!strings.Contains(err.Error(), "rename failed and recovery is incomplete: watch organized destination: simulated destination watcher failure") ||
+			!strings.Contains(err.Error(), "remaining paths:") ||
+			!strings.Contains(err.Error(), "Pilot.mkv") ||
+			!strings.Contains(err.Error(), "further direct Rename and Undo operations are blocked until resolved") {
+			t.Fatalf("unexpected incomplete recovery error: %v", err)
+		}
+		if strings.Contains(err.Error(), "failed to restore original folder watcher") {
+			t.Fatalf("did not expect restore failure clause in %v", err)
+		}
+		assertFileContent(t, v, "intruder")
+		assertFileContent(t, filepath.Join(destDir, "Pilot.mkv"), "video")
+		assertFileContent(t, s, "sub")
+		if !sameCleanPath(app.folder, root) {
+			t.Fatalf("app.folder = %q, want %q", app.folder, root)
+		}
+		if !sameCleanPath(app.watcher.Folder(), root) {
+			t.Fatalf("watcher.Folder() = %q, want %q", app.watcher.Folder(), root)
+		}
+		if !app.directRecoveryUnresolved || !strings.Contains(strings.Join(app.directRecoveryArtifacts, "|"), "Pilot.mkv") {
+			t.Fatalf("expected unresolved recovery lockout with Pilot.mkv artifact, got unresolved=%v artifacts=%v", app.directRecoveryUnresolved, app.directRecoveryArtifacts)
+		}
+		if _, renErr := app.Rename(rows, "stop"); renErr == nil || !strings.Contains(renErr.Error(), "recovery is incomplete") {
+			t.Fatalf("expected Rename blocked during unresolved recovery, got %v", renErr)
+		}
+		if _, orgErr := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Show"); orgErr == nil || !strings.Contains(orgErr.Error(), "recovery is incomplete") {
+			t.Fatalf("expected RenameOrganized blocked during unresolved recovery, got %v", orgErr)
+		}
+		if undoErr := app.Undo(); undoErr == nil || !strings.Contains(undoErr.Error(), "recovery is incomplete") {
+			t.Fatalf("expected Undo blocked during unresolved recovery, got %v", undoErr)
+		}
+	})
+
+	t.Run("incomplete_rollback_watcher_restore_failed", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeCase(t)
+		fs := defaultDirectRenameFS()
+		fs.startWatcher = func(dir string) error {
+			if sameCleanPath(dir, destDir) {
+				writeTestFile(t, v, "intruder")
+				return errors.New("simulated destination watcher failure")
+			}
+			return errors.New("simulated original watcher restore failure")
+		}
+
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil ||
+			!strings.Contains(err.Error(), "rename failed and recovery is incomplete: watch organized destination: simulated destination watcher failure") ||
+			!strings.Contains(err.Error(), "(and failed to restore original folder watcher: simulated original watcher restore failure)") ||
+			!strings.Contains(err.Error(), "remaining paths:") ||
+			!strings.Contains(err.Error(), "Pilot.mkv") ||
+			!strings.Contains(err.Error(), "further direct Rename and Undo operations are blocked until resolved") {
+			t.Fatalf("unexpected incomplete recovery + watcher error: %v", err)
+		}
+		assertFileContent(t, v, "intruder")
+		assertFileContent(t, filepath.Join(destDir, "Pilot.mkv"), "video")
+		assertFileContent(t, s, "sub")
+		if !sameCleanPath(app.folder, root) {
+			t.Fatalf("app.folder = %q, want %q", app.folder, root)
+		}
+		if got := app.watcher.Folder(); got != "" {
+			t.Fatalf("expected watcher stopped after restore failure, got Folder()=%q", got)
+		}
+		if !app.directRecoveryUnresolved || !strings.Contains(strings.Join(app.directRecoveryArtifacts, "|"), "Pilot.mkv") {
+			t.Fatalf("expected unresolved recovery lockout with Pilot.mkv artifact, got unresolved=%v artifacts=%v", app.directRecoveryUnresolved, app.directRecoveryArtifacts)
+		}
+		if _, renErr := app.Rename(rows, "stop"); renErr == nil || !strings.Contains(renErr.Error(), "recovery is incomplete") {
+			t.Fatalf("expected Rename blocked during unresolved recovery, got %v", renErr)
+		}
+		if _, orgErr := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Show"); orgErr == nil || !strings.Contains(orgErr.Error(), "recovery is incomplete") {
+			t.Fatalf("expected RenameOrganized blocked during unresolved recovery, got %v", orgErr)
+		}
+		if undoErr := app.Undo(); undoErr == nil || !strings.Contains(undoErr.Error(), "recovery is incomplete") {
+			t.Fatalf("expected Undo blocked during unresolved recovery, got %v", undoErr)
+		}
+	})
 }

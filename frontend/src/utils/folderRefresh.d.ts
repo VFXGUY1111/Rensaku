@@ -69,6 +69,39 @@ export function directUndoRestoredStatus(
   previousStatus: string,
   options?: { watcherRestartFailed?: boolean },
 ): string;
+export const DIRECT_RENAME_WATCH_DEST_ERROR_PREFIX: string;
+export const DIRECT_RENAME_INCOMPLETE_RECOVERY_PREFIX: string;
+export const DIRECT_UNDO_INCOMPLETE_RECOVERY_PREFIX: string;
+export const DIRECT_INCOMPLETE_RECOVERY_SUFFIX: string;
+export const DIRECT_RENAME_WATCHER_RESTORE_MARKER: string;
+export type DirectRenameWatcherRollbackKind =
+  | "none"
+  | "rolled-back-watcher-ok"
+  | "rolled-back-watcher-stopped"
+  | "incomplete-recovery-watcher-ok"
+  | "incomplete-recovery-watcher-stopped";
+export function isDirectIncompleteRecoveryError(error: unknown): boolean;
+export function classifyDirectRenameWatcherRollbackError(
+  error: unknown,
+): DirectRenameWatcherRollbackKind;
+export function directRenameWatcherRollbackStatus(
+  error: unknown,
+  kind: DirectRenameWatcherRollbackKind,
+): string;
+export function shouldRunWatchedFolderRefresh(state: {
+  folderWatchActive: boolean;
+  suppressedSession: number | null;
+  currentSession: number;
+  activeRunId: number;
+  blocked: boolean;
+}): boolean;
+export function isWatchedFolderRefreshStale(state: {
+  requestSession: number;
+  currentSession: number;
+  requestRunId: number;
+  latestRunId: number;
+  suppressedSession: number | null;
+}): boolean;
 export function folderSegmentOverlap(
   baseSegments: string[],
   targetSegments: string[],

@@ -2044,6 +2044,7 @@ type directRenameFS struct {
 	createExclusive func(path string) (os.FileInfo, error)
 	tempCandidate   func(dir string, index, attempt int) (string, error)
 	sameVolume      func(srcPath, dstPath string) (bool, error)
+	startWatcher    func(dir string) error
 }
 
 func defaultTempCandidate(dir string, index, attempt int) (string, error) {
@@ -2861,10 +2862,17 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 	}
 	if organized && !sameCleanPath(originalFolder, destinationDirectory) {
 		if originalWatcherActive {
-			if err := a.startFolderWatcher(destinationDirectory); err != nil {
+			startWatcher := fs.startWatcher
+			if startWatcher == nil {
+				startWatcher = a.startFolderWatcher
+			}
+			if err := startWatcher(destinationDirectory); err != nil {
 				rollbackFailures, artifacts := rollbackDirectEntries(entries, fs)
 				removeCreatedEmptyDirectories(createdDirectories)
-				watchRestoreErr := a.startFolderWatcher(originalFolder)
+				watchRestoreErr := startWatcher(originalFolder)
+				if watchRestoreErr != nil {
+					a.stopFolderWatcher()
+				}
 				if len(rollbackFailures) > 0 || len(artifacts) > 0 {
 					msg := fmt.Errorf("watch organized destination: %w", err)
 					if watchRestoreErr != nil {

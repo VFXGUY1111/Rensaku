@@ -99,8 +99,13 @@ import {
   hasPendingFolderOrganization,
   hasWatchedFolderContentsChanged,
   mergeFolderRows,
+  classifyDirectRenameWatcherRollbackError,
+  directRenameWatcherRollbackStatus,
   directUndoRestoredStatus,
+  isDirectIncompleteRecoveryError,
   isDirectUndoWatcherRestartError,
+  isWatchedFolderRefreshStale,
+  shouldRunWatchedFolderRefresh,
   renderOrganizedDestination,
   isEmptySubtitleFolderError,
 } from "./utils/folderRefresh.js";
@@ -889,6 +894,7 @@ export default function App() {
   const folderRefreshPendingRef = useRef(false);
   const folderRefreshRunIdRef = useRef(0);
   const folderRefreshActiveRunIdRef = useRef(0);
+  const directRecoverySuppressedSessionRef = useRef<number | null>(null);
   const fileOpRunningRef = useRef(false);
   const [fileOpRunning, setFileOpRunning] = useState(false);
   const windowBlurredRef = useRef(false);
@@ -1106,10 +1112,14 @@ export default function App() {
 
   useEffect(() => {
     if (
-      !folderRefreshBlocked &&
       folderRefreshPendingRef.current &&
-      folderRefreshActiveRunIdRef.current === 0 &&
-      folderWatchActive
+      shouldRunWatchedFolderRefresh({
+        folderWatchActive,
+        suppressedSession: directRecoverySuppressedSessionRef.current,
+        currentSession: workspaceSessionRef.current,
+        activeRunId: folderRefreshActiveRunIdRef.current,
+        blocked: folderRefreshBlocked,
+      })
     ) {
       void refreshWatchedFolderRef.current();
     }
@@ -3522,6 +3532,11 @@ export default function App() {
     reason: "automatic" | "focus" | "manual" = "automatic",
   ) {
     if (!folderWatchActive) return;
+    const session = workspaceSessionRef.current;
+    if (directRecoverySuppressedSessionRef.current === session) {
+      folderRefreshPendingRef.current = false;
+      return;
+    }
 
     if (folderRefreshActiveRunIdRef.current !== 0) {
       folderRefreshPendingRef.current = true;
@@ -3545,8 +3560,15 @@ export default function App() {
       return;
     }
 
-    const session = workspaceSessionRef.current;
     const runId = ++folderRefreshRunIdRef.current;
+    const isRefreshStale = () =>
+      isWatchedFolderRefreshStale({
+        requestSession: session,
+        currentSession: workspaceSessionRef.current,
+        requestRunId: runId,
+        latestRunId: folderRefreshRunIdRef.current,
+        suppressedSession: directRecoverySuppressedSessionRef.current,
+      });
     folderRefreshPendingRef.current = false;
     folderRefreshActiveRunIdRef.current = runId;
 
@@ -3560,7 +3582,7 @@ export default function App() {
 
     try {
       const result = await api.refreshCurrentFolder();
-      if (session !== workspaceSessionRef.current) return;
+      if (isRefreshStale()) return;
       if (!result || !Array.isArray(result.rows)) return;
 
       const scannedRows: FilenameRow[] = result.rows.map(
@@ -3605,7 +3627,7 @@ export default function App() {
           activeFormat === "custom" ? activeCustomNaming : activeFormat,
           quotes,
         );
-        if (session !== workspaceSessionRef.current) return;
+        if (isRefreshStale()) return;
 
         if (Array.isArray(preview)) {
           const titlesByPath = new Map(
@@ -3681,7 +3703,7 @@ export default function App() {
         );
       }
     } catch (error) {
-      if (session !== workspaceSessionRef.current) return;
+      if (isRefreshStale()) return;
       setStatus(
         `${
           reason === "manual"
@@ -3709,7 +3731,7 @@ export default function App() {
         if (session === workspaceSessionRef.current) {
           setManualFolderRefreshing(false);
 
-          if (manualRefreshSuccessMessage) {
+          if (manualRefreshSuccessMessage && !isRefreshStale()) {
             setTemporaryStatus(
               manualRefreshSuccessMessage,
               renameActionMessageRef.current,
@@ -3722,7 +3744,13 @@ export default function App() {
       if (
         session === workspaceSessionRef.current &&
         folderRefreshPendingRef.current &&
-        !folderRefreshBlockedRef.current
+        shouldRunWatchedFolderRefresh({
+          folderWatchActive,
+          suppressedSession: directRecoverySuppressedSessionRef.current,
+          currentSession: workspaceSessionRef.current,
+          activeRunId: folderRefreshActiveRunIdRef.current,
+          blocked: folderRefreshBlockedRef.current,
+        })
       ) {
         window.setTimeout(() => {
           void refreshWatchedFolderRef.current();
@@ -3739,7 +3767,13 @@ export default function App() {
     void refreshLibraryPreviewRef.current();
   };
   folderChangedHandlerRef.current = () => {
-    if (!folderWatchActive) return;
+    if (
+      !folderWatchActive ||
+      directRecoverySuppressedSessionRef.current === workspaceSessionRef.current
+    ) {
+      folderRefreshPendingRef.current = false;
+      return;
+    }
     folderRefreshPendingRef.current = true;
     if (!folderRefreshBlockedRef.current) {
       void refreshWatchedFolderRef.current();
@@ -3757,6 +3791,12 @@ export default function App() {
     }
     if (!folderWatchActive) return;
     windowBlurredRef.current = false;
+    if (
+      directRecoverySuppressedSessionRef.current === workspaceSessionRef.current
+    ) {
+      folderRefreshPendingRef.current = false;
+      return;
+    }
     folderRefreshPendingRef.current = true;
     if (!folderRefreshBlockedRef.current) {
       void refreshWatchedFolderRef.current("focus");
@@ -5354,15 +5394,24 @@ export default function App() {
 
       playSuccessSound();
     } catch (error) {
-      setCanUndo(false);
-      setRowsBeforeRename(null);
-      baselinesBeforeRenameRef.current = null;
+      const rollbackKind = classifyDirectRenameWatcherRollbackError(error);
+      const watcherStopped =
+        rollbackKind === "rolled-back-watcher-stopped" ||
+        rollbackKind === "incomplete-recovery-watcher-stopped";
+      const incompleteRecovery =
+        rollbackKind === "incomplete-recovery-watcher-ok" ||
+        rollbackKind === "incomplete-recovery-watcher-stopped" ||
+        isDirectIncompleteRecoveryError(error);
 
       const pending = rows.find(
         (row) => row.included && row.original !== row.newName,
       );
       recordDiagnostic({
-        operation: "Rename files",
+        operation: watcherStopped
+          ? "Restore folder watcher after rename rollback"
+          : incompleteRecovery
+            ? "Recover direct rename"
+            : "Rename files",
         provider: provider.name,
         originalFile: pending?.original,
         proposedFile: pending?.newName,
@@ -5370,7 +5419,29 @@ export default function App() {
         reason: sanitizedDiagnosticReason(error),
       });
       if (session !== workspaceSessionRef.current) return;
-      setStatus(`Rename failed: ${cleanStatusError(error)}`);
+
+      setCanUndo(false);
+      setRowsBeforeRename(null);
+      baselinesBeforeRenameRef.current = null;
+
+      if (incompleteRecovery) {
+        directRecoverySuppressedSessionRef.current = session;
+        folderRefreshPendingRef.current = false;
+        folderRefreshRunIdRef.current += 1;
+        folderRefreshActiveRunIdRef.current = 0;
+      }
+      if (watcherStopped) {
+        setFolderWatchActive(false);
+        folderRefreshPendingRef.current = false;
+      }
+
+      setStatus(
+        rollbackKind !== "none"
+          ? directRenameWatcherRollbackStatus(error, rollbackKind)
+          : incompleteRecovery
+            ? cleanStatusError(error)
+            : `Rename failed: ${cleanStatusError(error)}`,
+      );
 
       playErrorSound();
     } finally {
@@ -5442,6 +5513,12 @@ export default function App() {
         reason: sanitizedDiagnosticReason(error),
       });
       if (session !== workspaceSessionRef.current) return;
+      if (isDirectIncompleteRecoveryError(error)) {
+        directRecoverySuppressedSessionRef.current = session;
+        folderRefreshPendingRef.current = false;
+        folderRefreshRunIdRef.current += 1;
+        folderRefreshActiveRunIdRef.current = 0;
+      }
       setStatus(`Undo failed: ${cleanStatusError(error)}`);
 
       playErrorSound();

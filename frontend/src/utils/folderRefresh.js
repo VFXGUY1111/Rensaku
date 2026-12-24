@@ -292,7 +292,7 @@ export function isEmptySubtitleFolderError(error) {
 export const DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX =
   "all files were restored, but failed to restore original folder watcher:";
 
-function normalizeDirectUndoErrorMessage(error) {
+function normalizeDirectOpErrorMessage(error) {
   const raw =
     error && typeof error === "object" && "message" in error
       ? error.message
@@ -304,9 +304,105 @@ function normalizeDirectUndoErrorMessage(error) {
 }
 
 export function isDirectUndoWatcherRestartError(error) {
-  return normalizeDirectUndoErrorMessage(error)
+  return normalizeDirectOpErrorMessage(error)
     .toLowerCase()
     .startsWith(DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX);
+}
+
+export const DIRECT_RENAME_WATCH_DEST_ERROR_PREFIX =
+  "watch organized destination:";
+
+export const DIRECT_RENAME_INCOMPLETE_RECOVERY_PREFIX =
+  "rename failed and recovery is incomplete:";
+
+export const DIRECT_UNDO_INCOMPLETE_RECOVERY_PREFIX =
+  "undo failed and recovery is incomplete:";
+
+export const DIRECT_INCOMPLETE_RECOVERY_SUFFIX =
+  " | further direct rename and undo operations are blocked until resolved";
+
+export const DIRECT_RENAME_WATCHER_RESTORE_MARKER =
+  " (and failed to restore original folder watcher: ";
+
+function causeHasWatcherRestoreFailure(causeLower) {
+  const markerIndex = causeLower.indexOf(DIRECT_RENAME_WATCHER_RESTORE_MARKER);
+  return markerIndex > 0 && causeLower.endsWith(")");
+}
+
+export function isDirectIncompleteRecoveryError(error) {
+  const lower = normalizeDirectOpErrorMessage(error).toLowerCase();
+  return (
+    (lower.startsWith(DIRECT_RENAME_INCOMPLETE_RECOVERY_PREFIX) ||
+      lower.startsWith(DIRECT_UNDO_INCOMPLETE_RECOVERY_PREFIX)) &&
+    lower.endsWith(DIRECT_INCOMPLETE_RECOVERY_SUFFIX)
+  );
+}
+
+export function classifyDirectRenameWatcherRollbackError(error) {
+  const lower = normalizeDirectOpErrorMessage(error).toLowerCase();
+  if (lower.startsWith(DIRECT_RENAME_WATCH_DEST_ERROR_PREFIX)) {
+    return causeHasWatcherRestoreFailure(lower)
+      ? "rolled-back-watcher-stopped"
+      : "rolled-back-watcher-ok";
+  }
+  if (
+    lower.startsWith(DIRECT_RENAME_INCOMPLETE_RECOVERY_PREFIX) &&
+    lower.endsWith(DIRECT_INCOMPLETE_RECOVERY_SUFFIX)
+  ) {
+    const body = lower
+      .slice(DIRECT_RENAME_INCOMPLETE_RECOVERY_PREFIX.length)
+      .trim();
+    if (body.startsWith(DIRECT_RENAME_WATCH_DEST_ERROR_PREFIX)) {
+      const cause = body.split(" | ")[0];
+      return causeHasWatcherRestoreFailure(cause)
+        ? "incomplete-recovery-watcher-stopped"
+        : "incomplete-recovery-watcher-ok";
+    }
+  }
+  return "none";
+}
+
+export function directRenameWatcherRollbackStatus(error, kind) {
+  const details = normalizeDirectOpErrorMessage(error);
+  switch (kind) {
+    case "rolled-back-watcher-ok":
+      return `Organization failed, and all files were restored to the original folder: ${details}`;
+    case "rolled-back-watcher-stopped":
+      return `Organization failed, and all files were restored to the original folder, but automatic folder monitoring stopped. Select the folder again to resume monitoring. Details: ${details}`;
+    case "incomplete-recovery-watcher-ok":
+      return `Organization failed and filesystem recovery is incomplete. Review the remaining paths before changing files: ${details}`;
+    case "incomplete-recovery-watcher-stopped":
+      return `Organization failed and filesystem recovery is incomplete, and automatic folder monitoring stopped. Review the remaining paths before changing files, then select the folder again after resolving: ${details}`;
+    default:
+      return `Rename failed: ${details}`;
+  }
+}
+
+export function shouldRunWatchedFolderRefresh(state = {}) {
+  if (!state?.folderWatchActive) return false;
+  if (
+    state.suppressedSession !== null &&
+    state.suppressedSession !== undefined &&
+    state.suppressedSession === state.currentSession
+  ) {
+    return false;
+  }
+  if (state.activeRunId) return false;
+  if (state.blocked) return false;
+  return true;
+}
+
+export function isWatchedFolderRefreshStale(state = {}) {
+  if (state.requestSession !== state.currentSession) return true;
+  if (state.requestRunId !== state.latestRunId) return true;
+  if (
+    state.suppressedSession !== null &&
+    state.suppressedSession !== undefined &&
+    state.suppressedSession === state.requestSession
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function directUndoRestoredStatus(previousStatus, options = {}) {
