@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -698,4 +699,411 @@ func TestRenameSuffixPropagatesUnexpectedStatError(t *testing.T) {
 	if _, err := availableConflictDestination(badDest, map[string]bool{}, "subtitle"); err == nil || os.IsNotExist(err) {
 		t.Fatalf("expected non-IsNotExist stat error, got %v", err)
 	}
+}
+
+func TestUndoPrevalidationPreventsPartialRestoreAndStaysRetryable(t *testing.T) {
+	dir := t.TempDir()
+	v := filepath.Join(dir, "Ep1.mkv")
+	s := filepath.Join(dir, "Ep1.en.srt")
+	writeTestFile(t, v, "video")
+	writeTestFile(t, s, "sub")
+
+	app := NewApp("test")
+	app.folder = dir
+	if _, err := app.Rename([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+		},
+	}}, "stop"); err != nil {
+		t.Fatal(err)
+	}
+
+	writeTestFile(t, v, "intruder")
+	if err := app.Undo(); err == nil || !strings.Contains(err.Error(), "original filename already exists: Ep1.mkv") {
+		t.Fatalf("expected occupied original error, got %v", err)
+	}
+	assertFileContent(t, filepath.Join(dir, "Pilot.mkv"), "video")
+	assertFileContent(t, filepath.Join(dir, "Pilot.en.srt"), "sub")
+	if app.directRecoveryUnresolved {
+		t.Fatal("pre-validation failure must not lock recovery")
+	}
+
+	if err := os.Remove(v); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Undo(); err != nil {
+		t.Fatalf("retry Undo failed: %v", err)
+	}
+	assertFileContent(t, v, "video")
+	assertFileContent(t, s, "sub")
+	assertMissing(t, filepath.Join(dir, "Pilot.mkv"))
+	assertMissing(t, filepath.Join(dir, "Pilot.en.srt"))
+}
+
+func TestUndoMidOperationFailureForwardRecoversAndRemainsRetryable(t *testing.T) {
+	dir := t.TempDir()
+	v := filepath.Join(dir, "Ep1.mkv")
+	s := filepath.Join(dir, "Ep1.en.srt")
+	writeTestFile(t, v, "video")
+	writeTestFile(t, s, "sub")
+
+	app := NewApp("test")
+	app.folder = dir
+	if _, err := app.Rename([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+		},
+	}}, "stop"); err != nil {
+		t.Fatal(err)
+	}
+
+	fs := defaultDirectRenameFS()
+	origRename := fs.rename
+	injected := false
+	fs.rename = func(oldPath, newPath string) error {
+		if !injected && filepath.Base(newPath) == "Ep1.mkv" {
+			injected = true
+			return errors.New("simulated finalize failure")
+		}
+		return origRename(oldPath, newPath)
+	}
+	if err := app.undoWithFS(fs); err == nil || !strings.Contains(err.Error(), "simulated finalize failure") {
+		t.Fatalf("expected injected finalize error, got %v", err)
+	}
+	if app.directRecoveryUnresolved {
+		t.Fatal("complete forward recovery must not lock further ops")
+	}
+	assertFileContent(t, filepath.Join(dir, "Pilot.mkv"), "video")
+	assertFileContent(t, filepath.Join(dir, "Pilot.en.srt"), "sub")
+	assertMissing(t, v)
+	assertMissing(t, s)
+
+	if err := app.Undo(); err != nil {
+		t.Fatalf("retry Undo after forward recovery failed: %v", err)
+	}
+	assertFileContent(t, v, "video")
+	assertFileContent(t, s, "sub")
+}
+
+func TestRenameIncompleteRecoveryReportsArtifactsAndLocksFurtherOps(t *testing.T) {
+	dir := t.TempDir()
+	v := filepath.Join(dir, "Ep1.mkv")
+	s := filepath.Join(dir, "Ep1.en.srt")
+	writeTestFile(t, v, "video")
+	writeTestFile(t, s, "sub")
+
+	app := NewApp("test")
+	app.folder = dir
+	fs := defaultDirectRenameFS()
+	origRename := fs.rename
+	failTarget := filepath.Join(dir, "Pilot.en.srt")
+	fs.rename = func(oldPath, newPath string) error {
+		if sameCleanPath(newPath, failTarget) {
+			writeTestFile(t, v, "intruder")
+			return errors.New("simulated phase-2 failure")
+		}
+		return origRename(oldPath, newPath)
+	}
+
+	_, err := app.renameFilesWithFS([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+		},
+	}}, "stop", "", 1, "", fs)
+	if err == nil || !strings.Contains(err.Error(), "recovery is incomplete") || !strings.Contains(err.Error(), "Pilot.mkv") {
+		t.Fatalf("expected detailed incomplete recovery error, got %v", err)
+	}
+	if !app.directRecoveryUnresolved || len(app.directRecoveryArtifacts) == 0 {
+		t.Fatalf("expected unresolved recovery lockout with artifacts, got unresolved=%v artifacts=%v", app.directRecoveryUnresolved, app.directRecoveryArtifacts)
+	}
+	assertFileContent(t, v, "intruder")
+	assertFileContent(t, filepath.Join(dir, "Pilot.mkv"), "video")
+	assertFileContent(t, s, "sub")
+
+	if _, err := app.Rename([]FileRow{{Original: "Ep1.mkv", NewName: "Other.mkv", FullPath: v, Included: true}}, "stop"); err == nil || !strings.Contains(err.Error(), "recovery is incomplete") {
+		t.Fatalf("expected Rename to remain blocked during unresolved recovery, got %v", err)
+	}
+	if _, err := app.RenameOrganized([]FileRow{{Original: "Ep1.mkv", NewName: "Other.mkv", FullPath: v, Included: true}}, "stop", "{series_title}/Season {season:02}", 1, "Show"); err == nil || !strings.Contains(err.Error(), "recovery is incomplete") {
+		t.Fatalf("expected RenameOrganized to remain blocked during unresolved recovery, got %v", err)
+	}
+	if err := app.Undo(); err == nil || !strings.Contains(err.Error(), "recovery is incomplete") {
+		t.Fatalf("expected Undo to remain blocked during unresolved recovery, got %v", err)
+	}
+}
+
+func TestUndoWatcherRestartFailureClearsUndoAndPreservesRestoredFiles(t *testing.T) {
+	root := t.TempDir()
+	v := filepath.Join(root, "Ep1.mkv")
+	writeTestFile(t, v, "video")
+
+	app := NewApp("test")
+	app.folder = root
+	if _, err := app.RenameOrganized([]FileRow{{Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true}}, "stop", "{series_title}/Season {season:02}", 1, "Show"); err != nil {
+		t.Fatal(err)
+	}
+	app.undoWatcherActive = true
+	app.watcher = nil
+	err := app.Undo()
+	if err == nil || !strings.Contains(err.Error(), "all files were restored") || !strings.Contains(err.Error(), "restore original folder watcher") {
+		t.Fatalf("expected explicit restored-but-watcher-failed error, got %v", err)
+	}
+	assertFileContent(t, v, "video")
+	if len(app.undo) != 0 {
+		t.Fatalf("expected a.undo cleared after full file restore, got %+v", app.undo)
+	}
+	if err := app.Undo(); err == nil || !strings.Contains(err.Error(), "there is no rename to undo") {
+		t.Fatalf("subsequent Undo should report nothing to undo, got %v", err)
+	}
+}
+
+func TestReserveUniqueTempPathSkipsExistingFileAndDanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	occupied := filepath.Join(dir, "existing.tmp")
+	dangling := filepath.Join(dir, "dangling.tmp")
+	free := filepath.Join(dir, "fresh.tmp")
+	writeTestFile(t, occupied, "do-not-overwrite")
+	if err := os.Symlink(filepath.Join(dir, "missing-target.tmp"), dangling); err != nil {
+		t.Fatal(err)
+	}
+
+	fs := defaultDirectRenameFS()
+	fs.tempCandidate = func(d string, index, attempt int) (string, error) {
+		switch attempt {
+		case 0:
+			return occupied, nil
+		case 1:
+			return dangling, nil
+		default:
+			return free, nil
+		}
+	}
+	got, info, err := reserveUniqueTempPath(dir, 0, fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != free || info == nil {
+		t.Fatalf("unexpected reserved path: %q info=%v", got, info)
+	}
+	assertFileContent(t, occupied, "do-not-overwrite")
+	if linfo, lerr := os.Lstat(dangling); lerr != nil || linfo.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("dangling temp symlink altered: info=%v err=%v", linfo, lerr)
+	}
+	if !removeOwnedPlaceholder(got, info, fs) {
+		t.Fatalf("failed to clean owned placeholder %q", got)
+	}
+}
+
+func TestExternalSubtitleStagesInSourceDirAndRejectsCrossVolumeOrganized(t *testing.T) {
+	base := t.TempDir()
+	videoDir := filepath.Join(base, "Videos")
+	subsDir := filepath.Join(base, "Subs")
+	v := filepath.Join(videoDir, "Ep1.mkv")
+	s := filepath.Join(subsDir, "Ep1.en.srt")
+	writeTestFile(t, v, "video")
+	writeTestFile(t, s, "sub")
+
+	createdDirs := []string{}
+	fs := defaultDirectRenameFS()
+	origCreate := fs.createExclusive
+	fs.createExclusive = func(path string) (os.FileInfo, error) {
+		createdDirs = append(createdDirs, filepath.Dir(path))
+		return origCreate(path)
+	}
+	app := NewApp("test")
+	app.folder = videoDir
+	if _, err := app.renameFilesWithFS([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+		},
+	}}, "stop", "", 1, "", fs); err != nil {
+		t.Fatal(err)
+	}
+	if len(createdDirs) != 2 || !sameCleanPath(createdDirs[0], videoDir) || !sameCleanPath(createdDirs[1], subsDir) {
+		t.Fatalf("expected temps in source dirs [%q, %q], got %#v", videoDir, subsDir, createdDirs)
+	}
+
+	noExistLstat := func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+	if ok, err := defaultSameVolume(`C:\Videos\a.mkv`, `D:\Subs\a.en.srt`, noExistLstat); err != nil || ok {
+		t.Fatalf("expected C: vs D: mismatch, got ok=%v err=%v", ok, err)
+	}
+	if ok, err := defaultSameVolume(`\\NAS\ShareA\a.mkv`, `\\NAS\ShareB\a.mkv`, noExistLstat); err != nil || ok {
+		t.Fatalf("expected UNC share mismatch, got ok=%v err=%v", ok, err)
+	}
+	if ok, err := defaultSameVolume(`\\NAS\ShareA\a.mkv`, `//nas/sharea/b.mkv`, noExistLstat); err != nil || !ok {
+		t.Fatalf("expected matching UNC share across slash/case, got ok=%v err=%v", ok, err)
+	}
+
+	// Deterministic Linux path-normalization regression (host filepath.VolumeName returns "").
+	for _, tc := range []struct {
+		src, dst string
+		wantSame bool
+	}{
+		{`C:\Videos\a.mkv`, `D:\Subs\a.en.srt`, false},
+		{`\\NAS\ShareA\a.mkv`, `\\NAS\ShareB\a.mkv`, false},
+		{`C:\Videos\a.mkv`, `/tmp/a.mkv`, false},
+		{`\\NAS\ShareA\a.mkv`, `//nas/sharea/b.mkv`, true},
+	} {
+		same, handled := compareNonHostVolumes(tc.src, tc.dst, "", "")
+		if !handled || same != tc.wantSame {
+			t.Fatalf("compareNonHostVolumes(%q, %q) = (%v, %v), want (%v, true)", tc.src, tc.dst, same, handled, tc.wantSame)
+		}
+	}
+
+	// Fail closed when ancestor lstat hits an unexpected error rather than ErrNotExist.
+	permLstat := func(string) (os.FileInfo, error) { return nil, os.ErrPermission }
+	if ok, err := defaultSameVolume(filepath.Join(base, "Videos", "a.mkv"), filepath.Join(base, "Subs", "a.en.srt"), permLstat); ok || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected fail-closed permission error, got ok=%v err=%v", ok, err)
+	}
+
+	orgRoot := t.TempDir()
+	ov := filepath.Join(orgRoot, "Ep1.mkv")
+	osub := filepath.Join(base, "OtherSubs", "Ep1.en.srt")
+	writeTestFile(t, ov, "ov")
+	writeTestFile(t, osub, "osub")
+	crossApp := NewApp("test")
+	crossApp.folder = orgRoot
+	crossFS := defaultDirectRenameFS()
+	crossFS.sameVolume = func(srcPath, dstPath string) (bool, error) {
+		if sameCleanPath(srcPath, osub) {
+			return false, nil
+		}
+		return true, nil
+	}
+	if _, err := crossApp.renameFilesWithFS([]FileRow{{
+		Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: ov, Included: true,
+		SubtitleSidecars: []SubtitleSidecar{
+			{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: osub, Language: "en", Matched: true},
+		},
+	}}, "stop", "{series_title}/Season {season:02}", 1, "Show", crossFS); err == nil || !strings.Contains(err.Error(), "different filesystem volumes") {
+		t.Fatalf("expected cross-volume rejection, got %v", err)
+	}
+	assertMissing(t, filepath.Join(orgRoot, "Show"))
+	assertFileContent(t, ov, "ov")
+	assertFileContent(t, osub, "osub")
+}
+
+func TestRenameCaseOnlyVideoAndSubtitleAndUndo(t *testing.T) {
+	dir := t.TempDir()
+	vLow := filepath.Join(dir, "pilot.mkv")
+	sLow := filepath.Join(dir, "pilot.en.srt")
+	writeTestFile(t, vLow, "video")
+	writeTestFile(t, sLow, "sub")
+
+	app := NewApp("test")
+	app.folder = dir
+	srcInfo, srcErr := os.Lstat(vLow)
+	dstInfo, dstErr := os.Lstat(filepath.Join(dir, "Pilot.mkv"))
+	if srcErr != nil || dstErr != nil || !isCaseOnlySelfMatch(vLow, filepath.Join(dir, "Pilot.mkv"), srcInfo, dstInfo) {
+		t.Skip("filesystem is case-sensitive; case-only self-match test applies to case-insensitive FS")
+	}
+
+	for _, behavior := range []string{"stop", "skip", "suffix"} {
+		res, err := app.Rename([]FileRow{{
+			Original: "pilot.mkv", NewName: "Pilot.mkv", FullPath: vLow, Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "pilot.en.srt", NewName: "Pilot.en.srt", FullPath: sLow, Language: "en", Matched: true},
+			},
+		}}, behavior)
+		if err != nil {
+			t.Fatalf("behavior=%s failed: %v", behavior, err)
+		}
+		if res.ResolvedConflicts != 0 || len(res.Skipped) != 0 || len(res.Renamed) != 2 {
+			t.Fatalf("behavior=%s unexpected result: %+v", behavior, res)
+		}
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		names := []string{}
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		if !strings.Contains(strings.Join(names, "|"), "Pilot.mkv") || !strings.Contains(strings.Join(names, "|"), "Pilot.en.srt") {
+			t.Fatalf("behavior=%s expected exact casing in %v", behavior, names)
+		}
+		if err := app.Undo(); err != nil {
+			t.Fatalf("behavior=%s Undo failed: %v", behavior, err)
+		}
+	}
+
+	// A competing row targeting pilot.mkv must still collide with pilot.mkv -> Pilot.mkv.
+	other := filepath.Join(dir, "other.mkv")
+	writeTestFile(t, other, "other")
+	if _, err := app.Rename([]FileRow{
+		{Original: "pilot.mkv", NewName: "Pilot.mkv", FullPath: vLow, Included: true},
+		{Original: "other.mkv", NewName: "pilot.mkv", FullPath: other, Included: true},
+	}, "stop"); err == nil || !strings.Contains(err.Error(), "duplicate target filename: pilot.mkv") {
+		t.Fatalf("expected competing case-variant duplicate error, got %v", err)
+	}
+}
+
+func TestRenameAndUndoTreatDanglingSymlinkAsOccupied(t *testing.T) {
+	dir := t.TempDir()
+	v := filepath.Join(dir, "Ep1.mkv")
+	writeTestFile(t, v, "video")
+	dangling := filepath.Join(dir, "Pilot.mkv")
+	if err := os.Symlink(filepath.Join(dir, "DeletedTarget.mkv"), dangling); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp("test")
+	app.folder = dir
+	if _, err := app.Rename([]FileRow{{Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true}}, "stop"); err == nil || !strings.Contains(err.Error(), "target already exists: Pilot.mkv") {
+		t.Fatalf("expected stop conflict on dangling symlink, got %v", err)
+	}
+	res, err := app.Rename([]FileRow{{Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true}}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ResolvedConflicts != 1 || filepath.Base(res.Renamed[0].New) != "Pilot (2).mkv" {
+		t.Fatalf("expected suffix past dangling symlink, got %+v", res)
+	}
+	if info, lerr := os.Lstat(dangling); lerr != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("dangling symlink should remain untouched, info=%v err=%v", info, lerr)
+	}
+
+	if err := os.Symlink(filepath.Join(dir, "DeletedAgain.mkv"), v); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Undo(); err == nil || !strings.Contains(err.Error(), "original filename already exists: Ep1.mkv") {
+		t.Fatalf("expected Undo to refuse dangling symlink destination, got %v", err)
+	}
+	assertFileContent(t, filepath.Join(dir, "Pilot (2).mkv"), "video")
+}
+
+func TestRenamePhase2TOCTOUAbortsAndRollsBackCleanly(t *testing.T) {
+	dir := t.TempDir()
+	v := filepath.Join(dir, "Ep1.mkv")
+	writeTestFile(t, v, "video")
+
+	app := NewApp("test")
+	app.folder = dir
+	target := filepath.Join(dir, "Pilot.mkv")
+	fs := defaultDirectRenameFS()
+	origRename := fs.rename
+	raced := false
+	fs.rename = func(oldPath, newPath string) error {
+		if !raced && sameCleanPath(oldPath, v) {
+			raced = true
+			if err := origRename(oldPath, newPath); err != nil {
+				return err
+			}
+			writeTestFile(t, target, "race-intruder")
+			return nil
+		}
+		return origRename(oldPath, newPath)
+	}
+
+	if _, err := app.renameFilesWithFS([]FileRow{{Original: "Ep1.mkv", NewName: "Pilot.mkv", FullPath: v, Included: true}}, "stop", "", 1, "", fs); err == nil || !strings.Contains(err.Error(), "final target became occupied") {
+		t.Fatalf("expected Phase-2 TOCTOU error, got %v", err)
+	}
+	if app.directRecoveryUnresolved {
+		t.Fatal("clean rollback must not lock recovery")
+	}
+	assertFileContent(t, v, "video")
+	assertFileContent(t, target, "race-intruder")
 }
