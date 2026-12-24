@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -55,6 +58,11 @@ type App struct {
 	organizationTransaction        *libraryorganization.Transaction
 	organizationWatchState         organizationWatcherState
 	organizationRecoveryUnresolved bool
+
+	directRenameMu           sync.Mutex
+	directRecoveryUnresolved bool
+	directRecoveryMessage    string
+	directRecoveryArtifacts  []string
 }
 type SubtitleSidecar struct {
 	Original string `json:"original"`
@@ -2009,12 +2017,527 @@ func removeCreatedEmptyDirectories(created []string) {
 	}
 }
 
+const directTempPathAttempts = 1000
+
+var windowsDrivePrefixPattern = regexp.MustCompile(`^[A-Za-z]:`)
+
+type directEntryState int
+
+const (
+	directStatePlanned directEntryState = iota
+	directStateStaged
+	directStateFinalized
+	directStateRolledBack
+)
+
+type directRenameEntry struct {
+	pair            RenamePair
+	tempPath        string
+	placeholderInfo os.FileInfo
+	state           directEntryState
+}
+
+type directRenameFS struct {
+	lstat           func(path string) (os.FileInfo, error)
+	rename          func(oldPath, newPath string) error
+	remove          func(path string) error
+	createExclusive func(path string) (os.FileInfo, error)
+	tempCandidate   func(dir string, index, attempt int) (string, error)
+	sameVolume      func(srcPath, dstPath string) (bool, error)
+}
+
+func defaultTempCandidate(dir string, index, attempt int) (string, error) {
+	var token [16]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return "", fmt.Errorf("generate temporary filename token: %w", err)
+	}
+	return filepath.Join(dir, fmt.Sprintf(".rensaku-tmp-%s-%d-%d.tmp", hex.EncodeToString(token[:]), index, attempt)), nil
+}
+
+func defaultCreateExclusive(path string) (os.FileInfo, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	closeErr := file.Close()
+	info, statErr := os.Lstat(path)
+	if closeErr != nil {
+		if statErr == nil {
+			_ = os.Remove(path)
+		}
+		return nil, closeErr
+	}
+	if statErr != nil {
+		_ = os.Remove(path)
+		return nil, statErr
+	}
+	return info, nil
+}
+
+func pathVolumeName(path string) string {
+	cleaned := strings.TrimSpace(path)
+	if m := windowsDrivePrefixPattern.FindString(cleaned); m != "" {
+		return strings.ToUpper(m)
+	}
+	if m := uncSharePrefixPattern.FindString(cleaned); m != "" {
+		return strings.ToUpper(strings.TrimRight(strings.ReplaceAll(m, `/`, `\`), `\`))
+	}
+	return strings.ToUpper(filepath.VolumeName(cleaned))
+}
+
+func deviceID(info os.FileInfo) (uint64, bool) {
+	if info == nil || info.Sys() == nil {
+		return 0, false
+	}
+	value := reflect.ValueOf(info.Sys())
+	if value.Kind() == reflect.Ptr {
+		if value.IsNil() {
+			return 0, false
+		}
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Struct {
+		return 0, false
+	}
+	field := value.FieldByName("Dev")
+	if !field.IsValid() {
+		return 0, false
+	}
+	switch field.Kind() {
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return field.Uint(), true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return uint64(field.Int()), true
+	default:
+		return 0, false
+	}
+}
+
+func compareNonHostVolumes(srcPath, dstPath, srcHostVol, dstHostVol string) (bool, bool) {
+	srcRawVol := pathVolumeName(srcPath)
+	dstRawVol := pathVolumeName(dstPath)
+	// On non-Windows hosts, filepath.VolumeName returns "" for Windows drive/UNC syntax
+	// and filepath.Clean/Dir would collapse backslash paths to ".".
+	if (srcRawVol != "" || dstRawVol != "") && srcHostVol == "" && dstHostVol == "" {
+		return srcRawVol == dstRawVol, true
+	}
+	return false, false
+}
+
+func nearestExistingAncestor(dir string, lstat func(string) (os.FileInfo, error)) (string, bool, error) {
+	current := filepath.Clean(dir)
+	for {
+		if _, err := lstat(current); err == nil {
+			return current, true, nil
+		} else if !os.IsNotExist(err) {
+			return current, false, err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return current, false, nil
+		}
+		current = parent
+	}
+}
+
+func defaultSameVolume(srcPath, dstPath string, lstat func(string) (os.FileInfo, error)) (bool, error) {
+	srcRawVol := pathVolumeName(srcPath)
+	dstRawVol := pathVolumeName(dstPath)
+	if same, handled := compareNonHostVolumes(srcPath, dstPath, filepath.VolumeName(srcPath), filepath.VolumeName(dstPath)); handled {
+		return same, nil
+	}
+
+	srcClean := filepath.Clean(srcPath)
+	dstClean := filepath.Clean(dstPath)
+	if srcRawVol == "" {
+		abs, err := filepath.Abs(srcClean)
+		if err != nil {
+			return false, err
+		}
+		srcClean = abs
+		srcRawVol = pathVolumeName(srcClean)
+	}
+	if dstRawVol == "" {
+		abs, err := filepath.Abs(dstClean)
+		if err != nil {
+			return false, err
+		}
+		dstClean = abs
+		dstRawVol = pathVolumeName(dstClean)
+	}
+
+	srcDir := filepath.Dir(srcClean)
+	dstDir := filepath.Dir(dstClean)
+	srcAnchor, srcExists, srcAnchorErr := nearestExistingAncestor(srcDir, lstat)
+	if srcAnchorErr != nil {
+		return false, srcAnchorErr
+	}
+	dstAnchor, dstExists, dstAnchorErr := nearestExistingAncestor(dstDir, lstat)
+	if dstAnchorErr != nil {
+		return false, dstAnchorErr
+	}
+
+	srcResolved := srcAnchor
+	if srcExists {
+		if resolved, err := filepath.EvalSymlinks(srcAnchor); err == nil {
+			srcResolved = resolved
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+	dstResolved := dstAnchor
+	if dstExists {
+		if resolved, err := filepath.EvalSymlinks(dstAnchor); err == nil {
+			dstResolved = resolved
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+
+	srcVol := pathVolumeName(srcResolved)
+	if srcVol == "" {
+		srcVol = srcRawVol
+	}
+	dstVol := pathVolumeName(dstResolved)
+	if dstVol == "" {
+		dstVol = dstRawVol
+	}
+	if srcVol != "" || dstVol != "" {
+		if srcVol != dstVol {
+			return false, nil
+		}
+	}
+
+	if srcExists && dstExists {
+		srcInfo, srcErr := lstat(srcResolved)
+		if srcErr != nil && !os.IsNotExist(srcErr) {
+			return false, srcErr
+		}
+		dstInfo, dstErr := lstat(dstResolved)
+		if dstErr != nil && !os.IsNotExist(dstErr) {
+			return false, dstErr
+		}
+		if srcErr == nil && dstErr == nil {
+			srcDev, srcOK := deviceID(srcInfo)
+			dstDev, dstOK := deviceID(dstInfo)
+			if srcOK && dstOK && srcDev != dstDev {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+func defaultDirectRenameFS() directRenameFS {
+	return directRenameFS{
+		lstat:           os.Lstat,
+		rename:          os.Rename,
+		remove:          os.Remove,
+		createExclusive: defaultCreateExclusive,
+		tempCandidate:   defaultTempCandidate,
+		sameVolume: func(srcPath, dstPath string) (bool, error) {
+			return defaultSameVolume(srcPath, dstPath, os.Lstat)
+		},
+	}
+}
+
+func isCaseOnlySelfMatch(srcPath, dstPath string, srcInfo, dstInfo os.FileInfo) bool {
+	if srcInfo == nil || dstInfo == nil {
+		return false
+	}
+	return sameCleanPath(srcPath, dstPath) && os.SameFile(srcInfo, dstInfo)
+}
+
+func reserveUniqueTempPath(dir string, index int, fs directRenameFS) (string, os.FileInfo, error) {
+	for attempt := 0; attempt < directTempPathAttempts; attempt++ {
+		candidate, err := fs.tempCandidate(dir, index, attempt)
+		if err != nil {
+			return "", nil, err
+		}
+		if _, err := fs.lstat(candidate); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return "", nil, err
+		}
+		info, err := fs.createExclusive(candidate)
+		if err == nil {
+			return candidate, info, nil
+		}
+		if os.IsExist(err) {
+			continue
+		}
+		return "", nil, err
+	}
+	return "", nil, errors.New("could not reserve a unique temporary filename")
+}
+
+func removeOwnedPlaceholder(path string, expectedInfo os.FileInfo, fs directRenameFS) bool {
+	if path == "" {
+		return true
+	}
+	curInfo, err := fs.lstat(path)
+	if os.IsNotExist(err) {
+		return true
+	}
+	if err != nil || expectedInfo == nil || !os.SameFile(expectedInfo, curInfo) {
+		return false
+	}
+	if err := fs.remove(path); err != nil && !os.IsNotExist(err) {
+		return false
+	}
+	return true
+}
+
+func verifyOwnedPlaceholder(path string, expectedInfo os.FileInfo, fs directRenameFS) error {
+	curInfo, err := fs.lstat(path)
+	if err != nil {
+		return fmt.Errorf("verify temporary staging file %s: %w", filepath.Base(path), err)
+	}
+	if expectedInfo == nil || !os.SameFile(expectedInfo, curInfo) {
+		return fmt.Errorf("temporary staging path changed before rename: %s", filepath.Base(path))
+	}
+	return nil
+}
+
+func uniquePaths(paths []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		trimmed := strings.TrimSpace(p)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(filepath.Clean(trimmed))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, filepath.Clean(trimmed))
+	}
+	return out
+}
+
+func rollbackDirectEntries(entries []directRenameEntry, fs directRenameFS) ([]string, []string) {
+	failures := []string{}
+	artifacts := []string{}
+	finalizedTargets := make(map[string]bool, len(entries))
+	for i := range entries {
+		if entries[i].state == directStateFinalized {
+			finalizedTargets[strings.ToLower(filepath.Clean(entries[i].pair.New))] = true
+		}
+	}
+
+	// Phase 1: vacate finalized targets into fresh exclusively reserved temps in their own directory.
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := &entries[i]
+		if entry.state != directStateFinalized {
+			continue
+		}
+		oldKey := strings.ToLower(filepath.Clean(entry.pair.Old))
+		if _, err := fs.lstat(entry.pair.Old); err == nil {
+			if !finalizedTargets[oldKey] {
+				failures = append(failures, fmt.Sprintf("%s -> %s: rollback destination is occupied", entry.pair.New, entry.pair.Old))
+				artifacts = append(artifacts, entry.pair.New)
+				continue
+			}
+		} else if !os.IsNotExist(err) {
+			failures = append(failures, fmt.Sprintf("%s -> %s: %v", entry.pair.New, entry.pair.Old, err))
+			artifacts = append(artifacts, entry.pair.New)
+			continue
+		}
+		recoveryTemp, recInfo, err := reserveUniqueTempPath(filepath.Dir(entry.pair.New), len(entries)+i, fs)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s -> %s: reserve recovery temp: %v", entry.pair.New, entry.pair.Old, err))
+			artifacts = append(artifacts, entry.pair.New)
+			continue
+		}
+		if err := verifyOwnedPlaceholder(recoveryTemp, recInfo, fs); err != nil {
+			if !removeOwnedPlaceholder(recoveryTemp, recInfo, fs) {
+				artifacts = append(artifacts, recoveryTemp)
+			}
+			failures = append(failures, fmt.Sprintf("%s -> %s: %v", entry.pair.New, entry.pair.Old, err))
+			artifacts = append(artifacts, entry.pair.New)
+			continue
+		}
+		if err := fs.rename(entry.pair.New, recoveryTemp); err != nil {
+			if !removeOwnedPlaceholder(recoveryTemp, recInfo, fs) {
+				artifacts = append(artifacts, recoveryTemp)
+			}
+			failures = append(failures, fmt.Sprintf("%s -> %s: restage for rollback: %v", entry.pair.New, entry.pair.Old, err))
+			artifacts = append(artifacts, entry.pair.New)
+			continue
+		}
+		entry.tempPath = recoveryTemp
+		entry.placeholderInfo = recInfo
+		entry.state = directStateStaged
+	}
+
+	// Phase 2: restore every staged entry back to its original path without overwriting intruders.
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := &entries[i]
+		if entry.state != directStateStaged {
+			continue
+		}
+		if _, err := fs.lstat(entry.pair.Old); err == nil {
+			failures = append(failures, fmt.Sprintf("%s -> %s: rollback destination is occupied", entry.tempPath, entry.pair.Old))
+			artifacts = append(artifacts, entry.tempPath)
+			continue
+		} else if !os.IsNotExist(err) {
+			failures = append(failures, fmt.Sprintf("%s -> %s: %v", entry.tempPath, entry.pair.Old, err))
+			artifacts = append(artifacts, entry.tempPath)
+			continue
+		}
+		if err := fs.rename(entry.tempPath, entry.pair.Old); err != nil {
+			failures = append(failures, fmt.Sprintf("%s -> %s: %v", entry.tempPath, entry.pair.Old, err))
+			artifacts = append(artifacts, entry.tempPath)
+			continue
+		}
+		entry.tempPath = ""
+		entry.placeholderInfo = nil
+		entry.state = directStateRolledBack
+	}
+
+	for i := range entries {
+		if entries[i].tempPath != "" {
+			if _, err := fs.lstat(entries[i].tempPath); err == nil || !os.IsNotExist(err) {
+				artifacts = append(artifacts, entries[i].tempPath)
+			}
+		}
+	}
+	return failures, uniquePaths(artifacts)
+}
+
+func executeDirectPairs(pairs []RenamePair, fs directRenameFS) ([]directRenameEntry, error, []string, []string) {
+	entries := make([]directRenameEntry, len(pairs))
+	for i, pair := range pairs {
+		entries[i] = directRenameEntry{pair: pair, state: directStatePlanned}
+	}
+
+	for i := range entries {
+		entry := &entries[i]
+		tempPath, placeholderInfo, err := reserveUniqueTempPath(filepath.Dir(entry.pair.Old), i, fs)
+		if err != nil {
+			failures, artifacts := rollbackDirectEntries(entries, fs)
+			return entries, err, failures, artifacts
+		}
+		if err := verifyOwnedPlaceholder(tempPath, placeholderInfo, fs); err != nil {
+			extra := []string{}
+			if !removeOwnedPlaceholder(tempPath, placeholderInfo, fs) {
+				extra = append(extra, tempPath)
+			}
+			failures, artifacts := rollbackDirectEntries(entries, fs)
+			return entries, err, failures, uniquePaths(append(artifacts, extra...))
+		}
+		if err := fs.rename(entry.pair.Old, tempPath); err != nil {
+			extra := []string{}
+			if !removeOwnedPlaceholder(tempPath, placeholderInfo, fs) {
+				extra = append(extra, tempPath)
+			}
+			failures, artifacts := rollbackDirectEntries(entries, fs)
+			return entries, fmt.Errorf("stage %s: %w", filepath.Base(entry.pair.Old), err), failures, uniquePaths(append(artifacts, extra...))
+		}
+		entry.tempPath = tempPath
+		entry.placeholderInfo = placeholderInfo
+		entry.state = directStateStaged
+	}
+
+	for i := range entries {
+		entry := &entries[i]
+		if _, err := fs.lstat(entry.pair.New); err == nil {
+			failures, artifacts := rollbackDirectEntries(entries, fs)
+			return entries, fmt.Errorf("final target became occupied: %s", filepath.Base(entry.pair.New)), failures, artifacts
+		} else if !os.IsNotExist(err) {
+			failures, artifacts := rollbackDirectEntries(entries, fs)
+			return entries, err, failures, artifacts
+		}
+		if err := fs.rename(entry.tempPath, entry.pair.New); err != nil {
+			failures, artifacts := rollbackDirectEntries(entries, fs)
+			return entries, fmt.Errorf("finalize %s: %w", filepath.Base(entry.pair.New), err), failures, artifacts
+		}
+		entry.tempPath = ""
+		entry.placeholderInfo = nil
+		entry.state = directStateFinalized
+	}
+
+	return entries, nil, nil, nil
+}
+
+func (a *App) recordIncompleteDirectRecovery(action string, cause error, failures, artifacts []string) error {
+	artifacts = uniquePaths(artifacts)
+	parts := []string{fmt.Sprintf("%s failed and recovery is incomplete: %v", action, cause)}
+	if len(failures) > 0 {
+		parts = append(parts, "failures: "+strings.Join(failures, "; "))
+	}
+	if len(artifacts) > 0 {
+		parts = append(parts, "remaining paths: "+strings.Join(artifacts, ", "))
+	}
+	parts = append(parts, "further direct Rename and Undo operations are blocked until resolved")
+	message := strings.Join(parts, " | ")
+	a.directRecoveryUnresolved = true
+	a.directRecoveryMessage = message
+	a.directRecoveryArtifacts = artifacts
+	return errors.New(message)
+}
+
+func validatePairPreconditions(pair RenamePair, fs directRenameFS, missingErrPrefix, existsErrPrefix string) error {
+	srcInfo, err := fs.lstat(pair.Old)
+	if err != nil {
+		if os.IsNotExist(err) && missingErrPrefix != "" {
+			return fmt.Errorf("%s: %s", missingErrPrefix, filepath.Base(pair.Old))
+		}
+		return err
+	}
+	if !srcInfo.Mode().IsRegular() {
+		return fmt.Errorf("source path is not a regular file: %s", filepath.Base(pair.Old))
+	}
+	sameVol, volErr := fs.sameVolume(pair.Old, pair.New)
+	if volErr != nil {
+		return volErr
+	}
+	if !sameVol {
+		return fmt.Errorf("cannot move file across different filesystem volumes: %s", filepath.Base(pair.Old))
+	}
+	if dstInfo, dstErr := fs.lstat(pair.New); dstErr == nil {
+		if !isCaseOnlySelfMatch(pair.Old, pair.New, srcInfo, dstInfo) {
+			if existsErrPrefix != "" {
+				return fmt.Errorf("%s: %s", existsErrPrefix, filepath.Base(pair.New))
+			}
+			return fmt.Errorf("target already exists: %s", filepath.Base(pair.New))
+		}
+	} else if !os.IsNotExist(dstErr) {
+		return dstErr
+	}
+	return nil
+}
+
+func validateUniquePairs(pairs []RenamePair) error {
+	plannedSources := make(map[string]bool, len(pairs))
+	plannedDestinations := make(map[string]bool, len(pairs))
+	for _, pair := range pairs {
+		sourceKey := strings.ToLower(filepath.Clean(pair.Old))
+		if plannedSources[sourceKey] {
+			return errors.New("duplicate source file in rename plan: " + filepath.Base(pair.Old))
+		}
+		plannedSources[sourceKey] = true
+		targetKey := strings.ToLower(filepath.Clean(pair.New))
+		if plannedDestinations[targetKey] {
+			return errors.New("duplicate target filename: " + filepath.Base(pair.New))
+		}
+		plannedDestinations[targetKey] = true
+	}
+	return nil
+}
+
 type plannedSidecarTarget struct {
 	sidecar   SubtitleSidecar
 	directory string
 }
 
 func availableConflictDestination(destination string, reserved map[string]bool, kind ...string) (string, error) {
+	return availableConflictDestinationWithFS(destination, reserved, defaultDirectRenameFS(), kind...)
+}
+
+func availableConflictDestinationWithFS(destination string, reserved map[string]bool, fs directRenameFS, kind ...string) (string, error) {
 	extension := filepath.Ext(destination)
 	base := strings.TrimSuffix(destination, extension)
 	if len(kind) > 0 && strings.EqualFold(strings.TrimSpace(kind[0]), "subtitle") {
@@ -2026,7 +2549,7 @@ func availableConflictDestination(destination string, reserved map[string]bool, 
 		if reserved[normalized] {
 			continue
 		}
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+		if _, err := fs.lstat(candidate); os.IsNotExist(err) {
 			return candidate, nil
 		} else if err != nil {
 			return "", err
@@ -2065,8 +2588,12 @@ func propagateSubtitleName(initialVideoName, finalVideoName, sidecarName string)
 }
 
 func availableConflictDestinationWithSidecars(destination, initialVideoName string, sidecars []plannedSidecarTarget, reserved map[string]bool, kind string) (string, error) {
+	return availableConflictDestinationWithSidecarsFS(destination, initialVideoName, sidecars, reserved, kind, defaultDirectRenameFS())
+}
+
+func availableConflictDestinationWithSidecarsFS(destination, initialVideoName string, sidecars []plannedSidecarTarget, reserved map[string]bool, kind string, fs directRenameFS) (string, error) {
 	if strings.EqualFold(strings.TrimSpace(kind), "subtitle") || len(sidecars) == 0 {
-		return availableConflictDestination(destination, reserved, kind)
+		return availableConflictDestinationWithFS(destination, reserved, fs, kind)
 	}
 	extension := filepath.Ext(destination)
 	base := strings.TrimSuffix(destination, extension)
@@ -2076,7 +2603,7 @@ func availableConflictDestinationWithSidecars(destination, initialVideoName stri
 		if reserved[videoKey] {
 			continue
 		}
-		if _, err := os.Stat(videoCandidate); err == nil {
+		if _, err := fs.lstat(videoCandidate); err == nil {
 			continue
 		} else if !os.IsNotExist(err) {
 			return "", err
@@ -2102,7 +2629,7 @@ func availableConflictDestinationWithSidecars(destination, initialVideoName stri
 				collision = true
 				break
 			}
-			if _, err := os.Stat(sidecarCandidate); err == nil {
+			if _, err := fs.lstat(sidecarCandidate); err == nil {
 				collision = true
 				break
 			} else if !os.IsNotExist(err) {
@@ -2125,7 +2652,17 @@ func (a *App) RenameOrganized(rows []FileRow, behavior, folderTemplate string, s
 }
 
 func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, season int, title string) (RenameResult, error) {
+	return a.renameFilesWithFS(rows, behavior, folderTemplate, season, title, defaultDirectRenameFS())
+}
+
+func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string, season int, title string, fs directRenameFS) (RenameResult, error) {
+	a.directRenameMu.Lock()
+	defer a.directRenameMu.Unlock()
+
 	result := RenameResult{Renamed: []RenamePair{}, Skipped: []string{}}
+	if a.directRecoveryUnresolved {
+		return result, errors.New(a.directRecoveryMessage)
+	}
 	if a.folder == "" {
 		return result, errors.New("select a folder first")
 	}
@@ -2188,12 +2725,21 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 		}
 		videoNeedsRename := filepath.Clean(row.FullPath) != filepath.Clean(destination)
 		if videoNeedsRename {
+			srcInfo, srcErr := fs.lstat(row.FullPath)
+			if srcErr != nil {
+				return result, srcErr
+			}
+			if !srcInfo.Mode().IsRegular() {
+				return result, fmt.Errorf("source path is not a regular file: %s", filepath.Base(row.FullPath))
+			}
 			normalized := strings.ToLower(filepath.Clean(destination))
 			reservedConflict := reserved[normalized]
 			existsConflict := false
 			if !reservedConflict {
-				if _, err := os.Stat(destination); err == nil {
-					existsConflict = true
+				if dstInfo, err := fs.lstat(destination); err == nil {
+					if !isCaseOnlySelfMatch(row.FullPath, destination, srcInfo, dstInfo) {
+						existsConflict = true
+					}
 				} else if !os.IsNotExist(err) {
 					return result, err
 				}
@@ -2205,7 +2751,7 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 					continue
 				case "suffix":
 					var suffixErr error
-					destination, suffixErr = availableConflictDestinationWithSidecars(destination, initialVideoName, plannedSidecars, reserved, rowKind)
+					destination, suffixErr = availableConflictDestinationWithSidecarsFS(destination, initialVideoName, plannedSidecars, reserved, rowKind, fs)
 					if suffixErr != nil {
 						return result, suffixErr
 					}
@@ -2236,12 +2782,21 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 			if filepath.Clean(sidecar.FullPath) == filepath.Clean(sidecarDestination) {
 				continue
 			}
+			srcInfo, srcErr := fs.lstat(sidecar.FullPath)
+			if srcErr != nil {
+				return result, srcErr
+			}
+			if !srcInfo.Mode().IsRegular() {
+				return result, fmt.Errorf("source path is not a regular file: %s", filepath.Base(sidecar.FullPath))
+			}
 			sidecarNormalized := strings.ToLower(filepath.Clean(sidecarDestination))
 			sidecarReservedConflict := reserved[sidecarNormalized]
 			sidecarExistsConflict := false
 			if !sidecarReservedConflict {
-				if _, err := os.Stat(sidecarDestination); err == nil {
-					sidecarExistsConflict = true
+				if dstInfo, err := fs.lstat(sidecarDestination); err == nil {
+					if !isCaseOnlySelfMatch(sidecar.FullPath, sidecarDestination, srcInfo, dstInfo) {
+						sidecarExistsConflict = true
+					}
 				} else if !os.IsNotExist(err) {
 					return result, err
 				}
@@ -2253,7 +2808,7 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 					continue
 				case "suffix":
 					var suffixErr error
-					sidecarDestination, suffixErr = availableConflictDestination(sidecarDestination, reserved, "subtitle")
+					sidecarDestination, suffixErr = availableConflictDestinationWithFS(sidecarDestination, reserved, fs, "subtitle")
 					if suffixErr != nil {
 						return result, suffixErr
 					}
@@ -2273,22 +2828,16 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 			todo = append(todo, RenamePair{Old: sidecar.FullPath, New: sidecarDestination})
 		}
 	}
-	plannedSources := make(map[string]bool, len(todo))
-	plannedDestinations := make(map[string]bool, len(todo))
-	for _, pair := range todo {
-		sourceKey := strings.ToLower(filepath.Clean(pair.Old))
-		if plannedSources[sourceKey] {
-			return result, errors.New("duplicate source file in rename plan: " + filepath.Base(pair.Old))
-		}
-		plannedSources[sourceKey] = true
-		targetKey := strings.ToLower(filepath.Clean(pair.New))
-		if plannedDestinations[targetKey] {
-			return result, errors.New("duplicate target filename: " + filepath.Base(pair.New))
-		}
-		plannedDestinations[targetKey] = true
+	if err := validateUniquePairs(todo); err != nil {
+		return result, err
 	}
 	if len(todo) == 0 {
 		return result, nil
+	}
+	for _, pair := range todo {
+		if err := validatePairPreconditions(pair, fs, "", "target already exists"); err != nil {
+			return result, err
+		}
 	}
 
 	createdDirectories := []string{}
@@ -2302,40 +2851,30 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 	}
 
 	a.suppressFolderWatcher()
-	temporary := make([]RenamePair, 0, len(todo))
-	for _, pair := range todo {
-		temporaryPath := filepath.Join(a.folder, ".aniloom-"+strconv.FormatInt(time.Now().UnixNano(), 36)+"-"+strconv.Itoa(len(temporary))+".tmp")
-		if err := os.Rename(pair.Old, temporaryPath); err != nil {
-			for index := len(temporary) - 1; index >= 0; index-- {
-				_ = os.Rename(temporary[index].Old, todo[index].Old)
-			}
-			removeCreatedEmptyDirectories(createdDirectories)
-			return RenameResult{}, err
+	entries, execErr, rollbackFailures, artifacts := executeDirectPairs(todo, fs)
+	if execErr != nil {
+		removeCreatedEmptyDirectories(createdDirectories)
+		if len(rollbackFailures) > 0 || len(artifacts) > 0 {
+			return RenameResult{}, a.recordIncompleteDirectRecovery("rename", execErr, rollbackFailures, artifacts)
 		}
-		temporary = append(temporary, RenamePair{Old: temporaryPath, New: pair.New})
-	}
-	completed := 0
-	for index, pair := range temporary {
-		if err := os.Rename(pair.Old, pair.New); err != nil {
-			for rollbackIndex := completed - 1; rollbackIndex >= 0; rollbackIndex-- {
-				_ = os.Rename(todo[rollbackIndex].New, todo[rollbackIndex].Old)
-			}
-			for rollbackIndex := index; rollbackIndex < len(temporary); rollbackIndex++ {
-				_ = os.Rename(temporary[rollbackIndex].Old, todo[rollbackIndex].Old)
-			}
-			removeCreatedEmptyDirectories(createdDirectories)
-			return RenameResult{}, err
-		}
-		completed++
+		return RenameResult{}, execErr
 	}
 	if organized && !sameCleanPath(originalFolder, destinationDirectory) {
 		if originalWatcherActive {
 			if err := a.startFolderWatcher(destinationDirectory); err != nil {
-				for rollbackIndex := len(todo) - 1; rollbackIndex >= 0; rollbackIndex-- {
-					_ = os.Rename(todo[rollbackIndex].New, todo[rollbackIndex].Old)
-				}
+				rollbackFailures, artifacts := rollbackDirectEntries(entries, fs)
 				removeCreatedEmptyDirectories(createdDirectories)
-				_ = a.startFolderWatcher(originalFolder)
+				watchRestoreErr := a.startFolderWatcher(originalFolder)
+				if len(rollbackFailures) > 0 || len(artifacts) > 0 {
+					msg := fmt.Errorf("watch organized destination: %w", err)
+					if watchRestoreErr != nil {
+						msg = fmt.Errorf("%v (and failed to restore original folder watcher: %v)", msg, watchRestoreErr)
+					}
+					return RenameResult{}, a.recordIncompleteDirectRecovery("rename", msg, rollbackFailures, artifacts)
+				}
+				if watchRestoreErr != nil {
+					return RenameResult{}, fmt.Errorf("watch organized destination: %w (and failed to restore original folder watcher: %v)", err, watchRestoreErr)
+				}
 				return RenameResult{}, fmt.Errorf("watch organized destination: %w", err)
 			}
 		}
@@ -2351,41 +2890,60 @@ func (a *App) renameFiles(rows []FileRow, behavior, folderTemplate string, seaso
 }
 
 func (a *App) Undo() error {
+	return a.undoWithFS(defaultDirectRenameFS())
+}
+
+func (a *App) undoWithFS(fs directRenameFS) error {
+	a.directRenameMu.Lock()
+	defer a.directRenameMu.Unlock()
+
+	if a.directRecoveryUnresolved {
+		return errors.New(a.directRecoveryMessage)
+	}
 	if len(a.undo) == 0 {
 		return errors.New("there is no rename to undo")
 	}
-	a.suppressFolderWatcher()
+
+	reversePairs := make([]RenamePair, 0, len(a.undo))
 	for index := len(a.undo) - 1; index >= 0; index-- {
 		pair := a.undo[index]
-		if _, err := os.Stat(pair.New); err != nil {
-			if os.IsNotExist(err) {
-				return fmt.Errorf("renamed file no longer exists: %s", filepath.Base(pair.New))
-			}
-			return err
-		}
-		if _, err := os.Stat(pair.Old); err == nil {
-			return fmt.Errorf("original filename already exists: %s", filepath.Base(pair.Old))
-		} else if !os.IsNotExist(err) {
-			return err
-		}
-		if err := os.Rename(pair.New, pair.Old); err != nil {
+		reversePairs = append(reversePairs, RenamePair{Old: pair.New, New: pair.Old})
+	}
+	if err := validateUniquePairs(reversePairs); err != nil {
+		return err
+	}
+	for _, pair := range reversePairs {
+		if err := validatePairPreconditions(pair, fs, "renamed file no longer exists", "original filename already exists"); err != nil {
 			return err
 		}
 	}
+
+	a.suppressFolderWatcher()
+	_, execErr, recoveryFailures, artifacts := executeDirectPairs(reversePairs, fs)
+	if execErr != nil {
+		if len(recoveryFailures) > 0 || len(artifacts) > 0 {
+			return a.recordIncompleteDirectRecovery("undo", execErr, recoveryFailures, artifacts)
+		}
+		return execErr
+	}
+
 	removeCreatedEmptyDirectories(a.undoCreatedDirectories)
-	if strings.TrimSpace(a.undoOriginalFolder) != "" {
-		a.folder = filepath.Clean(a.undoOriginalFolder)
-		if a.undoWatcherActive {
-			if err := a.startFolderWatcher(a.folder); err != nil {
-				return fmt.Errorf("restore original folder watcher: %w", err)
-			}
-		}
+	restoreFolder := strings.TrimSpace(a.undoOriginalFolder)
+	restoreWatcher := a.undoWatcherActive && restoreFolder != ""
+	if restoreFolder != "" {
+		a.folder = filepath.Clean(restoreFolder)
 	}
+	// All files have been restored; clear completed Undo metadata even if watcher restart fails.
 	a.undo = nil
 	a.undoCreatedDirectories = nil
 	a.undoOriginalFolder = ""
 	a.undoDestinationFolder = ""
 	a.undoWatcherActive = false
+	if restoreWatcher {
+		if err := a.startFolderWatcher(a.folder); err != nil {
+			return fmt.Errorf("all files were restored, but failed to restore original folder watcher: %w", err)
+		}
+	}
 	return nil
 }
 
