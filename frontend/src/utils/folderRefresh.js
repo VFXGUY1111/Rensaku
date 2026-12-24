@@ -289,6 +289,39 @@ export function isEmptySubtitleFolderError(error) {
   return message === EMPTY_SUBTITLE_FOLDER_ERROR;
 }
 
+export const DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX =
+  "all files were restored, but failed to restore original folder watcher:";
+
+function normalizeDirectUndoErrorMessage(error) {
+  const raw =
+    error && typeof error === "object" && "message" in error
+      ? error.message
+      : error;
+  return String(raw ?? "")
+    .trim()
+    .replace(/^error:\s*/i, "")
+    .trim();
+}
+
+export function isDirectUndoWatcherRestartError(error) {
+  return normalizeDirectUndoErrorMessage(error)
+    .toLowerCase()
+    .startsWith(DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX);
+}
+
+export function directUndoRestoredStatus(previousStatus, options = {}) {
+  const prior = String(previousStatus ?? "");
+  const base = prior.startsWith("Renamed and organized ")
+    ? "Last rename and organization undone"
+    : prior.startsWith("Organized ")
+      ? "Last organization undone"
+      : "Last rename undone";
+  if (!options?.watcherRestartFailed) {
+    return `${base}.`;
+  }
+  return `${base}, but automatic folder monitoring could not be restarted. Select the folder again to resume monitoring.`;
+}
+
 function splitVolumeAndSegments(dirPath) {
   const normalized = String(dirPath ?? "")
     .trim()

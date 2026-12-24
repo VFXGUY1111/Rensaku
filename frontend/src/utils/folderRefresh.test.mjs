@@ -7,6 +7,9 @@ import {
   hasWatchedFolderContentsChanged,
   mergeFolderRows,
   normalizeFolderPath,
+  DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX,
+  directUndoRestoredStatus,
+  isDirectUndoWatcherRestartError,
   renderOrganizedDestination,
   isEmptySubtitleFolderError,
   resolveOrganizedRelativeSegments,
@@ -712,4 +715,106 @@ test("hasWatchedFolderContentsChanged detects subtitle-only edits and ignores un
     ),
     false,
   );
+});
+
+test("isDirectUndoWatcherRestartError matches exact prefix and Wails wrapping only", () => {
+  const base = `${DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX} folder watcher is unavailable`;
+  assert.equal(isDirectUndoWatcherRestartError(base), true);
+  assert.equal(
+    isDirectUndoWatcherRestartError(
+      "All Files Were Restored, But Failed To Restore Original Folder Watcher: access denied",
+    ),
+    true,
+  );
+  assert.equal(isDirectUndoWatcherRestartError(new Error(base)), true);
+  assert.equal(
+    isDirectUndoWatcherRestartError(new Error(`Error: ${base}`)),
+    true,
+  );
+  assert.equal(isDirectUndoWatcherRestartError(`  error:  ${base}`), true);
+  assert.equal(
+    isDirectUndoWatcherRestartError({ message: `Error: ${base}` }),
+    true,
+  );
+
+  // Must reject non-prefix substring matches and unrelated Undo failures.
+  assert.equal(isDirectUndoWatcherRestartError(`Undo failed: ${base}`), false);
+  assert.equal(
+    isDirectUndoWatcherRestartError(
+      "original filename already exists: Ep1.mkv",
+    ),
+    false,
+  );
+  assert.equal(
+    isDirectUndoWatcherRestartError("renamed file no longer exists: Ep1.mkv"),
+    false,
+  );
+  assert.equal(
+    isDirectUndoWatcherRestartError("there is no rename to undo"),
+    false,
+  );
+  assert.equal(
+    isDirectUndoWatcherRestartError(
+      "undo failed and recovery is incomplete: simulated failure",
+    ),
+    false,
+  );
+  assert.equal(
+    isDirectUndoWatcherRestartError(
+      "failed to restore original folder watcher: unavailable",
+    ),
+    false,
+  );
+  assert.equal(
+    isDirectUndoWatcherRestartError("all files were restored, something else"),
+    false,
+  );
+  assert.equal(isDirectUndoWatcherRestartError(""), false);
+  assert.equal(isDirectUndoWatcherRestartError(null), false);
+  assert.equal(isDirectUndoWatcherRestartError(undefined), false);
+  assert.equal(isDirectUndoWatcherRestartError({}), false);
+});
+
+test("directUndoRestoredStatus reports truthful wording for normal and watcher-warning restores", () => {
+  assert.equal(
+    directUndoRestoredStatus("Renamed 2 files."),
+    "Last rename undone.",
+  );
+  assert.equal(
+    directUndoRestoredStatus("Organized 2 files."),
+    "Last organization undone.",
+  );
+  assert.equal(
+    directUndoRestoredStatus("Renamed and organized 3 files."),
+    "Last rename and organization undone.",
+  );
+
+  const renameWarn = directUndoRestoredStatus("Renamed 2 files.", {
+    watcherRestartFailed: true,
+  });
+  const orgWarn = directUndoRestoredStatus("Organized 2 files.", {
+    watcherRestartFailed: true,
+  });
+  const combinedWarn = directUndoRestoredStatus(
+    "Renamed and organized 3 files.",
+    { watcherRestartFailed: true },
+  );
+
+  assert.equal(
+    renameWarn,
+    "Last rename undone, but automatic folder monitoring could not be restarted. Select the folder again to resume monitoring.",
+  );
+  assert.equal(
+    orgWarn,
+    "Last organization undone, but automatic folder monitoring could not be restarted. Select the folder again to resume monitoring.",
+  );
+  assert.equal(
+    combinedWarn,
+    "Last rename and organization undone, but automatic folder monitoring could not be restarted. Select the folder again to resume monitoring.",
+  );
+
+  for (const msg of [renameWarn, orgWarn, combinedWarn]) {
+    assert.doesNotMatch(msg, /\b(?:failed|active|running)\b/i);
+    assert.match(msg, /Select the folder again to resume monitoring\./);
+  }
 });
