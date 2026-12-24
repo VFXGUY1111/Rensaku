@@ -8,8 +8,13 @@ import {
   mergeFolderRows,
   normalizeFolderPath,
   DIRECT_UNDO_WATCHER_RESTART_ERROR_PREFIX,
+  classifyDirectRenameWatcherRollbackError,
+  directRenameWatcherRollbackStatus,
   directUndoRestoredStatus,
+  isDirectIncompleteRecoveryError,
   isDirectUndoWatcherRestartError,
+  isWatchedFolderRefreshStale,
+  shouldRunWatchedFolderRefresh,
   renderOrganizedDestination,
   isEmptySubtitleFolderError,
   resolveOrganizedRelativeSegments,
@@ -817,4 +822,247 @@ test("directUndoRestoredStatus reports truthful wording for normal and watcher-w
     assert.doesNotMatch(msg, /\b(?:failed|active|running)\b/i);
     assert.match(msg, /Select the folder again to resume monitoring\./);
   }
+});
+
+test("classifyDirectRenameWatcherRollbackError handles all four outcomes and rejects spoofs", () => {
+  const cleanOk =
+    "watch organized destination: watch folder cannot be a symbolic link, junction, or reparse point";
+  const cleanStopped =
+    "watch organized destination: denied (and failed to restore original folder watcher: unavailable)";
+  const incOk =
+    "rename failed and recovery is incomplete: watch organized destination: denied | failures: a -> b: rollback destination is occupied | remaining paths: C:\\Show\\Season 01\\Pilot.mkv | further direct Rename and Undo operations are blocked until resolved";
+  const incStopped =
+    "rename failed and recovery is incomplete: watch organized destination: denied (and failed to restore original folder watcher: unavailable) | failures: a -> b: rollback destination is occupied | remaining paths: C:\\Show\\Season 01\\Pilot.mkv | further direct Rename and Undo operations are blocked until resolved";
+
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(cleanOk),
+    "rolled-back-watcher-ok",
+  );
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(new Error(`  Error: ${cleanOk}`)),
+    "rolled-back-watcher-ok",
+  );
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(cleanStopped),
+    "rolled-back-watcher-stopped",
+  );
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError({
+      message: `Error: ${cleanStopped}`,
+    }),
+    "rolled-back-watcher-stopped",
+  );
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(incOk),
+    "incomplete-recovery-watcher-ok",
+  );
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(new Error(`Error: ${incOk}`)),
+    "incomplete-recovery-watcher-ok",
+  );
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(incStopped),
+    "incomplete-recovery-watcher-stopped",
+  );
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError({
+      message: `  error: ${incStopped}`,
+    }),
+    "incomplete-recovery-watcher-stopped",
+  );
+
+  // Spoof inside remaining paths must NOT flip watcher-ok to watcher-stopped.
+  const spoofInArtifacts =
+    "rename failed and recovery is incomplete: watch organized destination: denied | remaining paths: C:\\Show (and failed to restore original folder watcher: fake).mkv | further direct Rename and Undo operations are blocked until resolved";
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(spoofInArtifacts),
+    "incomplete-recovery-watcher-ok",
+  );
+
+  // Unclosed restore clause must NOT report watcher stopped.
+  assert.equal(
+    classifyDirectRenameWatcherRollbackError(
+      "watch organized destination: denied (and failed to restore original folder watcher: unclosed",
+    ),
+    "rolled-back-watcher-ok",
+  );
+
+  // Non-prefix substrings and unrelated errors must return "none".
+  for (const unrelated of [
+    `Rename failed: ${cleanStopped}`,
+    "all files were restored, but failed to restore original folder watcher: unavailable",
+    "target already exists: (and failed to restore original folder watcher: x)",
+    "rename failed and recovery is incomplete: missing suffix",
+    "rename failed and recovery is incomplete: finalize Pilot.mkv: denied | failures: a | remaining paths: b | further direct Rename and Undo operations are blocked until resolved",
+    "",
+    null,
+    undefined,
+    {},
+  ]) {
+    assert.equal(classifyDirectRenameWatcherRollbackError(unrelated), "none");
+  }
+
+  // Incomplete-recovery detector covers both Rename and Undo recovery lockouts strictly.
+  assert.equal(isDirectIncompleteRecoveryError(incOk), true);
+  assert.equal(isDirectIncompleteRecoveryError(incStopped), true);
+  assert.equal(
+    isDirectIncompleteRecoveryError(
+      "Error: rename failed and recovery is incomplete: finalize Pilot.mkv: denied | remaining paths: b | further direct Rename and Undo operations are blocked until resolved",
+    ),
+    true,
+  );
+  assert.equal(
+    isDirectIncompleteRecoveryError(
+      "undo failed and recovery is incomplete: finalize Ep1.mkv: denied | remaining paths: b | further direct Rename and Undo operations are blocked until resolved",
+    ),
+    true,
+  );
+  assert.equal(isDirectIncompleteRecoveryError(cleanStopped), false);
+  assert.equal(
+    isDirectIncompleteRecoveryError(
+      "rename failed and recovery is incomplete: missing envelope",
+    ),
+    false,
+  );
+});
+
+test("directRenameWatcherRollbackStatus preserves artifact details and gives truthful monitoring guidance", () => {
+  const cleanOk = "watch organized destination: denied";
+  const cleanStopped =
+    "watch organized destination: denied (and failed to restore original folder watcher: unavailable)";
+  const incOk =
+    "rename failed and recovery is incomplete: watch organized destination: denied | remaining paths: C:\\Show\\Season 01\\Pilot.mkv | further direct Rename and Undo operations are blocked until resolved";
+  const incStopped =
+    "rename failed and recovery is incomplete: watch organized destination: denied (and failed to restore original folder watcher: unavailable) | remaining paths: C:\\Show\\Season 01\\Pilot.mkv | further direct Rename and Undo operations are blocked until resolved";
+
+  const msgCleanOk = directRenameWatcherRollbackStatus(
+    cleanOk,
+    "rolled-back-watcher-ok",
+  );
+  assert.match(msgCleanOk, /all files were restored to the original folder/i);
+  assert.doesNotMatch(msgCleanOk, /monitoring stopped/i);
+  assert.match(msgCleanOk, /watch organized destination: denied/);
+
+  const msgCleanStopped = directRenameWatcherRollbackStatus(
+    `Error: ${cleanStopped}`,
+    "rolled-back-watcher-stopped",
+  );
+  assert.match(
+    msgCleanStopped,
+    /all files were restored to the original folder/i,
+  );
+  assert.match(msgCleanStopped, /monitoring stopped/i);
+  assert.match(
+    msgCleanStopped,
+    /Select the folder again to resume monitoring\./,
+  );
+  assert.doesNotMatch(msgCleanStopped, /\b(?:active|running)\b/i);
+  assert.match(msgCleanStopped, /unavailable/);
+
+  const msgIncOk = directRenameWatcherRollbackStatus(
+    incOk,
+    "incomplete-recovery-watcher-ok",
+  );
+  assert.match(msgIncOk, /filesystem recovery is incomplete/i);
+  assert.doesNotMatch(msgIncOk, /monitoring stopped/i);
+  assert.match(msgIncOk, /C:\\Show\\Season 01\\Pilot\.mkv/);
+  assert.match(msgIncOk, /blocked until resolved/i);
+
+  const msgIncStopped = directRenameWatcherRollbackStatus(
+    `Error: ${incStopped}`,
+    "incomplete-recovery-watcher-stopped",
+  );
+  assert.match(msgIncStopped, /filesystem recovery is incomplete/i);
+  assert.match(msgIncStopped, /monitoring stopped/i);
+  assert.match(msgIncStopped, /select the folder again after resolving/i);
+  assert.doesNotMatch(msgIncStopped, /\b(?:active|running)\b/i);
+  assert.match(msgIncStopped, /C:\\Show\\Season 01\\Pilot\.mkv/);
+  assert.match(msgIncStopped, /unavailable/);
+});
+
+test("watched-folder refresh guards stay suppressed until workspace replacement and reject stale runs", () => {
+  assert.equal(
+    shouldRunWatchedFolderRefresh({
+      folderWatchActive: true,
+      suppressedSession: null,
+      currentSession: 3,
+      activeRunId: 0,
+      blocked: false,
+    }),
+    true,
+  );
+  // Same workspace session remains suppressed even after rerenders, unblocking, or activeRunId=0.
+  assert.equal(
+    shouldRunWatchedFolderRefresh({
+      folderWatchActive: true,
+      suppressedSession: 3,
+      currentSession: 3,
+      activeRunId: 0,
+      blocked: false,
+    }),
+    false,
+  );
+  // Workspace replacement increments session and lifts suppression for the new workspace.
+  assert.equal(
+    shouldRunWatchedFolderRefresh({
+      folderWatchActive: true,
+      suppressedSession: 3,
+      currentSession: 4,
+      activeRunId: 0,
+      blocked: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldRunWatchedFolderRefresh({
+      folderWatchActive: false,
+      suppressedSession: null,
+      currentSession: 4,
+      activeRunId: 0,
+      blocked: false,
+    }),
+    false,
+  );
+
+  // In-flight refresh becomes stale when recovery locks its session, runId advances, or session changes.
+  assert.equal(
+    isWatchedFolderRefreshStale({
+      requestSession: 3,
+      currentSession: 3,
+      requestRunId: 7,
+      latestRunId: 7,
+      suppressedSession: null,
+    }),
+    false,
+  );
+  assert.equal(
+    isWatchedFolderRefreshStale({
+      requestSession: 3,
+      currentSession: 3,
+      requestRunId: 7,
+      latestRunId: 7,
+      suppressedSession: 3,
+    }),
+    true,
+  );
+  assert.equal(
+    isWatchedFolderRefreshStale({
+      requestSession: 3,
+      currentSession: 3,
+      requestRunId: 7,
+      latestRunId: 8,
+      suppressedSession: null,
+    }),
+    true,
+  );
+  assert.equal(
+    isWatchedFolderRefreshStale({
+      requestSession: 3,
+      currentSession: 4,
+      requestRunId: 7,
+      latestRunId: 7,
+      suppressedSession: null,
+    }),
+    true,
+  );
 });
