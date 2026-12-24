@@ -98,6 +98,7 @@ export function mergeRefreshedLibrarySelection(
   selectedPaths: string[],
   selectedFolders: string[],
   subtitlesIgnored: boolean,
+  fallbackLanguage?: string,
 ): LibraryScanPreview;
 export function organizationUndoSelectionPaths(
   rows: Array<{ sourcePath: string; action: string }>,

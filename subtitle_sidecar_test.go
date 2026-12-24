@@ -184,3 +184,26 @@ func TestLoadSubtitleFolderDistinguishesEmptyFolderFromFilesystemErrors(t *testi
 		t.Fatalf("valid subtitle-only result = %+v, %v", res, err)
 	}
 }
+
+func TestMatchSubtitleRowsPrefersExactStemOverPrefixOverlap(t *testing.T) {
+	dir := t.TempDir()
+	ep1 := filepath.Join(dir, "Show E1.mkv")
+	ep10 := filepath.Join(dir, "Show E10.mkv")
+	sub1 := filepath.Join(dir, "Show E1.en.srt")
+	sub1Track := filepath.Join(dir, "Show E1_Track05.ass")
+	sub10 := filepath.Join(dir, "Show E10.en.srt")
+	rows := []FileRow{
+		{Original: filepath.Base(ep1), NewName: filepath.Base(ep1), FullPath: ep1, Included: true, Episode: 1},
+		{Original: filepath.Base(ep10), NewName: filepath.Base(ep10), FullPath: ep10, Included: true, Episode: 10},
+	}
+	updated, matched, unmatched := matchSubtitleRows(rows, []string{sub1, sub1Track, sub10}, "und")
+	if matched != 3 || unmatched != 0 {
+		t.Fatalf("matched=%d unmatched=%d, want 3/0", matched, unmatched)
+	}
+	if len(updated[0].SubtitleSidecars) != 2 || len(updated[1].SubtitleSidecars) != 1 {
+		t.Fatalf("unexpected pairing: E1=%#v E10=%#v", updated[0].SubtitleSidecars, updated[1].SubtitleSidecars)
+	}
+	if updated[1].SubtitleSidecars[0].FullPath != sub10 {
+		t.Fatalf("E10 subtitle = %q, want %q", updated[1].SubtitleSidecars[0].FullPath, sub10)
+	}
+}

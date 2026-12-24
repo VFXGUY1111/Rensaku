@@ -215,3 +215,53 @@ func TestInspectLibraryOrganizationPlanAcceptsClosedSwapAndCycle(t *testing.T) {
 		})
 	}
 }
+
+func TestInspectLibraryOrganizationPlanSubtitleSuffixPlacementAndReservation(t *testing.T) {
+	root := t.TempDir()
+	src1 := writePlanFixture(t, root, "Downloads/Ep1.en.forced.ass")
+	existing1 := writePlanFixture(t, root, "Season 01/Episode.en.forced.ass")
+
+	src2 := writePlanFixture(t, root, "Downloads/Ep2.pt-br.default.sdh.srt")
+	existing2 := writePlanFixture(t, root, "Season 01/Episode.pt-br.default.sdh.srt")
+	reserved2 := filepath.Join(root, "Season 01", "Episode (2).pt-br.default.sdh.srt")
+	src2Reserved := writePlanFixture(t, root, "Downloads/Other.pt-br.default.sdh.srt")
+
+	src3 := writePlanFixture(t, root, "Downloads/en.ass")
+	existing3 := writePlanFixture(t, root, "Season 01/en.ass")
+
+	res, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{
+		{SourcePath: src1, TargetPath: existing1, Kind: "subtitle"},
+		{SourcePath: src2, TargetPath: existing2, Kind: "subtitle"},
+		{SourcePath: src2Reserved, TargetPath: reserved2, Kind: "subtitle"},
+		{SourcePath: src3, TargetPath: existing3, Kind: "subtitle"},
+	}, "suffix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, conflict := range res.Conflicts {
+		if conflict.Code == "suffix-target" {
+			got[conflict.SourcePath] = filepath.Base(conflict.SuggestedTarget)
+		}
+	}
+	if got[src1] != "Episode (2).en.forced.ass" {
+		t.Fatalf("forced subtitle suffix = %q, want Episode (2).en.forced.ass", got[src1])
+	}
+	if got[src2] != "Episode (3).pt-br.default.sdh.srt" {
+		t.Fatalf("reserved subtitle suffix = %q, want Episode (3).pt-br.default.sdh.srt", got[src2])
+	}
+	if got[src3] != "en (2).ass" {
+		t.Fatalf("bare-language subtitle suffix = %q, want en (2).ass", got[src3])
+	}
+}
+
+func TestInspectLibraryOrganizationPlanEmptyCandidatesSucceeds(t *testing.T) {
+	root := t.TempDir()
+	res, err := inspectLibraryOrganizationPlan(root, nil, "stop")
+	if err != nil {
+		t.Fatalf("unexpected error for empty candidates: %v", err)
+	}
+	if !res.Safe || len(res.Conflicts) != 0 {
+		t.Fatalf("expected safe empty inspection, got %+v", res)
+	}
+}

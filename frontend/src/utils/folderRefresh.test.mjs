@@ -4,6 +4,7 @@ import {
   applyDetectedSubtitlePreference,
   folderOrganizationTemplateError,
   hasPendingFolderOrganization,
+  hasWatchedFolderContentsChanged,
   mergeFolderRows,
   normalizeFolderPath,
   renderOrganizedDestination,
@@ -116,11 +117,11 @@ test("adds new files and removes deleted files", () => {
   );
 });
 
-test("preserves matched subtitle sidecars during folder refresh", () => {
+test("preserves external-directory matched subtitle sidecars during folder refresh", () => {
   const sidecar = {
     original: "Show S01E01_Track05.ass",
     newName: "Show S01E01.en.ass",
-    fullPath: "C:\\Anime\\Show S01E01_Track05.ass",
+    fullPath: "C:\\Subs\\Show S01E01_Track05.ass",
     language: "en",
     matched: true,
   };
@@ -145,7 +146,12 @@ test("preserves matched subtitle sidecars during folder refresh", () => {
       },
     ],
   );
+  assert.equal(merged[0].subtitleSidecars.length, 1);
   assert.equal(merged[0].subtitleSidecars[0].language, "en");
+  assert.equal(
+    merged[0].subtitleSidecars[0].fullPath,
+    "C:\\Subs\\Show S01E01_Track05.ass",
+  );
 });
 
 test("preserves ignored detected subtitles across refresh", () => {
@@ -517,5 +523,193 @@ test("hasPendingFolderOrganization inspects every included video row rather than
       ],
     }),
     true,
+  );
+});
+
+test("drops deleted and renamed same-folder subtitles without resurrecting ghosts", () => {
+  const current = [
+    {
+      original: "Show S01E01.mkv",
+      newName: "Show S01 E01 - Pilot.mkv",
+      fullPath: "C:\\Anime\\Show S01E01.mkv",
+      included: true,
+      episode: 1,
+      subtitleSidecars: [
+        {
+          original: "Show S01E01.en.srt",
+          newName: "Show S01 E01 - Pilot.en.srt",
+          fullPath: "C:\\Anime\\Show S01E01.en.srt",
+          language: "en",
+          matched: true,
+        },
+        {
+          original: "External.pt-br.ass",
+          newName: "Show S01 E01 - Pilot.pt-br.ass",
+          fullPath: "C:\\ExternalSubs\\External.pt-br.ass",
+          language: "pt-br",
+          matched: true,
+        },
+      ],
+    },
+  ];
+  const deletedSameFolder = mergeFolderRows(current, [
+    {
+      original: "Show S01E01.mkv",
+      newName: "Show S01E01.mkv",
+      fullPath: "C:\\Anime\\Show S01E01.mkv",
+      included: true,
+      episode: 1,
+    },
+  ]);
+  assert.deepEqual(
+    deletedSameFolder[0].subtitleSidecars.map((s) => s.fullPath),
+    ["C:\\ExternalSubs\\External.pt-br.ass"],
+  );
+
+  const renamedSameFolder = mergeFolderRows(current, [
+    {
+      original: "Show S01E01.mkv",
+      newName: "Show S01E01.mkv",
+      fullPath: "C:\\Anime\\Show S01E01.mkv",
+      included: true,
+      episode: 1,
+      subtitleSidecars: [
+        {
+          original: "Show S01E01.ja.srt",
+          newName: "Show S01E01.ja.srt",
+          fullPath: "C:\\Anime\\Show S01E01.ja.srt",
+          language: "ja",
+          matched: true,
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(
+    renamedSameFolder[0].subtitleSidecars.map((s) => s.original),
+    ["Show S01E01.ja.srt", "External.pt-br.ass"],
+  );
+});
+
+test("preserves confirmed and custom languages while prioritizing disk tags and fallback", () => {
+  const merged = mergeFolderRows(
+    [
+      {
+        original: "Show S01E01.mkv",
+        newName: "Show S01 E01 - Pilot.mkv",
+        fullPath: "C:\\Anime\\Show S01E01.mkv",
+        included: true,
+        episode: 1,
+        subtitleSidecars: [
+          {
+            original: "Show S01E01_Track05.ass",
+            newName: "Show S01 E01 - Pilot.pt-br.ass",
+            fullPath: "C:\\Anime\\Show S01E01_Track05.ass",
+            language: "pt-br",
+            matched: true,
+          },
+        ],
+      },
+    ],
+    [
+      {
+        original: "Show S01E01.mkv",
+        newName: "Show S01E01.mkv",
+        fullPath: "C:\\Anime\\Show S01E01.mkv",
+        included: true,
+        episode: 1,
+        subtitleSidecars: [
+          {
+            original: "Show S01E01_Track05.ass",
+            newName: "Show S01E01.und.ass",
+            fullPath: "c:/anime/show s01e01_track05.ass",
+            language: "und",
+            matched: true,
+          },
+          {
+            original: "Show S01E01_Track06.srt",
+            newName: "Show S01E01.und.srt",
+            fullPath: "C:\\Anime\\Show S01E01_Track06.srt",
+            language: "und",
+            matched: true,
+          },
+          {
+            original: "Show S01E01.ja.forced.srt",
+            newName: "Show S01E01.ja.forced.srt",
+            fullPath: "C:\\Anime\\Show S01E01.ja.forced.srt",
+            language: "ja",
+            flags: "forced",
+            matched: true,
+          },
+        ],
+      },
+    ],
+    { fallbackLanguage: "en" },
+  );
+  assert.deepEqual(
+    merged[0].subtitleSidecars.map((s) => [s.language, s.newName]),
+    [
+      ["pt-br", "Show S01 E01 - Pilot.pt-br.ass"],
+      ["en", "Show S01 E01 - Pilot.en.srt"],
+      ["ja", "Show S01 E01 - Pilot.ja.forced.srt"],
+    ],
+  );
+});
+
+test("hasWatchedFolderContentsChanged detects subtitle-only edits and ignores unchanged state", () => {
+  const base = [
+    {
+      original: "Show S01E01.mkv",
+      fullPath: "C:\\Anime\\Show S01E01.mkv",
+      subtitleSidecars: [
+        {
+          original: "Show S01E01.en.srt",
+          fullPath: "C:\\Anime\\Show S01E01.en.srt",
+          language: "en",
+          flags: "",
+        },
+      ],
+    },
+  ];
+  assert.equal(
+    hasWatchedFolderContentsChanged(base, structuredClone(base)),
+    false,
+  );
+  assert.equal(
+    hasWatchedFolderContentsChanged(base, [
+      { ...base[0], subtitleSidecars: [] },
+    ]),
+    true,
+  );
+  assert.equal(
+    hasWatchedFolderContentsChanged(base, [
+      {
+        ...base[0],
+        subtitleSidecars: [
+          {
+            ...base[0].subtitleSidecars[0],
+            original: "Show S01E01.en.forced.srt",
+            fullPath: "C:\\Anime\\Show S01E01.en.forced.srt",
+            flags: "forced",
+          },
+        ],
+      },
+    ]),
+    true,
+  );
+  assert.equal(
+    hasWatchedFolderContentsChanged(base, [
+      {
+        ...base[0],
+        subtitleSidecars: [{ ...base[0].subtitleSidecars[0], language: "ja" }],
+      },
+    ]),
+    true,
+  );
+  assert.equal(
+    hasWatchedFolderContentsChanged(
+      [{ ...base[0], subtitleSidecars: [] }],
+      [{ ...base[0], subtitleSidecars: [] }],
+    ),
+    false,
   );
 });

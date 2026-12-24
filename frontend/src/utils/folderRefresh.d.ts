@@ -2,9 +2,26 @@ import type { FilenameRow } from "../types/filename";
 
 export function normalizeFolderPath(value: string): string;
 
+export function mergeRowSubtitleSidecars(
+  existingRow: FilenameRow | null | undefined,
+  scannedRow: FilenameRow,
+  options?: {
+    fallbackLanguage?: string;
+    videoName?: string;
+  },
+): NonNullable<FilenameRow["subtitleSidecars"]>;
+
+export function hasWatchedFolderContentsChanged(
+  currentRows: FilenameRow[],
+  nextRows: FilenameRow[],
+): boolean;
+
 export function mergeFolderRows(
   currentRows: FilenameRow[],
   scannedRows: FilenameRow[],
+  options?: {
+    fallbackLanguage?: string;
+  },
 ): FilenameRow[];
 
 export function applyDetectedSubtitlePreference<

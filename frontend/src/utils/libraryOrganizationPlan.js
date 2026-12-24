@@ -5,10 +5,21 @@ import {
 } from "./folderRefresh.js";
 
 export function normalizeOrganizationPath(value) {
-  return String(value ?? "")
-    .replace(/\\/g, "/")
-    .replace(/\/+$/g, "")
-    .toLowerCase();
+  const raw = String(value ?? "")
+    .trim()
+    .replace(/\\/g, "/");
+  if (!raw) return "";
+  const isUnc = /^\/\/[^/]/.test(raw);
+  const body = raw.slice(isUnc ? 2 : 0).replace(/\/+/g, "/");
+  let normalized = (isUnc ? "//" : "") + body;
+  if (isUnc) {
+    normalized = normalized.replace(/\/+$/g, "") || "//";
+  } else if (/^[A-Za-z]:\/+$/.test(normalized)) {
+    normalized = `${normalized[0]}:/`;
+  } else if (normalized !== "/") {
+    normalized = normalized.replace(/\/+$/g, "");
+  }
+  return normalized.toLowerCase();
 }
 
 function sourceDirectory(path) {
@@ -114,21 +125,89 @@ export function resolveOrganizationSeason(row) {
   };
 }
 
+const SUBTITLE_FLAG_SUFFIX_RX = /\.(forced|default|sdh)$/i;
+const SUBTITLE_LANG_SUFFIX_RX = /\.[a-z]{2,3}(?:-[a-z]{2})?$/i;
+const TARGET_COLLISION_CONFLICT_CODES = new Set([
+  "target-exists",
+  "duplicate-target",
+  "skipped-target",
+  "suffix-target",
+  "target-unavailable",
+]);
+
+function splitSubtitlePathParts(filePath) {
+  const normalized = String(filePath ?? "").replace(/\\/g, "/");
+  const slash = normalized.lastIndexOf("/");
+  const directory = slash >= 0 ? normalized.slice(0, slash + 1) : "";
+  const filename = slash >= 0 ? normalized.slice(slash + 1) : normalized;
+  const extension = extensionOf(filename);
+  const extSuffix = extension ? `.${extension}` : "";
+  let remaining = extension ? filename.slice(0, -extSuffix.length) : filename;
+  let tail = "";
+  while (true) {
+    const flagMatch = remaining.match(SUBTITLE_FLAG_SUFFIX_RX);
+    if (!flagMatch) break;
+    tail = flagMatch[0] + tail;
+    remaining = remaining.slice(0, -flagMatch[0].length);
+  }
+  const langMatch = remaining.match(SUBTITLE_LANG_SUFFIX_RX);
+  if (langMatch) {
+    tail = langMatch[0] + tail;
+    remaining = remaining.slice(0, -langMatch[0].length);
+  }
+  if (!remaining.trim()) {
+    const stem = extension ? filename.slice(0, -extSuffix.length) : filename;
+    return { directory, base: stem, tail: extSuffix };
+  }
+  return { directory, base: remaining, tail: `${tail}${extSuffix}` };
+}
+
+function subtitleNameForVideo(videoName, subtitle) {
+  const videoStem = stemOf(videoName);
+  const extension = extensionOf(subtitle.sourceName || subtitle.sourcePath);
+  const language = String(subtitle.language || "und").trim() || "und";
+  const flags = String(subtitle.flags || "").trim();
+  const suffix = [language, flags].filter(Boolean).join(".");
+  return extension
+    ? `${videoStem}.${suffix}.${extension}`
+    : `${videoStem}.${suffix}`;
+}
+
+function syncSubtitlesToVideoTarget(row) {
+  const destination = sourceDirectory(row.proposedPath);
+  for (const subtitle of row.subtitlePlans) {
+    const nextName = subtitleNameForVideo(row.proposedName, subtitle);
+    const nextPath = joinPath(destination, nextName);
+    subtitle.proposedName = nextName;
+    subtitle.proposedPath = nextPath;
+    subtitle.action = classifyOrganizationPlanAction(
+      subtitle.sourcePath,
+      subtitle.proposedPath,
+      subtitle.sourceName,
+      subtitle.proposedName,
+    );
+  }
+}
+
 function subtitlePlans(row, destination, proposedName) {
-  const videoStem = stemOf(proposedName);
   return (Array.isArray(row?.subtitleSidecars) ? row.subtitleSidecars : []).map(
     (subtitle) => {
-      const extension = extensionOf(subtitle.original || subtitle.fullPath);
       const language = String(subtitle.language || "und").trim() || "und";
       const flags = String(subtitle.flags || "").trim();
-      const suffix = [language, flags].filter(Boolean).join(".");
-      const proposedSubtitleName = `${videoStem}.${suffix}.${extension}`;
+      const proposedSubtitleName = subtitleNameForVideo(proposedName, {
+        sourceName: subtitle.original,
+        sourcePath: subtitle.fullPath,
+        language,
+        flags,
+      });
       const proposedPath = joinPath(destination, proposedSubtitleName);
       return {
         sourcePath: subtitle.fullPath,
         sourceName: subtitle.original,
         proposedName: proposedSubtitleName,
         proposedPath,
+        language,
+        flags,
         action: classifyOrganizationPlanAction(
           subtitle.fullPath,
           proposedPath,
@@ -141,7 +220,11 @@ function subtitlePlans(row, destination, proposedName) {
   );
 }
 
-function suffixedOrganizationPath(path, index) {
+function suffixedOrganizationPath(path, index, kind = "video") {
+  if (kind === "subtitle") {
+    const { directory, base, tail } = splitSubtitlePathParts(path);
+    return `${directory}${base} (${index})${tail}`;
+  }
   const normalized = String(path ?? "").replace(/\\/g, "/");
   const slash = normalized.lastIndexOf("/");
   const directory = slash >= 0 ? normalized.slice(0, slash + 1) : "";
@@ -151,6 +234,56 @@ function suffixedOrganizationPath(path, index) {
     ? filename.slice(0, -(extension.length + 1))
     : filename;
   return `${directory}${stem} (${index})${extension ? `.${extension}` : ""}`;
+}
+
+function nextAvailableSuffixedPath(filePath, reserved, kind = "video") {
+  for (let index = 2; index < 10000; index += 1) {
+    const candidate = suffixedOrganizationPath(filePath, index, kind);
+    if (!reserved.has(normalizeOrganizationPath(candidate))) {
+      return candidate;
+    }
+  }
+  return suffixedOrganizationPath(filePath, 10000, kind);
+}
+
+function recomputeOrganizationPlanCounts(planRows, extraBlocking = false) {
+  for (const row of planRows) {
+    if (row.action === "blocked" || row.action === "skipped") {
+      for (const subtitle of row.subtitlePlans) {
+        subtitle.action = row.action;
+      }
+    }
+  }
+  const subtitleItems = planRows.flatMap((row) => row.subtitlePlans);
+  const subtitleCount = (action) =>
+    subtitleItems.filter((subtitle) => subtitle.action === action).length;
+  const counts = {
+    total: planRows.length,
+    rename: planRows.filter((row) => row.action === "rename").length,
+    move: planRows.filter((row) => row.action === "move").length,
+    renameAndMove: planRows.filter((row) => row.action === "rename-and-move")
+      .length,
+    unchanged: planRows.filter((row) => row.action === "unchanged").length,
+    skipped: planRows.filter((row) => row.action === "skipped").length,
+    blocked: planRows.filter((row) => row.action === "blocked").length,
+    subtitleRename: subtitleCount("rename"),
+    subtitleMove: subtitleCount("move"),
+    subtitleRenameAndMove: subtitleCount("rename-and-move"),
+    subtitleUnchanged: subtitleCount("unchanged"),
+    actionable: 0,
+  };
+  counts.actionable =
+    counts.rename +
+    counts.move +
+    counts.renameAndMove +
+    counts.subtitleRename +
+    counts.subtitleMove +
+    counts.subtitleRenameAndMove;
+  return {
+    rows: planRows,
+    counts,
+    hasBlockingConflicts: counts.blocked > 0 || Boolean(extraBlocking),
+  };
 }
 
 function setRowTarget(row, target) {
@@ -276,87 +409,345 @@ export function buildLibraryOrganizationPlan(options) {
       };
     });
 
-  const byTarget = new Map();
-  for (const row of planRows) {
-    if (row.action === "blocked") continue;
-    const key = normalizeOrganizationPath(row.proposedPath);
-    if (!byTarget.has(key)) byTarget.set(key, []);
-    byTarget.get(key).push(row);
-    for (const subtitle of row.subtitlePlans) {
-      const subtitleKey = normalizeOrganizationPath(subtitle.proposedPath);
-      if (!byTarget.has(subtitleKey)) byTarget.set(subtitleKey, []);
-      byTarget.get(subtitleKey).push({ row, subtitle });
+  const collisionMessage =
+    "Multiple selected files resolve to the same complete target path.";
+  if (conflictBehavior === "suffix") {
+    const reserved = new Set();
+    const videosByTarget = new Map();
+    for (const row of planRows) {
+      if (row.action === "blocked") continue;
+      const videoKey = normalizeOrganizationPath(row.proposedPath);
+      if (videoKey) reserved.add(videoKey);
+      if (!videosByTarget.has(videoKey)) videosByTarget.set(videoKey, []);
+      videosByTarget.get(videoKey).push(row);
+      for (const subtitle of row.subtitlePlans) {
+        const subKey = normalizeOrganizationPath(subtitle.proposedPath);
+        if (subKey) reserved.add(subKey);
+      }
+    }
+    for (const entries of videosByTarget.values()) {
+      if (entries.length < 2) continue;
+      entries.forEach((row, index) => {
+        if (index === 0) return;
+        const target = nextAvailableSuffixedPath(
+          row.proposedPath,
+          reserved,
+          "video",
+        );
+        reserved.add(normalizeOrganizationPath(target));
+        setRowTarget(row, target);
+        row.action = classifyOrganizationPlanAction(
+          row.sourcePath,
+          row.proposedPath,
+          row.sourceName,
+          row.proposedName,
+        );
+        syncSubtitlesToVideoTarget(row);
+      });
+    }
+    const subtitleReserved = new Set();
+    const subtitlesByTarget = new Map();
+    for (const row of planRows) {
+      if (row.action === "blocked") continue;
+      const videoKey = normalizeOrganizationPath(row.proposedPath);
+      if (videoKey) subtitleReserved.add(videoKey);
+      for (const subtitle of row.subtitlePlans) {
+        const subKey = normalizeOrganizationPath(subtitle.proposedPath);
+        if (subKey) subtitleReserved.add(subKey);
+        if (!subtitlesByTarget.has(subKey)) subtitlesByTarget.set(subKey, []);
+        subtitlesByTarget.get(subKey).push({ row, subtitle });
+      }
+    }
+    for (const entries of subtitlesByTarget.values()) {
+      if (entries.length < 2) continue;
+      entries.forEach((entry, index) => {
+        if (index === 0) return;
+        const target = nextAvailableSuffixedPath(
+          entry.subtitle.proposedPath,
+          subtitleReserved,
+          "subtitle",
+        );
+        subtitleReserved.add(normalizeOrganizationPath(target));
+        entry.subtitle.proposedPath = target;
+        entry.subtitle.proposedName =
+          String(target).replace(/\\/g, "/").split("/").pop() ||
+          entry.subtitle.proposedName;
+        entry.subtitle.action = classifyOrganizationPlanAction(
+          entry.subtitle.sourcePath,
+          entry.subtitle.proposedPath,
+          entry.subtitle.sourceName,
+          entry.subtitle.proposedName,
+        );
+      });
+    }
+  } else {
+    const byTarget = new Map();
+    for (const row of planRows) {
+      if (row.action === "blocked") continue;
+      const key = normalizeOrganizationPath(row.proposedPath);
+      if (!byTarget.has(key)) byTarget.set(key, []);
+      byTarget.get(key).push(row);
+      for (const subtitle of row.subtitlePlans) {
+        const subtitleKey = normalizeOrganizationPath(subtitle.proposedPath);
+        if (!byTarget.has(subtitleKey)) byTarget.set(subtitleKey, []);
+        byTarget.get(subtitleKey).push({ row, subtitle });
+      }
+    }
+    for (const entries of byTarget.values()) {
+      if (entries.length < 2) continue;
+      entries.forEach((entry, index) => {
+        const row = entry.row || entry;
+        if (conflictBehavior === "stop") {
+          if (!row.conflicts.includes(collisionMessage)) {
+            row.conflicts.push(collisionMessage);
+          }
+          row.action = "blocked";
+          if (
+            entry.subtitle &&
+            !entry.subtitle.conflicts.includes(collisionMessage)
+          ) {
+            entry.subtitle.conflicts.push(collisionMessage);
+          }
+          return;
+        }
+        if (index === 0) return;
+        if (row.action !== "blocked") {
+          row.action = "skipped";
+        }
+        const skipMessage = `${collisionMessage} This file will be skipped.`;
+        if (!row.conflicts.includes(skipMessage)) {
+          row.conflicts.push(skipMessage);
+        }
+      });
     }
   }
-  for (const entries of byTarget.values()) {
-    if (entries.length < 2) continue;
-    entries.forEach((entry, index) => {
-      const row = entry.row || entry;
-      const message =
-        "Multiple selected files resolve to the same complete target path.";
-      if (conflictBehavior === "stop") {
-        if (!row.conflicts.includes(message)) row.conflicts.push(message);
-        row.action = "blocked";
-        if (entry.subtitle && !entry.subtitle.conflicts.includes(message))
-          entry.subtitle.conflicts.push(message);
-        return;
+
+  return recomputeOrganizationPlanCounts(planRows);
+}
+
+export function collectInspectableOrganizationCandidates(plan) {
+  const rows = Array.isArray(plan?.rows) ? plan.rows : [];
+  const validPath = (value) => {
+    const trimmed = String(value ?? "").trim();
+    return Boolean(trimmed && trimmed !== ".");
+  };
+  return rows.flatMap((row) => {
+    if (!row || row.action === "blocked" || row.action === "skipped") {
+      return [];
+    }
+    const candidates = [];
+    if (validPath(row.sourcePath) && validPath(row.proposedPath)) {
+      candidates.push({
+        sourcePath: row.sourcePath,
+        targetPath: row.proposedPath,
+        kind: "video",
+      });
+    }
+    for (const subtitle of Array.isArray(row.subtitlePlans)
+      ? row.subtitlePlans
+      : []) {
+      if (
+        !subtitle ||
+        subtitle.action === "blocked" ||
+        subtitle.action === "skipped"
+      ) {
+        continue;
       }
-      if (index === 0) return;
-      if (conflictBehavior === "skip") {
-        row.action = "skipped";
-        if (!row.conflicts.includes(`${message} This file will be skipped.`))
-          row.conflicts.push(`${message} This file will be skipped.`);
-        return;
+      if (validPath(subtitle.sourcePath) && validPath(subtitle.proposedPath)) {
+        candidates.push({
+          sourcePath: subtitle.sourcePath,
+          targetPath: subtitle.proposedPath,
+          kind: "subtitle",
+        });
       }
-      if (conflictBehavior === "suffix") {
-        const target = suffixedOrganizationPath(
-          entry.subtitle?.proposedPath || row.proposedPath,
-          index + 1,
-        );
-        if (entry.subtitle) {
-          entry.subtitle.proposedPath = target;
-          entry.subtitle.proposedName = target
-            .replace(/\\/g, "/")
-            .split("/")
-            .pop();
-        } else {
-          setRowTarget(row, target);
+    }
+    return candidates;
+  });
+}
+
+export function applyOrganizationPlanInspection(
+  plan,
+  inspection,
+  options = {},
+) {
+  const isReinspection = Boolean(options?.isReinspection);
+  const nextRows = (Array.isArray(plan?.rows) ? plan.rows : []).map((row) => ({
+    ...row,
+    conflicts: Array.isArray(row.conflicts) ? [...row.conflicts] : [],
+    subtitlePlans: (Array.isArray(row.subtitlePlans)
+      ? row.subtitlePlans
+      : []
+    ).map((subtitle) => ({
+      ...subtitle,
+      conflicts: Array.isArray(subtitle.conflicts)
+        ? [...subtitle.conflicts]
+        : [],
+    })),
+  }));
+
+  const conflictsBySource = new Map();
+  for (const conflict of Array.isArray(inspection?.conflicts)
+    ? inspection.conflicts
+    : []) {
+    const key = normalizeOrganizationPath(conflict?.sourcePath);
+    if (!key) continue;
+    const list = conflictsBySource.get(key) || [];
+    list.push(conflict);
+    conflictsBySource.set(key, list);
+  }
+
+  let needsReinspection = false;
+  let incompleteReinspection = false;
+
+  for (const row of nextRows) {
+    let hasBlocking =
+      row.action === "blocked" ||
+      row.subtitlePlans.some((subtitle) => subtitle.action === "blocked");
+    let hasSkip = row.action === "skipped";
+    let videoRetargeted = false;
+
+    const rowKey = normalizeOrganizationPath(row.sourcePath);
+    for (const conflict of conflictsBySource.get(rowKey) || []) {
+      if (conflict.code === "suffix-target" && conflict.suggestedTarget) {
+        if (!hasBlocking) {
+          setRowTarget(row, conflict.suggestedTarget);
           row.action = classifyOrganizationPlanAction(
             row.sourcePath,
             row.proposedPath,
             row.sourceName,
             row.proposedName,
           );
+          videoRetargeted = true;
+          if (isReinspection) {
+            incompleteReinspection = true;
+            hasBlocking = true;
+            const msg =
+              "Final destination safety could not be verified after suffix adjustment; review and resolve conflicts manually.";
+            if (!row.conflicts.includes(msg)) row.conflicts.push(msg);
+          }
         }
-        return;
+      } else if (conflict.code === "skipped-target") {
+        hasSkip = true;
+        if (!row.conflicts.includes(conflict.message)) {
+          row.conflicts.push(conflict.message);
+        }
+      } else {
+        hasBlocking = true;
+        if (!row.conflicts.includes(conflict.message)) {
+          row.conflicts.push(conflict.message);
+        }
       }
-    });
+    }
+
+    if (videoRetargeted && row.subtitlePlans.length > 0) {
+      syncSubtitlesToVideoTarget(row);
+      if (!hasBlocking) {
+        const obsoleteMessages = new Set();
+        for (const subtitle of row.subtitlePlans) {
+          const subKey = normalizeOrganizationPath(subtitle.sourcePath);
+          for (const conflict of conflictsBySource.get(subKey) || []) {
+            if (TARGET_COLLISION_CONFLICT_CODES.has(conflict.code)) {
+              obsoleteMessages.add(conflict.message);
+            }
+          }
+        }
+        if (obsoleteMessages.size > 0) {
+          row.conflicts = row.conflicts.filter(
+            (msg) => !obsoleteMessages.has(msg),
+          );
+        }
+      }
+    }
+
+    for (const subtitle of row.subtitlePlans) {
+      const subtitleKey = normalizeOrganizationPath(subtitle.sourcePath);
+      const subtitleConflicts = conflictsBySource.get(subtitleKey) || [];
+      if (videoRetargeted) {
+        subtitle.conflicts = subtitle.conflicts.filter(
+          (msg) =>
+            !subtitleConflicts.some(
+              (conflict) =>
+                TARGET_COLLISION_CONFLICT_CODES.has(conflict.code) &&
+                conflict.message === msg,
+            ),
+        );
+      }
+      for (const conflict of subtitleConflicts) {
+        if (
+          videoRetargeted &&
+          TARGET_COLLISION_CONFLICT_CODES.has(conflict.code)
+        ) {
+          continue;
+        }
+        if (conflict.code === "suffix-target" && conflict.suggestedTarget) {
+          if (!hasBlocking) {
+            subtitle.proposedPath = conflict.suggestedTarget;
+            subtitle.proposedName =
+              String(conflict.suggestedTarget)
+                .replace(/\\/g, "/")
+                .split("/")
+                .pop() || subtitle.proposedName;
+            subtitle.action = classifyOrganizationPlanAction(
+              subtitle.sourcePath,
+              subtitle.proposedPath,
+              subtitle.sourceName,
+              subtitle.proposedName,
+            );
+            if (isReinspection) {
+              incompleteReinspection = true;
+              hasBlocking = true;
+              const msg =
+                "Final destination safety could not be verified after suffix adjustment; review and resolve conflicts manually.";
+              if (!subtitle.conflicts.includes(msg)) {
+                subtitle.conflicts.push(msg);
+              }
+              if (!row.conflicts.includes(msg)) {
+                row.conflicts.push(msg);
+              }
+            }
+          }
+        } else if (conflict.code === "skipped-target") {
+          hasSkip = true;
+          if (!subtitle.conflicts.includes(conflict.message)) {
+            subtitle.conflicts.push(conflict.message);
+          }
+          if (!row.conflicts.includes(conflict.message)) {
+            row.conflicts.push(conflict.message);
+          }
+        } else {
+          hasBlocking = true;
+          if (!subtitle.conflicts.includes(conflict.message)) {
+            subtitle.conflicts.push(conflict.message);
+          }
+          if (!row.conflicts.includes(conflict.message)) {
+            row.conflicts.push(conflict.message);
+          }
+        }
+      }
+    }
+
+    if (
+      !hasBlocking &&
+      !isReinspection &&
+      videoRetargeted &&
+      row.subtitlePlans.length > 0
+    ) {
+      needsReinspection = true;
+    }
+
+    if (hasBlocking) {
+      row.action = "blocked";
+    } else if (hasSkip) {
+      row.action = "skipped";
+    }
   }
 
-  const subtitleItems = planRows.flatMap((row) => row.subtitlePlans);
-  const subtitleCount = (action) =>
-    subtitleItems.filter((subtitle) => subtitle.action === action).length;
-  const counts = {
-    total: planRows.length,
-    rename: planRows.filter((row) => row.action === "rename").length,
-    move: planRows.filter((row) => row.action === "move").length,
-    renameAndMove: planRows.filter((row) => row.action === "rename-and-move")
-      .length,
-    unchanged: planRows.filter((row) => row.action === "unchanged").length,
-    skipped: planRows.filter((row) => row.action === "skipped").length,
-    blocked: planRows.filter((row) => row.action === "blocked").length,
-    subtitleRename: subtitleCount("rename"),
-    subtitleMove: subtitleCount("move"),
-    subtitleRenameAndMove: subtitleCount("rename-and-move"),
-    subtitleUnchanged: subtitleCount("unchanged"),
-    actionable: 0,
+  const nextPlan = recomputeOrganizationPlanCounts(
+    nextRows,
+    inspection?.safe === false || (isReinspection && incompleteReinspection),
+  );
+  return {
+    plan: nextPlan,
+    needsReinspection: !isReinspection && needsReinspection,
   };
-  counts.actionable =
-    counts.rename +
-    counts.move +
-    counts.renameAndMove +
-    counts.subtitleRename +
-    counts.subtitleMove +
-    counts.subtitleRenameAndMove;
-  return { rows: planRows, counts, hasBlockingConflicts: counts.blocked > 0 };
 }

@@ -97,6 +97,7 @@ import {
   applyDetectedSubtitlePreference,
   folderOrganizationTemplateError,
   hasPendingFolderOrganization,
+  hasWatchedFolderContentsChanged,
   mergeFolderRows,
   renderOrganizedDestination,
   isEmptySubtitleFolderError,
@@ -147,8 +148,9 @@ import {
 } from "./utils/libraryPreview.js";
 
 import {
+  applyOrganizationPlanInspection,
   buildLibraryOrganizationPlan,
-  classifyOrganizationPlanAction,
+  collectInspectableOrganizationCandidates,
   type LibraryOrganizationPlan,
 } from "./utils/libraryOrganizationPlan.js";
 type Config = {
@@ -879,6 +881,7 @@ export default function App() {
     ImportedRowBaseline
   > | null>(null);
   const detectedSubtitlesIgnoredRef = useRef(false);
+  const detectedSubtitleFallbackLanguageRef = useRef("");
   const manualTitleRef = useRef(false);
   const workspaceSessionRef = useRef(0);
   const folderRefreshPendingRef = useRef(false);
@@ -1041,7 +1044,8 @@ export default function App() {
     Boolean(sidebarMetadataApplying) ||
     episodeTitlesLoading ||
     mismatchOpen ||
-    renameConfirmOpen;
+    renameConfirmOpen ||
+    subtitleLanguageOpen;
   const libraryRefreshBlocked =
     busy ||
     fileOpRunning ||
@@ -2287,6 +2291,7 @@ export default function App() {
       manualTitleRef.current && Boolean(providerTitleBeforeImport.trim());
     if (!preserveDetectedSubtitlePreference) {
       detectedSubtitlesIgnoredRef.current = false;
+      detectedSubtitleFallbackLanguageRef.current = "";
     }
 
     setFolderWatchActive(Boolean(result.watchFolder));
@@ -2461,6 +2466,8 @@ export default function App() {
       folderRefreshActiveRunIdRef.current = 0;
       folderRefreshRunIdRef.current += 1;
       setManualFolderRefreshing(false);
+      resetSubtitleDialogState();
+      detectedSubtitleFallbackLanguageRef.current = "";
       await resetLibraryPreviewWorkspace(nextSession);
       await clearOrganizationUndoForWorkspaceSwitch();
       if (nextSession !== workspaceSessionRef.current) return;
@@ -2525,6 +2532,12 @@ export default function App() {
       playErrorSound();
     }
   }
+  function resetSubtitleDialogState() {
+    setSubtitleLanguageOpen(false);
+    setPendingSubtitleRows(null);
+    setPendingSubtitleContext(null);
+    setSubtitlePreviewSnapshot(null);
+  }
   function closeSubtitleDialog() {
     if (subtitleDialogMode === "selected" && subtitlePreviewSnapshot) {
       setRows(subtitlePreviewSnapshot.rows);
@@ -2543,6 +2556,7 @@ export default function App() {
   function ignoreDetectedSubtitles() {
     if (subtitleDialogMode !== "detected") return;
     detectedSubtitlesIgnoredRef.current = true;
+    detectedSubtitleFallbackLanguageRef.current = "";
     if (libraryPreviewActive) setLibrarySubtitleState("ignored");
     setRows((current) => applyDetectedSubtitlePreference(current, true));
     closeSubtitleDialog();
@@ -2551,6 +2565,7 @@ export default function App() {
   function keepDetectedSubtitles() {
     if (subtitleDialogMode !== "detected") return;
     detectedSubtitlesIgnoredRef.current = false;
+    detectedSubtitleFallbackLanguageRef.current = "";
     if (libraryPreviewActive) setLibrarySubtitleState("resolved");
     closeSubtitleDialog();
     setStatus(
@@ -2605,6 +2620,11 @@ export default function App() {
         );
         setRows(Array.isArray(preview) ? preview : localizedRows);
       }
+      if (!subtitleOnly && subtitleDialogMode === "detected") {
+        detectedSubtitlesIgnoredRef.current = false;
+        detectedSubtitleFallbackLanguageRef.current =
+          language && language !== "und" ? language : "";
+      }
       if (!subtitleOnly && libraryPreviewActive) {
         setLibrarySubtitleState("resolved");
       }
@@ -2630,10 +2650,19 @@ export default function App() {
     if (expectedSession !== workspaceSessionRef.current) return;
     const evidence = Array.isArray(preview.evidence) ? preview.evidence : [];
     const result = preview.scanResult;
-    const enriched = enrichLibraryRows(
+    const rawEnriched = enrichLibraryRows(
       result.rows || [],
       evidence,
     ) as FilenameRow[];
+    const enriched =
+      preserveSubtitleDecision &&
+      !detectedSubtitlesIgnoredRef.current &&
+      detectedSubtitleFallbackLanguageRef.current
+        ? (applySubtitleLanguage(
+            rawEnriched,
+            detectedSubtitleFallbackLanguageRef.current,
+          ) as FilenameRow[])
+        : rawEnriched;
     await applyFolderResult(
       { ...result, rows: enriched, watchFolder: false },
       preserveSubtitleDecision,
@@ -2718,7 +2747,7 @@ export default function App() {
     const selectedPreview = buildSelectedLibraryPreview(
       libraryReviewPreview,
       selectedPaths,
-      detectedSubtitlesIgnoredRef.current,
+      false,
     ) as LibraryScanPreview;
     if (!selectedPreview.scanResult.rows.length) return;
     const nextSession = ++workspaceSessionRef.current;
@@ -2729,6 +2758,8 @@ export default function App() {
     libraryRefreshActiveRunIdRef.current = 0;
     libraryRefreshRunIdRef.current += 1;
     setManualFolderRefreshing(false);
+    resetSubtitleDialogState();
+    detectedSubtitleFallbackLanguageRef.current = "";
     librarySelectedPathsRef.current = selectedPreview.scanResult.rows.map(
       (row) => row.fullPath,
     );
@@ -2768,11 +2799,13 @@ export default function App() {
   async function previewLibraryOrganizationPlan() {
     if (!libraryPreviewActive || !libraryPreviewRoot || organizationPlanLoading)
       return;
+    const session = workspaceSessionRef.current;
+    const targetRoot = libraryPreviewRoot;
     setOrganizationPlanLoading(true);
     setStatus("Checking filenames and destination folders...");
     try {
-      const plan = buildLibraryOrganizationPlan({
-        root: libraryPreviewRoot,
+      const initialPlan = buildLibraryOrganizationPlan({
+        root: targetRoot,
         rows,
         title: title || "Series Title",
         provider: provider.name,
@@ -2783,125 +2816,41 @@ export default function App() {
         quotes,
         conflictBehavior: settings.renameConflictBehavior,
       }) as LibraryOrganizationPlan;
-      const candidates = plan.rows.flatMap((row) =>
-        row.action === "skipped"
-          ? []
-          : [
-              {
-                sourcePath: row.sourcePath,
-                targetPath: row.proposedPath,
-                kind: "video",
-              },
-              ...row.subtitlePlans.map((subtitle) => ({
-                sourcePath: subtitle.sourcePath,
-                targetPath: subtitle.proposedPath,
-                kind: "subtitle",
-              })),
-            ],
-      );
-      const inspection = await api.inspectLibraryOrganizationPlan(
-        libraryPreviewRoot,
-        candidates,
-        settings.renameConflictBehavior,
-      );
-      const conflictsBySource = new Map<string, typeof inspection.conflicts>();
-      for (const conflict of inspection?.conflicts || []) {
-        const key = String(conflict.sourcePath || "")
-          .replace(/\\/g, "/")
-          .toLowerCase();
-        const list = conflictsBySource.get(key) || [];
-        list.push(conflict);
-        conflictsBySource.set(key, list);
+      const candidates = collectInspectableOrganizationCandidates(initialPlan);
+      const inspection = candidates.length
+        ? await api.inspectLibraryOrganizationPlan(
+            targetRoot,
+            candidates,
+            settings.renameConflictBehavior,
+          )
+        : {
+            root: targetRoot,
+            conflicts: [],
+            safe: !initialPlan.hasBlockingConflicts,
+          };
+      if (session !== workspaceSessionRef.current) return;
+      let outcome = applyOrganizationPlanInspection(initialPlan, inspection);
+      if (outcome.needsReinspection) {
+        const reinspectCandidates = collectInspectableOrganizationCandidates(
+          outcome.plan,
+        );
+        const reinspection = reinspectCandidates.length
+          ? await api.inspectLibraryOrganizationPlan(
+              targetRoot,
+              reinspectCandidates,
+              settings.renameConflictBehavior,
+            )
+          : {
+              root: targetRoot,
+              conflicts: [],
+              safe: !outcome.plan.hasBlockingConflicts,
+            };
+        if (session !== workspaceSessionRef.current) return;
+        outcome = applyOrganizationPlanInspection(outcome.plan, reinspection, {
+          isReinspection: true,
+        });
       }
-      for (const row of plan.rows) {
-        const rowKey = row.sourcePath.replace(/\\/g, "/").toLowerCase();
-        for (const conflict of conflictsBySource.get(rowKey) || []) {
-          if (conflict.code === "suffix-target" && conflict.suggestedTarget) {
-            row.proposedPath = conflict.suggestedTarget;
-            row.proposedName =
-              conflict.suggestedTarget.replace(/\\/g, "/").split("/").pop() ||
-              row.proposedName;
-            row.action = classifyOrganizationPlanAction(
-              row.sourcePath,
-              row.proposedPath,
-              row.sourceName,
-              row.proposedName,
-            );
-          } else if (conflict.code === "skipped-target") {
-            row.action = "skipped";
-            if (!row.conflicts.includes(conflict.message))
-              row.conflicts.push(conflict.message);
-          } else if (!row.conflicts.includes(conflict.message))
-            row.conflicts.push(conflict.message);
-        }
-        for (const subtitle of row.subtitlePlans) {
-          const subtitleKey = subtitle.sourcePath
-            .replace(/\\/g, "/")
-            .toLowerCase();
-          for (const conflict of conflictsBySource.get(subtitleKey) || []) {
-            if (conflict.code === "suffix-target" && conflict.suggestedTarget) {
-              subtitle.proposedPath = conflict.suggestedTarget;
-              subtitle.proposedName =
-                conflict.suggestedTarget.replace(/\\/g, "/").split("/").pop() ||
-                subtitle.proposedName;
-              subtitle.action = classifyOrganizationPlanAction(
-                subtitle.sourcePath,
-                subtitle.proposedPath,
-                subtitle.sourceName,
-                subtitle.proposedName,
-              );
-            } else if (conflict.code === "skipped-target") {
-              row.action = "skipped";
-              subtitle.action = "skipped";
-              if (!subtitle.conflicts.includes(conflict.message))
-                subtitle.conflicts.push(conflict.message);
-              if (!row.conflicts.includes(conflict.message))
-                row.conflicts.push(conflict.message);
-            } else {
-              if (!subtitle.conflicts.includes(conflict.message))
-                subtitle.conflicts.push(conflict.message);
-              if (!row.conflicts.includes(conflict.message))
-                row.conflicts.push(conflict.message);
-            }
-          }
-        }
-        if (row.conflicts.length && row.action !== "skipped")
-          row.action = "blocked";
-        if (row.action === "blocked" || row.action === "skipped") {
-          for (const subtitle of row.subtitlePlans)
-            subtitle.action = row.action;
-        }
-      }
-      const subtitleItems = plan.rows.flatMap((row) => row.subtitlePlans);
-      const subtitleCount = (
-        action: "rename" | "move" | "rename-and-move" | "unchanged",
-      ) =>
-        subtitleItems.filter((subtitle) => subtitle.action === action).length;
-      const counts = {
-        total: plan.rows.length,
-        rename: plan.rows.filter((row) => row.action === "rename").length,
-        move: plan.rows.filter((row) => row.action === "move").length,
-        renameAndMove: plan.rows.filter(
-          (row) => row.action === "rename-and-move",
-        ).length,
-        unchanged: plan.rows.filter((row) => row.action === "unchanged").length,
-        skipped: plan.rows.filter((row) => row.action === "skipped").length,
-        blocked: plan.rows.filter((row) => row.action === "blocked").length,
-        subtitleRename: subtitleCount("rename"),
-        subtitleMove: subtitleCount("move"),
-        subtitleRenameAndMove: subtitleCount("rename-and-move"),
-        subtitleUnchanged: subtitleCount("unchanged"),
-        actionable: 0,
-      };
-      counts.actionable =
-        counts.rename +
-        counts.move +
-        counts.renameAndMove +
-        counts.subtitleRename +
-        counts.subtitleMove +
-        counts.subtitleRenameAndMove;
-      plan.counts = counts;
-      plan.hasBlockingConflicts = plan.counts.blocked > 0;
+      const plan = outcome.plan;
       setOrganizationPlan(plan);
       setOrganizationPlanOpen(true);
       const videoActionable =
@@ -2912,7 +2861,9 @@ export default function App() {
         plan.counts.subtitleRenameAndMove;
       setStatus(
         plan.hasBlockingConflicts
-          ? `${plan.counts.blocked} video file${plan.counts.blocked === 1 ? " is" : "s are"} blocked and need attention.`
+          ? plan.counts.blocked > 0
+            ? `${plan.counts.blocked} video file${plan.counts.blocked === 1 ? " is" : "s are"} blocked and need attention.`
+            : "Final destination safety could not be verified. Review conflicts before continuing."
           : plan.counts.actionable === 0
             ? "No video or subtitle filename or folder changes are needed."
             : videoActionable === 0
@@ -2922,12 +2873,14 @@ export default function App() {
                 : `${videoActionable} video and ${subtitleActionable} subtitle change${videoActionable + subtitleActionable === 1 ? " is" : "s are"} ready for review.`,
       );
     } catch (error) {
+      if (session !== workspaceSessionRef.current) return;
       setStatus(`File review failed: ${cleanStatusError(error)}`);
       playErrorSound();
     } finally {
       setOrganizationPlanLoading(false);
     }
   }
+
   function organizationCandidates(plan: LibraryOrganizationPlan) {
     return plan.rows.flatMap((row) => {
       if (row.action === "blocked" || row.action === "skipped") return [];
@@ -3267,6 +3220,7 @@ export default function App() {
         snapshotSelectedPaths,
         snapshotSelectedFolders,
         snapshotSubtitlesIgnored,
+        detectedSubtitleFallbackLanguageRef.current,
       ) as LibraryScanPreview;
       const snapshotRowKeys = new Set(
         snapshotRows.map((row) => normalizeLibraryPath(row.fullPath)),
@@ -3282,8 +3236,15 @@ export default function App() {
       libraryEvidenceRef.current = selectedPreview.evidence || [];
       librarySelectedPathsRef.current = mergedRows.map((row) => row.fullPath);
 
-      const nextMatched = selectedPreview.scanResult.subtitleMatched || 0;
-      const nextUnmatched = selectedPreview.scanResult.subtitleUnmatched || 0;
+      const nextMatched = snapshotSubtitlesIgnored
+        ? 0
+        : mergedRows.reduce(
+            (total, item) => total + (item.subtitleSidecars?.length || 0),
+            0,
+          );
+      const nextUnmatched = snapshotSubtitlesIgnored
+        ? 0
+        : selectedPreview.scanResult.subtitleUnmatched || 0;
       setLibrarySummary({
         ...selectedPreview.summary,
         directoriesScanned: sourceFolderCount(selectedPreview.evidence),
@@ -3294,8 +3255,8 @@ export default function App() {
         snapshotSubtitlesIgnored
           ? "ignored"
           : nextMatched > 0
-            ? current === "none"
-              ? "pending"
+            ? current === "none" || current === "pending"
+              ? "resolved"
               : current
             : "none",
       );
@@ -3508,6 +3469,8 @@ export default function App() {
       folderRefreshActiveRunIdRef.current = 0;
       folderRefreshRunIdRef.current += 1;
       setManualFolderRefreshing(false);
+      resetSubtitleDialogState();
+      detectedSubtitleFallbackLanguageRef.current = "";
       await resetLibraryPreviewWorkspace(nextSession);
       await clearOrganizationUndoForWorkspaceSwitch();
       if (nextSession !== workspaceSessionRef.current) return;
@@ -3536,6 +3499,8 @@ export default function App() {
       folderRefreshActiveRunIdRef.current = 0;
       folderRefreshRunIdRef.current += 1;
       setManualFolderRefreshing(false);
+      resetSubtitleDialogState();
+      detectedSubtitleFallbackLanguageRef.current = "";
       await resetLibraryPreviewWorkspace(nextSession);
       await clearOrganizationUndoForWorkspaceSwitch();
       if (nextSession !== workspaceSessionRef.current) return;
@@ -3603,27 +3568,15 @@ export default function App() {
         }),
       );
 
-      const currentFolderEntries = new Set(
-        rows.map(
-          (row) =>
-            `${row.fullPath.replace(/\\/g, "/").toLowerCase()}::${row.original}`,
-        ),
-      );
-      const scannedFolderEntries = new Set(
-        scannedRows.map(
-          (row) =>
-            `${row.fullPath.replace(/\\/g, "/").toLowerCase()}::${row.original}`,
-        ),
-      );
-      const folderContentsChanged =
-        currentFolderEntries.size !== scannedFolderEntries.size ||
-        [...scannedFolderEntries].some(
-          (entry) => !currentFolderEntries.has(entry),
-        );
-
       const mergedRows = applyDetectedSubtitlePreference(
-        mergeFolderRows(rows, scannedRows),
+        mergeFolderRows(rows, scannedRows, {
+          fallbackLanguage: detectedSubtitleFallbackLanguageRef.current,
+        }),
         detectedSubtitlesIgnoredRef.current,
+      );
+      const folderContentsChanged = hasWatchedFolderContentsChanged(
+        rows,
+        mergedRows,
       );
 
       if (!mergedRows.length) {
@@ -3714,7 +3667,7 @@ export default function App() {
             `Folder updated after returning to Rensaku: ${
               finalRows.length
             } video file${finalRows.length === 1 ? "" : "s"}.`,
-            renameActionMessage,
+            renameActionMessageRef.current,
           );
         }
       } else if (folderContentsChanged) {
@@ -3722,7 +3675,7 @@ export default function App() {
           `Folder updated automatically: ${finalRows.length} video file${
             finalRows.length === 1 ? "" : "s"
           }.`,
-          renameActionMessage,
+          renameActionMessageRef.current,
         );
       }
     } catch (error) {
@@ -3791,7 +3744,16 @@ export default function App() {
     }
   };
   windowFocusHandlerRef.current = () => {
-    if (!windowBlurredRef.current || !folderWatchActive) return;
+    if (!windowBlurredRef.current) return;
+    if (libraryPreviewActive && libraryPreviewRoot) {
+      windowBlurredRef.current = false;
+      libraryRefreshPendingRef.current = true;
+      if (!libraryRefreshBlockedRef.current) {
+        void refreshLibraryPreviewRef.current("automatic");
+      }
+      return;
+    }
+    if (!folderWatchActive) return;
     windowBlurredRef.current = false;
     folderRefreshPendingRef.current = true;
     if (!folderRefreshBlockedRef.current) {
@@ -3903,7 +3865,9 @@ export default function App() {
     setRowsBeforeRename(null);
     setVerifiedImportedSeason(null);
     setVerifiedImportedVerification(null);
+    resetSubtitleDialogState();
     detectedSubtitlesIgnoredRef.current = false;
+    detectedSubtitleFallbackLanguageRef.current = "";
     manualTitleRef.current = false;
     metadataSelectionRequestRef.current += 1;
     episodeLoadRequestRef.current += 1;
@@ -7187,7 +7151,7 @@ export default function App() {
         <LibraryReviewDialog
           open={libraryReviewOpen}
           preview={libraryReviewPreview}
-          subtitlesIgnored={detectedSubtitlesIgnoredRef.current}
+          subtitlesIgnored={false}
           onCancel={cancelLibraryReview}
           onLoad={(selectedPaths) => void confirmLibraryReview(selectedPaths)}
         />

@@ -5,16 +5,214 @@ export function normalizeFolderPath(value) {
     .toLowerCase();
 }
 
-export function mergeFolderRows(currentRows, scannedRows) {
+const VALID_SUBTITLE_LANG_RX = /^[a-z]{2,3}(?:-[a-z]{2})?$/i;
+
+function isConfirmedSubtitleLanguage(value) {
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  return (
+    Boolean(normalized) &&
+    normalized !== "und" &&
+    VALID_SUBTITLE_LANG_RX.test(normalized)
+  );
+}
+
+function normalizeMediaKey(value) {
+  const raw = String(value ?? "")
+    .trim()
+    .replace(/\\/g, "/");
+  if (!raw) return "";
+  const isUnc = /^\/\/[^/]/.test(raw);
+  const body = raw.slice(isUnc ? 2 : 0).replace(/\/+/g, "/");
+  let normalized = (isUnc ? "//" : "") + body;
+  if (isUnc) {
+    normalized = normalized.replace(/\/+$/g, "") || "//";
+  } else if (/^[A-Za-z]:\/+$/.test(normalized)) {
+    normalized = `${normalized[0]}:/`;
+  } else if (normalized !== "/") {
+    normalized = normalized.replace(/\/+$/g, "");
+  }
+  return normalized.toLowerCase();
+}
+
+function sameDirectory(leftDir, rightDir) {
+  const left = splitVolumeAndSegments(leftDir);
+  const right = splitVolumeAndSegments(rightDir);
+  if (left.volume.toLowerCase() !== right.volume.toLowerCase()) return false;
+  if (left.segments.length !== right.segments.length) return false;
+  const leftPosixRoot =
+    !left.volume &&
+    String(leftDir ?? "")
+      .trim()
+      .replace(/\\/g, "/")
+      .startsWith("/");
+  const rightPosixRoot =
+    !right.volume &&
+    String(rightDir ?? "")
+      .trim()
+      .replace(/\\/g, "/")
+      .startsWith("/");
+  if (leftPosixRoot !== rightPosixRoot) return false;
+  return left.segments.every(
+    (segment, index) =>
+      segment.toLowerCase() === right.segments[index].toLowerCase(),
+  );
+}
+
+function formatSubtitleSidecarName(videoName, language, flags, originalName) {
+  const base = String(videoName ?? "").replace(/\.[^.]+$/, "");
+  const extMatch = String(originalName ?? "").match(/(\.[^.]+)$/);
+  const ext = extMatch ? extMatch[1].toLowerCase() : ".srt";
+  const flagSuffix = flags ? `.${flags}` : "";
+  return `${base}.${language}${flagSuffix}${ext}`;
+}
+
+export function mergeRowSubtitleSidecars(
+  existingRow,
+  scannedRow,
+  options = {},
+) {
+  const fallbackRaw = String(options?.fallbackLanguage ?? "")
+    .trim()
+    .toLowerCase();
+  const fallbackLanguage = isConfirmedSubtitleLanguage(fallbackRaw)
+    ? fallbackRaw
+    : "";
+  const targetVideoName =
+    options?.videoName ||
+    existingRow?.newName ||
+    scannedRow?.newName ||
+    scannedRow?.original ||
+    "";
+  const videoDir = directoryFromFullPath(
+    scannedRow?.fullPath || existingRow?.fullPath || "",
+  );
+  const existingSidecars = Array.isArray(existingRow?.subtitleSidecars)
+    ? existingRow.subtitleSidecars
+    : [];
+  const existingByPath = new Map(
+    existingSidecars.map((sidecar) => [
+      normalizeMediaKey(sidecar.fullPath),
+      sidecar,
+    ]),
+  );
+  const scannedSidecars = Array.isArray(scannedRow?.subtitleSidecars)
+    ? scannedRow.subtitleSidecars
+    : [];
+  const seen = new Set();
+  const merged = [];
+
+  for (const scanned of scannedSidecars) {
+    const key = normalizeMediaKey(scanned.fullPath);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const existing = existingByPath.get(key);
+    const diskLang = String(scanned.language ?? "")
+      .trim()
+      .toLowerCase();
+    const existingLang = String(existing?.language ?? "")
+      .trim()
+      .toLowerCase();
+    const resolvedLanguage = isConfirmedSubtitleLanguage(diskLang)
+      ? diskLang
+      : isConfirmedSubtitleLanguage(existingLang)
+        ? existingLang
+        : fallbackLanguage || "und";
+    const flags = scanned.flags ?? existing?.flags ?? "";
+    const original = scanned.original || existing?.original || "";
+    merged.push({
+      ...scanned,
+      original,
+      language: resolvedLanguage,
+      flags,
+      newName: targetVideoName
+        ? formatSubtitleSidecarName(
+            targetVideoName,
+            resolvedLanguage,
+            flags,
+            original,
+          )
+        : scanned.newName,
+    });
+  }
+
+  for (const existing of existingSidecars) {
+    const key = normalizeMediaKey(existing.fullPath);
+    if (!key || seen.has(key)) continue;
+    const sidecarDir = directoryFromFullPath(existing.fullPath);
+    if (!videoDir || !sidecarDir) continue;
+    if (sameDirectory(sidecarDir, videoDir)) {
+      continue;
+    }
+    seen.add(key);
+    const existingLang = String(existing.language ?? "")
+      .trim()
+      .toLowerCase();
+    const resolvedLanguage = isConfirmedSubtitleLanguage(existingLang)
+      ? existingLang
+      : fallbackLanguage || "und";
+    const flags = existing.flags ?? "";
+    merged.push({
+      ...existing,
+      language: resolvedLanguage,
+      newName: targetVideoName
+        ? formatSubtitleSidecarName(
+            targetVideoName,
+            resolvedLanguage,
+            flags,
+            existing.original,
+          )
+        : existing.newName,
+    });
+  }
+
+  return merged;
+}
+
+function folderContentSignatures(rows) {
+  const signatures = new Set();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const videoKey = normalizeMediaKey(row?.fullPath);
+    signatures.add(`v::${videoKey}::${row?.original ?? ""}`);
+    for (const sidecar of Array.isArray(row?.subtitleSidecars)
+      ? row.subtitleSidecars
+      : []) {
+      const subKey = normalizeMediaKey(sidecar?.fullPath);
+      const lang = String(sidecar?.language ?? "und")
+        .trim()
+        .toLowerCase();
+      const flags = String(sidecar?.flags ?? "")
+        .trim()
+        .toLowerCase();
+      signatures.add(
+        `s::${videoKey}::${subKey}::${sidecar?.original ?? ""}::${lang}::${flags}`,
+      );
+    }
+  }
+  return signatures;
+}
+
+export function hasWatchedFolderContentsChanged(currentRows, nextRows) {
+  const current = folderContentSignatures(currentRows);
+  const next = folderContentSignatures(nextRows);
+  if (current.size !== next.size) return true;
+  for (const entry of next) {
+    if (!current.has(entry)) return true;
+  }
+  return false;
+}
+
+export function mergeFolderRows(currentRows, scannedRows, options = {}) {
   const currentByPath = new Map(
     (Array.isArray(currentRows) ? currentRows : []).map((row) => [
-      normalizeFolderPath(row.fullPath),
+      normalizeMediaKey(row.fullPath),
       row,
     ]),
   );
 
   return (Array.isArray(scannedRows) ? scannedRows : []).map((scanned) => {
-    const existing = currentByPath.get(normalizeFolderPath(scanned.fullPath));
+    const existing = currentByPath.get(normalizeMediaKey(scanned.fullPath));
 
     if (!existing) {
       return {
@@ -22,9 +220,14 @@ export function mergeFolderRows(currentRows, scannedRows) {
         included: scanned.included !== false,
         episodeTitle: scanned.episodeTitle || `Episode ${scanned.episode || 1}`,
         newName: scanned.original,
+        subtitleSidecars: mergeRowSubtitleSidecars(null, scanned, {
+          fallbackLanguage: options?.fallbackLanguage,
+          videoName: scanned.original,
+        }),
       };
     }
 
+    const nextVideoName = existing.newName || scanned.original;
     return {
       ...scanned,
       included: existing.included,
@@ -32,9 +235,11 @@ export function mergeFolderRows(currentRows, scannedRows) {
         existing.episodeTitle ||
         scanned.episodeTitle ||
         `Episode ${scanned.episode || 1}`,
-      newName: existing.newName || scanned.original,
-      subtitleSidecars:
-        scanned.subtitleSidecars || existing.subtitleSidecars || [],
+      newName: nextVideoName,
+      subtitleSidecars: mergeRowSubtitleSidecars(existing, scanned, {
+        fallbackLanguage: options?.fallbackLanguage,
+        videoName: nextVideoName,
+      }),
     };
   });
 }
