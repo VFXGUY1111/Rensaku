@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -45,9 +46,39 @@ func appendOrganizationConflict(result *OrganizationPlanInspection, candidate Or
 	})
 }
 
-func previewConflictDestination(destination string, reserved map[string]bool) (string, error) {
+var subtitleFlagSuffixPattern = regexp.MustCompile(`(?i)\.(forced|default|sdh)$`)
+var subtitleLanguageSuffixPattern = regexp.MustCompile(`(?i)\.[a-z]{2,3}(?:-[a-z]{2})?$`)
+
+func splitSubtitleDestination(destination string) (string, string) {
+	extension := filepath.Ext(destination)
+	stem := strings.TrimSuffix(destination, extension)
+	dir := filepath.Dir(destination)
+	remaining := filepath.Base(stem)
+	tail := ""
+	for {
+		loc := subtitleFlagSuffixPattern.FindStringIndex(remaining)
+		if loc == nil {
+			break
+		}
+		tail = remaining[loc[0]:] + tail
+		remaining = remaining[:loc[0]]
+	}
+	if loc := subtitleLanguageSuffixPattern.FindStringIndex(remaining); loc != nil {
+		tail = remaining[loc[0]:] + tail
+		remaining = remaining[:loc[0]]
+	}
+	if strings.TrimSpace(remaining) == "" {
+		return stem, extension
+	}
+	return filepath.Join(dir, remaining), tail + extension
+}
+
+func previewConflictDestination(destination string, reserved map[string]bool, kind ...string) (string, error) {
 	extension := filepath.Ext(destination)
 	base := strings.TrimSuffix(destination, extension)
+	if len(kind) > 0 && strings.EqualFold(strings.TrimSpace(kind[0]), "subtitle") {
+		base, extension = splitSubtitleDestination(destination)
+	}
 	for index := 2; index < 10000; index++ {
 		candidate := fmt.Sprintf("%s (%d)%s", base, index, extension)
 		key := normalizedOrganizationPath(candidate)
@@ -142,7 +173,7 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 				}
 				if conflictBehavior == "suffix" {
 					var suffixErr error
-					suggested, suffixErr = previewConflictDestination(targetAbsolute, reservedOrganizationTargets)
+					suggested, suffixErr = previewConflictDestination(targetAbsolute, reservedOrganizationTargets, candidate.Kind)
 					if suffixErr != nil {
 						return OrganizationPlanInspection{}, suffixErr
 					}

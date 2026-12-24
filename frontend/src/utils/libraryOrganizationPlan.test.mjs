@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyOrganizationPlanInspection,
   buildLibraryOrganizationPlan,
   classifyOrganizationPlanAction,
+  collectInspectableOrganizationCandidates,
   resolveOrganizationSeason,
 } from "./libraryOrganizationPlan.js";
 
@@ -481,4 +483,358 @@ test("recursive multi-season plan evaluates each row directory independently eve
   assert.equal(plan.counts.rename, 1);
   assert.equal(plan.counts.renameAndMove, 1);
   assert.equal(plan.counts.actionable, 2);
+});
+
+test("propagates blocked and skipped actions to child subtitles and excludes them from inspection", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows: [
+      row({
+        original: "Blocked.mkv",
+        fullPath: "C:/Anime/Downloads/Blocked.mkv",
+        detectedSeason: 0,
+        detectedFolderSeason: 0,
+        subtitleSidecars: [
+          {
+            original: "Blocked.en.ass",
+            fullPath: "C:/Anime/Downloads/Blocked.en.ass",
+            language: "en",
+            flags: "",
+            matched: true,
+          },
+        ],
+      }),
+      row({
+        original: "Valid.mkv",
+        fullPath: "C:/Anime/Downloads/Valid.mkv",
+        detectedSeason: 1,
+        subtitleSidecars: [
+          {
+            original: "Valid.en.ass",
+            fullPath: "C:/Anime/Downloads/Valid.en.ass",
+            language: "en",
+            flags: "",
+            matched: true,
+          },
+        ],
+      }),
+    ],
+  });
+  assert.equal(plan.rows[0].action, "blocked");
+  assert.equal(plan.rows[0].subtitlePlans[0].action, "blocked");
+  assert.equal(plan.counts.actionable, 2);
+
+  plan.rows[0].proposedPath = "";
+  const candidates = collectInspectableOrganizationCandidates(plan);
+  assert.deepEqual(
+    candidates.map((item) => item.sourcePath),
+    ["C:/Anime/Downloads/Valid.mkv", "C:/Anime/Downloads/Valid.en.ass"],
+  );
+});
+
+test("blocking conflicts always override skipped-target and keep Apply disabled", () => {
+  const basePlan = buildLibraryOrganizationPlan({
+    ...defaults,
+    conflictBehavior: "skip",
+    rows: [
+      row({
+        original: "Ep1.mkv",
+        fullPath: "C:/Anime/Downloads/Ep1.mkv",
+        subtitleSidecars: [
+          {
+            original: "Ep1.en.ass",
+            fullPath: "C:/Anime/Downloads/Ep1.en.ass",
+            language: "en",
+            flags: "",
+            matched: true,
+          },
+        ],
+      }),
+      row({
+        original: "Ep2.mkv",
+        fullPath: "C:/Anime/Downloads/Ep2.mkv",
+        episode: 2,
+        detectedEpisode: 2,
+        subtitleSidecars: [
+          {
+            original: "Ep2.en.ass",
+            fullPath: "C:/Anime/Downloads/Ep2.en.ass",
+            language: "en",
+            flags: "",
+            matched: true,
+          },
+        ],
+      }),
+      row({
+        original: "PreBlocked.mkv",
+        fullPath: "C:/Anime/Downloads/PreBlocked.mkv",
+        detectedSeason: 0,
+        detectedFolderSeason: 0,
+      }),
+    ],
+  });
+  const { plan: inspected } = applyOrganizationPlanInspection(basePlan, {
+    root: "C:/Anime",
+    safe: false,
+    conflicts: [
+      {
+        code: "skipped-target",
+        sourcePath: "C:/Anime/Downloads/Ep1.mkv",
+        targetPath: basePlan.rows[0].proposedPath,
+        message: "Video already exists; skipped.",
+      },
+      {
+        code: "source-unavailable",
+        sourcePath: "C:/Anime/Downloads/Ep1.en.ass",
+        targetPath: basePlan.rows[0].subtitlePlans[0].proposedPath,
+        message: "Source file is unavailable.",
+      },
+      {
+        code: "source-unavailable",
+        sourcePath: "C:/Anime/Downloads/Ep2.mkv",
+        targetPath: basePlan.rows[1].proposedPath,
+        message: "Video source unavailable.",
+      },
+      {
+        code: "skipped-target",
+        sourcePath: "C:/Anime/Downloads/Ep2.en.ass",
+        targetPath: basePlan.rows[1].subtitlePlans[0].proposedPath,
+        message: "Subtitle already exists; skipped.",
+      },
+      {
+        code: "skipped-target",
+        sourcePath: "C:/Anime/Downloads/PreBlocked.mkv",
+        targetPath: basePlan.rows[2].proposedPath,
+        message: "Pre-blocked row skipped.",
+      },
+    ],
+  });
+  assert.equal(inspected.rows[0].action, "blocked");
+  assert.equal(inspected.rows[0].subtitlePlans[0].action, "blocked");
+  assert.equal(inspected.rows[1].action, "blocked");
+  assert.equal(inspected.rows[1].subtitlePlans[0].action, "blocked");
+  assert.equal(inspected.rows[2].action, "blocked");
+  assert.equal(inspected.counts.blocked, 3);
+  assert.equal(inspected.counts.skipped, 0);
+  assert.equal(inspected.hasBlockingConflicts, true);
+
+  const safeCheck = buildLibraryOrganizationPlan({
+    ...defaults,
+    rows: [row()],
+  });
+  const unsafeOutcome = applyOrganizationPlanInspection(safeCheck, {
+    root: "C:/Anime",
+    safe: false,
+    conflicts: [],
+  });
+  assert.equal(unsafeOutcome.plan.hasBlockingConflicts, true);
+});
+
+test("frontend suffix resolution syncs matched subtitles, preserves flags, and skips reserved targets", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    conflictBehavior: "suffix",
+    filenameTemplate: "{episode_title}.{extension}",
+    rows: [
+      row({
+        original: "a.mkv",
+        fullPath: "C:/Anime/A/a.mkv",
+        episodeTitle: "Pilot",
+        subtitleSidecars: [
+          {
+            original: "a.en.forced.ass",
+            fullPath: "C:/Anime/A/a.en.forced.ass",
+            language: "en",
+            flags: "forced",
+            matched: true,
+          },
+        ],
+      }),
+      row({
+        original: "b.mkv",
+        fullPath: "C:/Anime/B/b.mkv",
+        episodeTitle: "Pilot",
+        subtitleSidecars: [
+          {
+            original: "b.en.forced.ass",
+            fullPath: "C:/Anime/B/b.en.forced.ass",
+            language: "en",
+            flags: "forced",
+            matched: true,
+          },
+        ],
+      }),
+      row({
+        original: "Pilot (2).mkv",
+        fullPath: "C:/Anime/C/Pilot (2).mkv",
+        episodeTitle: "Pilot (2)",
+      }),
+    ],
+  });
+  assert.equal(plan.rows[0].proposedName, "Pilot.mkv");
+  assert.equal(
+    plan.rows[0].subtitlePlans[0].proposedName,
+    "Pilot.en.forced.ass",
+  );
+  assert.equal(plan.rows[1].proposedName, "Pilot (3).mkv");
+  assert.equal(
+    plan.rows[1].subtitlePlans[0].proposedName,
+    "Pilot (3).en.forced.ass",
+  );
+  assert.equal(plan.rows[2].proposedName, "Pilot (2).mkv");
+  assert.equal(plan.counts.blocked, 0);
+
+  const subCollision = buildLibraryOrganizationPlan({
+    ...defaults,
+    conflictBehavior: "suffix",
+    filenameTemplate: "Pilot.{extension}",
+    rows: [
+      row({
+        original: "a.mkv",
+        fullPath: "C:/Anime/A/a.mkv",
+        subtitleSidecars: [
+          {
+            original: "a1.en.forced.ass",
+            fullPath: "C:/Anime/A/a1.en.forced.ass",
+            language: "en",
+            flags: "forced",
+            matched: true,
+          },
+          {
+            original: "a2.en.forced.ass",
+            fullPath: "C:/Anime/A/a2.en.forced.ass",
+            language: "en",
+            flags: "forced",
+            matched: true,
+          },
+        ],
+      }),
+    ],
+  });
+  assert.equal(
+    subCollision.rows[0].subtitlePlans[1].proposedName,
+    "Pilot (2).en.forced.ass",
+  );
+});
+
+test("backend video suffix-target syncs subtitle stem, requests reinspection, and keeps source blocks", () => {
+  const plan = buildLibraryOrganizationPlan({
+    ...defaults,
+    conflictBehavior: "suffix",
+    filenameTemplate: "Pilot.{extension}",
+    rows: [
+      row({
+        original: "ep1.mkv",
+        fullPath: "C:/Anime/Downloads/ep1.mkv",
+        subtitleSidecars: [
+          {
+            original: "ep1.en.forced.ass",
+            fullPath: "C:/Anime/Downloads/ep1.en.forced.ass",
+            language: "en",
+            flags: "forced",
+            matched: true,
+          },
+        ],
+      }),
+    ],
+  });
+  const pass1 = applyOrganizationPlanInspection(plan, {
+    root: "C:/Anime",
+    safe: true,
+    conflicts: [
+      {
+        code: "suffix-target",
+        sourcePath: "C:/Anime/Downloads/ep1.mkv",
+        targetPath: plan.rows[0].proposedPath,
+        message: "A numeric suffix will avoid the existing target.",
+        suggestedTarget: "C:/Anime/Jujutsu Kaisen/Season 01/Pilot (3).mkv",
+      },
+      {
+        code: "target-exists",
+        sourcePath: "C:/Anime/Downloads/ep1.en.forced.ass",
+        targetPath: plan.rows[0].subtitlePlans[0].proposedPath,
+        message: "Obsolete unsuffixed subtitle collision.",
+      },
+    ],
+  });
+  assert.equal(pass1.needsReinspection, true);
+  assert.equal(pass1.plan.rows[0].proposedName, "Pilot (3).mkv");
+  assert.equal(
+    pass1.plan.rows[0].subtitlePlans[0].proposedName,
+    "Pilot (3).en.forced.ass",
+  );
+  assert.equal(pass1.plan.rows[0].action, "rename-and-move");
+  assert.equal(pass1.plan.hasBlockingConflicts, false);
+
+  const unresolvedPass2 = applyOrganizationPlanInspection(
+    pass1.plan,
+    {
+      root: "C:/Anime",
+      safe: true,
+      conflicts: [
+        {
+          code: "suffix-target",
+          sourcePath: "C:/Anime/Downloads/ep1.mkv",
+          targetPath: pass1.plan.rows[0].proposedPath,
+          message: "Still collides.",
+          suggestedTarget: "C:/Anime/Jujutsu Kaisen/Season 01/Pilot (4).mkv",
+        },
+      ],
+    },
+    { isReinspection: true },
+  );
+  assert.equal(unresolvedPass2.needsReinspection, false);
+  assert.equal(unresolvedPass2.plan.rows[0].action, "blocked");
+  assert.equal(unresolvedPass2.plan.hasBlockingConflicts, true);
+
+  const sourceBlocked = applyOrganizationPlanInspection(plan, {
+    root: "C:/Anime",
+    safe: false,
+    conflicts: [
+      {
+        code: "suffix-target",
+        sourcePath: "C:/Anime/Downloads/ep1.mkv",
+        targetPath: plan.rows[0].proposedPath,
+        message: "A numeric suffix will avoid the existing target.",
+        suggestedTarget: "C:/Anime/Jujutsu Kaisen/Season 01/Pilot (3).mkv",
+      },
+      {
+        code: "source-unavailable",
+        sourcePath: "C:/Anime/Downloads/ep1.en.forced.ass",
+        targetPath: plan.rows[0].subtitlePlans[0].proposedPath,
+        message: "Source file is unavailable.",
+      },
+    ],
+  });
+  assert.equal(sourceBlocked.plan.rows[0].action, "blocked");
+  assert.equal(sourceBlocked.plan.rows[0].subtitlePlans[0].action, "blocked");
+  assert.equal(sourceBlocked.plan.hasBlockingConflicts, true);
+  assert.equal(sourceBlocked.needsReinspection, false);
+
+  // If bounded Pass 2 still returns subtitle suffix-target, fail closed and disable Apply.
+  const subUnresolvedPass2 = applyOrganizationPlanInspection(
+    pass1.plan,
+    {
+      root: "C:/Anime",
+      safe: true,
+      conflicts: [
+        {
+          code: "suffix-target",
+          sourcePath: "C:/Anime/Downloads/ep1.en.forced.ass",
+          targetPath: pass1.plan.rows[0].subtitlePlans[0].proposedPath,
+          message: "Subtitle still collides.",
+          suggestedTarget:
+            "C:/Anime/Jujutsu Kaisen/Season 01/Pilot (4).en.forced.ass",
+        },
+      ],
+    },
+    { isReinspection: true },
+  );
+  assert.equal(subUnresolvedPass2.needsReinspection, false);
+  assert.equal(subUnresolvedPass2.plan.rows[0].action, "blocked");
+  assert.equal(
+    subUnresolvedPass2.plan.rows[0].subtitlePlans[0].action,
+    "blocked",
+  );
+  assert.equal(subUnresolvedPass2.plan.hasBlockingConflicts, true);
 });

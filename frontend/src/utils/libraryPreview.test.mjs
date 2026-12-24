@@ -777,7 +777,13 @@ test("mergeRefreshedLibrarySelection preserves user edits, checkboxes, and absol
   assert.equal(e01.newName, "Show S01E01 - Manually Edited Title.mkv");
   assert.equal(e01.scanWarning, "Updated warning");
   assert.deepEqual(e01.subtitleSidecars, [
-    { fullPath: "C:/Anime/Season 01/E01.en.srt" },
+    {
+      fullPath: "C:/Anime/Season 01/E01.en.srt",
+      original: "",
+      language: "und",
+      flags: "",
+      newName: "Show S01E01 - Manually Edited Title.und.srt",
+    },
   ]);
   assert.equal(e02.included, true);
   assert.equal(e02.episodeTitle, "Loaded Provider Title");
@@ -1091,4 +1097,144 @@ test("watcher coordinator skips stale reconciliation when another switch overlap
   assert.equal(resC.ok, true);
   assert.equal(backendWatcher, "C:/RootC");
   assert.deepEqual(calls, ["start:C:/RootA", "start:C:/RootC"]);
+});
+
+test("mergeRefreshedLibrarySelection drops deleted same-folder subtitles, keeps external ones, and preserves languages", () => {
+  const preview = {
+    root: "C:/Anime",
+    summary: { videosFound: 1, subtitlesFound: 2 },
+    evidence: [
+      {
+        fullPath: "C:/Anime/Season 01/E01.mkv",
+        relativeDirectory: "Season 01",
+      },
+    ],
+    scanResult: {
+      rows: [
+        {
+          fullPath: "C:/Anime/Season 01/E01.mkv",
+          original: "E01.mkv",
+          subtitleSidecars: [
+            {
+              original: "E01_Track02.ass",
+              newName: "E01.und.ass",
+              fullPath: "C:/Anime/Season 01/E01_Track02.ass",
+              language: "und",
+              matched: true,
+            },
+            {
+              original: "E01_New.srt",
+              newName: "E01.und.srt",
+              fullPath: "C:/Anime/Season 01/E01_New.srt",
+              language: "und",
+              matched: true,
+            },
+            {
+              original: "E01.ja.srt",
+              newName: "E01.ja.srt",
+              fullPath: "C:/Anime/Season 01/E01.ja.srt",
+              language: "ja",
+              matched: true,
+            },
+          ],
+        },
+      ],
+      subtitleMatched: 3,
+      subtitleUnmatched: 0,
+    },
+  };
+  const currentRows = [
+    {
+      fullPath: "C:/Anime/Season 01/E01.mkv",
+      original: "E01.mkv",
+      newName: "Show S01E01.mkv",
+      included: true,
+      subtitleSidecars: [
+        {
+          original: "E01_Deleted.srt",
+          newName: "Show S01E01.en.srt",
+          fullPath: "C:/Anime/Season 01/E01_Deleted.srt",
+          language: "en",
+          matched: true,
+        },
+        {
+          original: "E01_Track02.ass",
+          newName: "Show S01E01.pt-br.ass",
+          fullPath: "C:/Anime/Season 01/E01_Track02.ass",
+          language: "pt-br",
+          matched: true,
+        },
+        {
+          original: "E01_Ext.ass",
+          newName: "Show S01E01.it.ass",
+          fullPath: "D:/Subs/E01_Ext.ass",
+          language: "it",
+          matched: true,
+        },
+      ],
+    },
+  ];
+  const merged = mergeRefreshedLibrarySelection(
+    preview,
+    currentRows,
+    ["C:/Anime/Season 01/E01.mkv"],
+    ["season 01"],
+    false,
+    "en",
+  );
+  assert.deepEqual(
+    merged.scanResult.rows[0].subtitleSidecars.map((s) => [
+      s.original,
+      s.language,
+      s.newName,
+    ]),
+    [
+      ["E01_Track02.ass", "pt-br", "Show S01E01.pt-br.ass"],
+      ["E01_New.srt", "en", "Show S01E01.en.srt"],
+      ["E01.ja.srt", "ja", "Show S01E01.ja.srt"],
+      ["E01_Ext.ass", "it", "Show S01E01.it.ass"],
+    ],
+  );
+  assert.equal(merged.scanResult.subtitleMatched, 4);
+});
+
+test("fresh manual library selection keeps subtitles independently of prior ignore state", () => {
+  const preview = {
+    root: "C:/FolderB",
+    summary: { videosFound: 1, subtitlesFound: 1 },
+    evidence: [{ fullPath: "C:/FolderB/E01.mkv", relativeDirectory: "." }],
+    scanResult: {
+      rows: [
+        {
+          fullPath: "C:/FolderB/E01.mkv",
+          original: "E01.mkv",
+          subtitleSidecars: [
+            {
+              original: "E01.en.srt",
+              fullPath: "C:/FolderB/E01.en.srt",
+              language: "en",
+              matched: true,
+            },
+          ],
+        },
+      ],
+      subtitleMatched: 1,
+      subtitleUnmatched: 0,
+    },
+  };
+  const selected = buildSelectedLibraryPreview(
+    preview,
+    ["C:/FolderB/E01.mkv"],
+    false,
+  );
+  assert.equal(selected.scanResult.subtitleMatched, 1);
+  assert.equal(selected.scanResult.rows[0].subtitleSidecars.length, 1);
+  assert.equal(
+    subtitleStateAfterLibraryRefresh(
+      false,
+      false,
+      selected.scanResult.subtitleMatched,
+    ),
+    "pending",
+  );
 });

@@ -1,15 +1,27 @@
-const knownLanguagePattern =
-  /^(?:en(?:-us|-gb)?|ja|hi|es|fr|de|pt|ar|zh|ko|und)$/i;
+const validLanguagePattern = /^[a-z]{2,3}(?:-[a-z]{2})?$/i;
+
+function isConfirmedLanguageCode(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  return (
+    Boolean(normalized) &&
+    normalized !== "und" &&
+    validLanguagePattern.test(normalized)
+  );
+}
 
 export function applySubtitleLanguage(rows, language) {
   const fallback = String(language || "und")
     .trim()
     .toLowerCase();
   return rows.map((row) => {
+    const existingSubtitleOnlyLanguage = String(row.subtitleLanguage || "")
+      .trim()
+      .toLowerCase();
     const subtitleOnlyLanguage = row.subtitleOnly
-      ? knownLanguagePattern.test(String(row.subtitleLanguage || "")) &&
-        row.subtitleLanguage !== "und"
-        ? row.subtitleLanguage
+      ? isConfirmedLanguageCode(existingSubtitleOnlyLanguage)
+        ? existingSubtitleOnlyLanguage
         : fallback
       : row.subtitleLanguage;
     const subtitleOnlyExtension = row.subtitleOnly
@@ -29,12 +41,12 @@ export function applySubtitleLanguage(rows, language) {
         ? `${subtitleOnlyBase}.${subtitleOnlyLanguage}${subtitleOnlyFlags}${subtitleOnlyExtension}`
         : row.newName,
       subtitleSidecars: (row.subtitleSidecars || []).map((subtitle) => {
-        const currentLanguage = String(subtitle.language || "").toLowerCase();
-        const resolvedLanguage =
-          knownLanguagePattern.test(currentLanguage) &&
-          currentLanguage !== "und"
-            ? currentLanguage
-            : fallback;
+        const currentLanguage = String(subtitle.language || "")
+          .trim()
+          .toLowerCase();
+        const resolvedLanguage = isConfirmedLanguageCode(currentLanguage)
+          ? currentLanguage
+          : fallback;
         const extensionMatch = subtitle.original.match(/(\.[^.]+)$/);
         const extension = extensionMatch
           ? extensionMatch[1].toLowerCase()

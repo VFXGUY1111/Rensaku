@@ -51,3 +51,51 @@ test("applies language to subtitle-only rows", () => {
   assert.equal(row.newName, "Show S01E01.en.ass");
   assert.equal(row.subtitleLanguage, "en");
 });
+
+test("preserves valid custom language codes like it and pt-br", () => {
+  const [videoRow, subtitleOnlyRow] = applySubtitleLanguage(
+    [
+      {
+        newName: "Show - S01E01 - Pilot.mkv",
+        subtitleSidecars: [
+          {
+            original: "Show S01E01.it.ass",
+            language: "it",
+            flags: "",
+            matched: true,
+          },
+          {
+            original: "Show S01E01.pt-br.srt",
+            language: "pt-br",
+            flags: "forced",
+            matched: true,
+          },
+          {
+            original: "Show S01E01_Track03.ass",
+            language: "und",
+            flags: "",
+            matched: true,
+          },
+        ],
+      },
+      {
+        original: "Show S01E02.pt-br.ass",
+        newName: "Show S01E02.pt-br.ass",
+        subtitleOnly: true,
+        subtitleLanguage: "pt-br",
+        subtitleFlags: "",
+      },
+    ],
+    "en",
+  );
+  assert.deepEqual(
+    videoRow.subtitleSidecars.map((s) => s.language),
+    ["it", "pt-br", "en"],
+  );
+  assert.equal(
+    videoRow.subtitleSidecars[1].newName,
+    "Show - S01E01 - Pilot.pt-br.forced.srt",
+  );
+  assert.equal(subtitleOnlyRow.subtitleLanguage, "pt-br");
+  assert.equal(subtitleOnlyRow.newName, "Show S01E02.pt-br.ass");
+});

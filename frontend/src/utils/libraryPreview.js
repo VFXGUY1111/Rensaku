@@ -1,3 +1,5 @@
+import { mergeRowSubtitleSidecars } from "./folderRefresh.js";
+
 export function normalizeLibraryPath(value) {
   const raw = String(value ?? "")
     .trim()
@@ -500,6 +502,7 @@ export function mergeRefreshedLibrarySelection(
   selectedPaths,
   selectedFolders,
   subtitlesIgnored,
+  fallbackLanguage = "",
 ) {
   const refreshed = buildRefreshedLibrarySelection(
     preview,
@@ -515,7 +518,21 @@ export function mergeRefreshedLibrarySelection(
   );
   const rows = (refreshed.scanResult?.rows || []).map((row) => {
     const existing = currentByPath.get(normalizeLibraryPath(row.fullPath));
-    if (!existing) return row;
+    if (!existing) {
+      return {
+        ...row,
+        subtitleSidecars: subtitlesIgnored
+          ? []
+          : mergeRowSubtitleSidecars(null, row, {
+              fallbackLanguage,
+              videoName: row.original,
+            }),
+      };
+    }
+    const nextVideoName =
+      typeof existing.newName === "string" && existing.newName
+        ? existing.newName
+        : row.original;
     return {
       ...row,
       included:
@@ -531,17 +548,27 @@ export function mergeRefreshedLibrarySelection(
             absoluteEpisodeSource: existing.absoluteEpisodeSource,
           }
         : {}),
-      newName:
-        typeof existing.newName === "string" && existing.newName
-          ? existing.newName
-          : row.original,
+      newName: nextVideoName,
+      subtitleSidecars: subtitlesIgnored
+        ? []
+        : mergeRowSubtitleSidecars(existing, row, {
+            fallbackLanguage,
+            videoName: nextVideoName,
+          }),
     };
   });
+  const subtitleMatched = subtitlesIgnored
+    ? 0
+    : rows.reduce(
+        (total, item) => total + (item.subtitleSidecars || []).length,
+        0,
+      );
   return {
     ...refreshed,
     scanResult: {
       ...refreshed.scanResult,
       rows,
+      subtitleMatched,
     },
   };
 }

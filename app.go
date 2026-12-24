@@ -686,19 +686,33 @@ func matchSubtitleRows(rows []FileRow, subtitlePaths []string, language string) 
 	for _, subtitlePath := range subtitlePaths {
 		needle := normalizedMediaStem(subtitlePath)
 		subtitleEpisodeKey := mediaEpisodeKey(subtitlePath)
-		candidates := []int{}
+		exactCandidates := []int{}
+		prefixCandidates := []int{}
 		for index, row := range rows {
-			matchedName := false
+			exactMatch := false
+			prefixMatch := false
 			for _, name := range []string{row.Original, row.NewName} {
 				stem := normalizedMediaStem(name)
-				if stem != "" && (needle == stem || strings.HasPrefix(needle, stem) || strings.HasPrefix(stem, needle)) {
-					matchedName = true
+				if stem == "" || needle == "" {
+					continue
+				}
+				if needle == stem {
+					exactMatch = true
 					break
 				}
+				if strings.HasPrefix(needle, stem) || strings.HasPrefix(stem, needle) {
+					prefixMatch = true
+				}
 			}
-			if matchedName {
-				candidates = append(candidates, index)
+			if exactMatch {
+				exactCandidates = append(exactCandidates, index)
+			} else if prefixMatch {
+				prefixCandidates = append(prefixCandidates, index)
 			}
+		}
+		candidates := exactCandidates
+		if len(candidates) == 0 {
+			candidates = prefixCandidates
 		}
 		if len(candidates) == 0 && subtitleEpisodeKey != "" {
 			for index, row := range rows {

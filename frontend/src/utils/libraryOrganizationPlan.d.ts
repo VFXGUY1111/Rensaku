@@ -1,4 +1,8 @@
-import type { FilenameRow } from "../types/filename";
+import type {
+  FilenameRow,
+  OrganizationPlanCandidate,
+  OrganizationPlanInspection,
+} from "../types/filename";
 
 export type OrganizationSeasonSource =
   "filename" | "folder" | "both" | "unresolved";
@@ -9,6 +13,8 @@ export type LibraryOrganizationSubtitlePlan = {
   sourceName: string;
   proposedName: string;
   proposedPath: string;
+  language?: string;
+  flags?: string;
   action: OrganizationPlanAction;
   conflicts: string[];
 };
@@ -65,3 +71,14 @@ export function buildLibraryOrganizationPlan(options: {
   quotes?: boolean;
   conflictBehavior?: "stop" | "skip" | "suffix";
 }): LibraryOrganizationPlan;
+export function collectInspectableOrganizationCandidates(
+  plan: LibraryOrganizationPlan,
+): OrganizationPlanCandidate[];
+export function applyOrganizationPlanInspection(
+  plan: LibraryOrganizationPlan,
+  inspection: OrganizationPlanInspection | null | undefined,
+  options?: { isReinspection?: boolean },
+): {
+  plan: LibraryOrganizationPlan;
+  needsReinspection: boolean;
+};
