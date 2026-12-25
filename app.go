@@ -25,6 +25,7 @@ import (
 
 	"rensaku/internal/folderwatch"
 	"rensaku/internal/libraryorganization"
+	"rensaku/internal/libraryscan"
 	"rensaku/internal/metadata"
 	appupdate "rensaku/internal/update"
 
@@ -1979,22 +1980,89 @@ func (a *App) watcherActiveFor(folder string) bool {
 	return watcher != nil && sameCleanPath(watcher.Folder(), folder)
 }
 
-func ensureDestinationDirectory(root, destination string) ([]string, error) {
-	root = filepath.Clean(root)
-	destination = filepath.Clean(destination)
-	relative, err := filepath.Rel(root, destination)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
-		return nil, errors.New("destination folder must stay inside the selected folder")
+func validateDestinationDirectory(root, destination string, lstat func(string) (os.FileInfo, error)) (string, string, error) {
+	trimmedRoot := strings.TrimSpace(root)
+	trimmedDest := strings.TrimSpace(destination)
+	if trimmedRoot == "" || trimmedDest == "" {
+		return "", "", errors.New("destination folder must stay inside the selected folder")
 	}
-	created := []string{}
-	current := root
+	absRoot, err := filepath.Abs(filepath.Clean(trimmedRoot))
+	if err != nil {
+		return "", "", err
+	}
+	absDest, err := filepath.Abs(filepath.Clean(trimmedDest))
+	if err != nil {
+		return "", "", err
+	}
+	relative, err := filepath.Rel(absRoot, absDest)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+		return "", "", errors.New("destination folder must stay inside the selected folder")
+	}
+	validatedRoot, err := libraryscan.ValidateRoot(absRoot)
+	if err != nil {
+		return "", "", err
+	}
+	validatedDest := filepath.Join(validatedRoot, relative)
+	if lstat == nil {
+		lstat = os.Lstat
+	}
+	current := validatedRoot
 	for _, part := range strings.Split(relative, string(os.PathSeparator)) {
 		if part == "" || part == "." {
 			continue
 		}
 		current = filepath.Join(current, part)
-		info, statErr := os.Stat(current)
+		info, statErr := lstat(current)
+		if os.IsNotExist(statErr) {
+			break
+		}
+		if statErr != nil {
+			return "", "", statErr
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", "", errors.New("path cannot traverse a symbolic link, junction, or reparse point")
+		}
+		if err := libraryscan.ValidateExistingPathComponents(validatedRoot, current); err != nil {
+			return "", "", err
+		}
+		if !info.IsDir() {
+			return "", "", fmt.Errorf("destination path is not a folder: %s", filepath.Base(current))
+		}
+	}
+	return validatedRoot, validatedDest, nil
+}
+
+func ensureDestinationDirectory(root, destination string) ([]string, error) {
+	return ensureDestinationDirectoryWithLstat(root, destination, os.Lstat)
+}
+
+func ensureDestinationDirectoryWithLstat(root, destination string, lstat func(string) (os.FileInfo, error)) ([]string, error) {
+	if lstat == nil {
+		lstat = os.Lstat
+	}
+	validatedRoot, validatedDest, err := validateDestinationDirectory(root, destination, lstat)
+	if err != nil {
+		return nil, err
+	}
+	relative, err := filepath.Rel(validatedRoot, validatedDest)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+		return nil, errors.New("destination folder must stay inside the selected folder")
+	}
+	created := []string{}
+	current := validatedRoot
+	for _, part := range strings.Split(relative, string(os.PathSeparator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		current = filepath.Join(current, part)
+		info, statErr := lstat(current)
 		if statErr == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return created, errors.New("path cannot traverse a symbolic link, junction, or reparse point")
+			}
+			if err := libraryscan.ValidateExistingPathComponents(validatedRoot, current); err != nil {
+				return created, err
+			}
 			if !info.IsDir() {
 				return created, fmt.Errorf("destination path is not a folder: %s", filepath.Base(current))
 			}
@@ -2045,6 +2113,7 @@ type directRenameFS struct {
 	tempCandidate   func(dir string, index, attempt int) (string, error)
 	sameVolume      func(srcPath, dstPath string) (bool, error)
 	startWatcher    func(dir string) error
+	validateTarget  func(target string) error
 }
 
 func defaultTempCandidate(dir string, index, attempt int) (string, error) {
@@ -2444,6 +2513,12 @@ func executeDirectPairs(pairs []RenamePair, fs directRenameFS) ([]directRenameEn
 
 	for i := range entries {
 		entry := &entries[i]
+		if fs.validateTarget != nil {
+			if err := fs.validateTarget(entry.pair.New); err != nil {
+				failures, artifacts := rollbackDirectEntries(entries, fs)
+				return entries, fmt.Errorf("revalidate target %s: %w", filepath.Base(entry.pair.New), err), failures, artifacts
+			}
+		}
 		if _, err := fs.lstat(entry.pair.New); err == nil {
 			failures, artifacts := rollbackDirectEntries(entries, fs)
 			return entries, fmt.Errorf("final target became occupied: %s", filepath.Base(entry.pair.New)), failures, artifacts
@@ -2694,6 +2769,17 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 			return result, err
 		}
 		destinationDirectory = organizedDestinationDirectory(originalFolder, relative)
+		validatedRoot, validatedDest, validateErr := validateDestinationDirectory(originalFolder, destinationDirectory, fs.lstat)
+		if validateErr != nil {
+			return result, validateErr
+		}
+		destinationDirectory = validatedDest
+		if fs.validateTarget == nil {
+			rootForValidation := validatedRoot
+			fs.validateTarget = func(target string) error {
+				return libraryscan.ValidateExistingPathComponents(rootForValidation, target)
+			}
+		}
 	}
 
 	reserved := map[string]bool{}
@@ -2844,7 +2930,7 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 	createdDirectories := []string{}
 	if organized {
 		var createErr error
-		createdDirectories, createErr = ensureDestinationDirectory(a.folder, destinationDirectory)
+		createdDirectories, createErr = ensureDestinationDirectoryWithLstat(a.folder, destinationDirectory, fs.lstat)
 		if createErr != nil {
 			removeCreatedEmptyDirectories(createdDirectories)
 			return result, createErr

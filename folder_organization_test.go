@@ -1,10 +1,16 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"rensaku/internal/folderwatch"
 )
 
 func TestRenderFolderTemplateSeriesSeason(t *testing.T) {
@@ -358,4 +364,482 @@ func TestRenameOrganizedInAlreadyOrganizedSeasonFolderAndUndo(t *testing.T) {
 	if _, err := os.Stat(sub); err != nil {
 		t.Fatalf("original subtitle not restored: %v", err)
 	}
+}
+
+func createTestJunction(t *testing.T, link, target string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows NTFS junction test runs only on Windows")
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0755); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("cmd.exe", "/c", "mklink", "/J", link, target)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Skipf("junction creation unavailable: %v (%s)", err, string(output))
+	}
+}
+
+func TestEnsureDestinationDirectoryRejectsSymlinksAndBlockers(t *testing.T) {
+	t.Run("intermediate_symlink", func(t *testing.T) {
+		root := t.TempDir()
+		outside := t.TempDir()
+		link := filepath.Join(root, "Show")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		created, err := ensureDestinationDirectory(root, filepath.Join(link, "Season 01"))
+		if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Fatalf("expected symlink rejection, got created=%v err=%v", created, err)
+		}
+		if len(created) != 0 {
+			t.Fatalf("expected zero created directories, got %v", created)
+		}
+		assertMissing(t, filepath.Join(outside, "Season 01"))
+	})
+
+	t.Run("leaf_symlink", func(t *testing.T) {
+		root := t.TempDir()
+		outside := t.TempDir()
+		showDir := filepath.Join(root, "Show")
+		if err := os.MkdirAll(showDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		leaf := filepath.Join(showDir, "Season 01")
+		if err := os.Symlink(outside, leaf); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		created, err := ensureDestinationDirectory(root, leaf)
+		if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Fatalf("expected leaf symlink rejection, got created=%v err=%v", created, err)
+		}
+		if len(created) != 0 {
+			t.Fatalf("expected zero created directories, got %v", created)
+		}
+	})
+
+	t.Run("dangling_symlink", func(t *testing.T) {
+		root := t.TempDir()
+		showDir := filepath.Join(root, "Show")
+		if err := os.MkdirAll(showDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		dangling := filepath.Join(showDir, "Season 01")
+		if err := os.Symlink(filepath.Join(root, "MissingTarget"), dangling); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		created, err := ensureDestinationDirectory(root, filepath.Join(dangling, "Nested"))
+		if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+			t.Fatalf("expected dangling symlink rejection, got created=%v err=%v", created, err)
+		}
+		if len(created) != 0 {
+			t.Fatalf("expected zero created directories, got %v", created)
+		}
+	})
+
+	t.Run("symlinked_root", func(t *testing.T) {
+		base := t.TempDir()
+		realRoot := filepath.Join(base, "RealRoot")
+		if err := os.MkdirAll(realRoot, 0755); err != nil {
+			t.Fatal(err)
+		}
+		linkRoot := filepath.Join(base, "LinkRoot")
+		if err := os.Symlink(realRoot, linkRoot); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		created, err := ensureDestinationDirectory(linkRoot, filepath.Join(linkRoot, "Show", "Season 01"))
+		if err == nil || (!strings.Contains(err.Error(), "symbolic link") && !strings.Contains(err.Error(), "library organization root must be a directory")) {
+			t.Fatalf("expected symlinked root rejection, got created=%v err=%v", created, err)
+		}
+		if len(created) != 0 {
+			t.Fatalf("expected zero created directories, got %v", created)
+		}
+		assertMissing(t, filepath.Join(realRoot, "Show"))
+	})
+
+	t.Run("regular_file_intermediate_blocker", func(t *testing.T) {
+		root := t.TempDir()
+		blocker := filepath.Join(root, "Show")
+		writeTestFile(t, blocker, "file-not-dir")
+		created, err := ensureDestinationDirectory(root, filepath.Join(blocker, "Season 01"))
+		if err == nil || !strings.Contains(err.Error(), "destination path is not a folder: Show") {
+			t.Fatalf("expected regular-file blocker error, got created=%v err=%v", created, err)
+		}
+		if len(created) != 0 {
+			t.Fatalf("expected zero created directories, got %v", created)
+		}
+		assertFileContent(t, blocker, "file-not-dir")
+	})
+
+	t.Run("windows_intermediate_and_leaf_junctions", func(t *testing.T) {
+		root := t.TempDir()
+		outside := t.TempDir()
+		inter := filepath.Join(root, "Show")
+		createTestJunction(t, inter, outside)
+		created, err := ensureDestinationDirectory(root, filepath.Join(inter, "Season 01"))
+		if err == nil || !strings.Contains(err.Error(), "junction") {
+			t.Fatalf("expected intermediate junction rejection, got created=%v err=%v", created, err)
+		}
+		if len(created) != 0 {
+			t.Fatalf("expected zero created directories, got %v", created)
+		}
+		assertMissing(t, filepath.Join(outside, "Season 01"))
+
+		rootLeaf := t.TempDir()
+		showDir := filepath.Join(rootLeaf, "Show")
+		if err := os.MkdirAll(showDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		leaf := filepath.Join(showDir, "Season 01")
+		createTestJunction(t, leaf, outside)
+		createdLeaf, leafErr := ensureDestinationDirectory(rootLeaf, leaf)
+		if leafErr == nil || !strings.Contains(leafErr.Error(), "junction") {
+			t.Fatalf("expected leaf junction rejection, got created=%v err=%v", createdLeaf, leafErr)
+		}
+		if len(createdLeaf) != 0 {
+			t.Fatalf("expected zero created directories, got %v", createdLeaf)
+		}
+	})
+}
+
+func TestRenameOrganizedPrevalidatesSymlinksJunctionsAndBlockers(t *testing.T) {
+	runOrganizedAllBehaviors := func(t *testing.T, watched bool, setup func(t *testing.T) (root, outside, v, s string, rows []FileRow), wantErrSub string) {
+		t.Helper()
+		for _, behavior := range []string{"stop", "skip", "suffix"} {
+			t.Run(behavior, func(t *testing.T) {
+				root, outside, v, s, rows := setup(t)
+				outsideSentinel := filepath.Join(outside, "Season 01", "Pilot.mkv")
+				writeTestFile(t, outsideSentinel, "external-existing")
+
+				app := NewApp("test")
+				app.folder = root
+				if watched {
+					app.watcher = folderwatch.New(50*time.Millisecond, nil)
+					t.Cleanup(func() { app.stopFolderWatcher() })
+					if err := app.startFolderWatcher(root); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				res, err := app.RenameOrganized(rows, behavior, "{series_title}/Season {season:02}", 1, "Show")
+				if err == nil || !strings.Contains(err.Error(), wantErrSub) {
+					t.Fatalf("behavior=%s expected error containing %q, got res=%+v err=%v", behavior, wantErrSub, res, err)
+				}
+				if len(res.Renamed) != 0 || len(res.Skipped) != 0 || res.ResolvedConflicts != 0 {
+					t.Fatalf("behavior=%s expected empty RenameResult on prevalidation error, got %+v", behavior, res)
+				}
+				assertFileContent(t, v, "video")
+				assertFileContent(t, s, "sub")
+				assertFileContent(t, outsideSentinel, "external-existing")
+				assertMissing(t, filepath.Join(outside, "Season 01", "Pilot (2).mkv"))
+				if app.directRecoveryUnresolved {
+					t.Fatal("pre-mutation validation failure must not lock recovery")
+				}
+				if watched && !sameCleanPath(app.watcher.Folder(), root) {
+					t.Fatalf("watcher unexpectedly altered: %q", app.watcher.Folder())
+				}
+			})
+		}
+	}
+
+	newFixture := func(t *testing.T, linkKind string, linkIntermediate bool) (string, string, string, string, []FileRow) {
+		t.Helper()
+		base := t.TempDir()
+		root := filepath.Join(base, "Library")
+		outside := filepath.Join(base, "Outside")
+		if err := os.MkdirAll(root, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(outside, 0755); err != nil {
+			t.Fatal(err)
+		}
+		v := filepath.Join(root, "Ep1.mkv")
+		s := filepath.Join(root, "Ep1.en.srt")
+		writeTestFile(t, v, "video")
+		writeTestFile(t, s, "sub")
+
+		linkPath := filepath.Join(root, "Show")
+		if !linkIntermediate {
+			if err := os.MkdirAll(linkPath, 0755); err != nil {
+				t.Fatal(err)
+			}
+			linkPath = filepath.Join(linkPath, "Season 01")
+		}
+		if linkKind == "junction" {
+			createTestJunction(t, linkPath, outside)
+		} else {
+			target := outside
+			if linkKind == "dangling" {
+				target = filepath.Join(base, "MissingTarget")
+			}
+			if err := os.Symlink(target, linkPath); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+		}
+
+		rows := []FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}
+		return root, outside, v, s, rows
+	}
+
+	t.Run("watched_intermediate_symlink", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, true, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "symlink", true)
+		}, "symbolic link")
+	})
+	t.Run("unwatched_intermediate_symlink", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, false, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "symlink", true)
+		}, "symbolic link")
+	})
+	t.Run("watched_leaf_symlink", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, true, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "symlink", false)
+		}, "symbolic link")
+	})
+	t.Run("unwatched_leaf_symlink", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, false, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "symlink", false)
+		}, "symbolic link")
+	})
+	t.Run("dangling_intermediate_symlink", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, false, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "dangling", true)
+		}, "symbolic link")
+	})
+	t.Run("watched_windows_intermediate_junction", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, true, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "junction", true)
+		}, "junction")
+	})
+	t.Run("unwatched_windows_intermediate_junction", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, false, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "junction", true)
+		}, "junction")
+	})
+	t.Run("watched_windows_leaf_junction", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, true, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "junction", false)
+		}, "junction")
+	})
+	t.Run("unwatched_windows_leaf_junction", func(t *testing.T) {
+		runOrganizedAllBehaviors(t, false, func(t *testing.T) (string, string, string, string, []FileRow) {
+			return newFixture(t, "junction", false)
+		}, "junction")
+	})
+
+	t.Run("symlinked_selected_root", func(t *testing.T) {
+		base := t.TempDir()
+		realRoot := filepath.Join(base, "RealRoot")
+		if err := os.MkdirAll(realRoot, 0755); err != nil {
+			t.Fatal(err)
+		}
+		linkRoot := filepath.Join(base, "LinkRoot")
+		if err := os.Symlink(realRoot, linkRoot); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		v := filepath.Join(linkRoot, "Ep1.mkv")
+		s := filepath.Join(linkRoot, "Ep1.en.srt")
+		writeTestFile(t, filepath.Join(realRoot, "Ep1.mkv"), "video")
+		writeTestFile(t, filepath.Join(realRoot, "Ep1.en.srt"), "sub")
+
+		app := NewApp("test")
+		app.folder = linkRoot
+		_, err := app.RenameOrganized([]FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}, "stop", "{series_title}/Season {season:02}", 1, "Show")
+		if err == nil || (!strings.Contains(err.Error(), "symbolic link") && !strings.Contains(err.Error(), "library organization root must be a directory")) {
+			t.Fatalf("expected symlinked root rejection, got %v", err)
+		}
+		assertFileContent(t, filepath.Join(realRoot, "Ep1.mkv"), "video")
+		assertFileContent(t, filepath.Join(realRoot, "Ep1.en.srt"), "sub")
+		assertMissing(t, filepath.Join(realRoot, "Show"))
+	})
+
+	t.Run("regular_file_intermediate_blocker", func(t *testing.T) {
+		root := t.TempDir()
+		v := filepath.Join(root, "Ep1.mkv")
+		s := filepath.Join(root, "Ep1.en.srt")
+		writeTestFile(t, v, "video")
+		writeTestFile(t, s, "sub")
+		blocker := filepath.Join(root, "Show")
+		writeTestFile(t, blocker, "blocker-file")
+
+		app := NewApp("test")
+		app.folder = root
+		_, err := app.RenameOrganized([]FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}, "stop", "{series_title}/Season {season:02}", 1, "Show")
+		if err == nil || !strings.Contains(err.Error(), "destination path is not a folder: Show") {
+			t.Fatalf("expected intermediate file blocker error, got %v", err)
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+		assertFileContent(t, blocker, "blocker-file")
+	})
+}
+
+func TestRenameOrganizedPhase2TargetRevalidationAndRecovery(t *testing.T) {
+	t.Run("real_symlink_swap_after_staging_rolls_back_cleanly", func(t *testing.T) {
+		base := t.TempDir()
+		root := filepath.Join(base, "Library")
+		outside := filepath.Join(base, "Outside")
+		if err := os.MkdirAll(root, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(outside, 0755); err != nil {
+			t.Fatal(err)
+		}
+		v := filepath.Join(root, "Ep1.mkv")
+		s := filepath.Join(root, "Ep1.en.srt")
+		writeTestFile(t, v, "video")
+		writeTestFile(t, s, "sub")
+
+		destDir := filepath.Join(root, "Show", "Season 01")
+		app := NewApp("test")
+		app.folder = root
+		fs := defaultDirectRenameFS()
+		origRename := fs.rename
+		swapped := false
+		fs.rename = func(oldPath, newPath string) error {
+			if err := origRename(oldPath, newPath); err != nil {
+				return err
+			}
+			if !swapped && sameCleanPath(oldPath, s) {
+				swapped = true
+				if err := os.Remove(destDir); err != nil {
+					return err
+				}
+				if err := os.Symlink(outside, destDir); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+
+		probeLink := filepath.Join(base, "ProbeLink")
+		if err := os.Symlink(outside, probeLink); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		_ = os.Remove(probeLink)
+
+		_, err := app.renameFilesWithFS([]FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil || !strings.Contains(err.Error(), "revalidate target") || !strings.Contains(err.Error(), "symbolic link") {
+			t.Fatalf("expected Phase-2 revalidation symlink error, got %v", err)
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+		assertMissing(t, filepath.Join(outside, "Pilot.mkv"))
+		assertMissing(t, filepath.Join(outside, "Pilot.en.srt"))
+		assertMissing(t, filepath.Join(root, "Show"))
+		if app.directRecoveryUnresolved {
+			t.Fatal("clean Phase-2 rollback must not lock recovery")
+		}
+	})
+
+	t.Run("phase2_validation_failure_with_occupied_rollback_locks_recovery", func(t *testing.T) {
+		root := t.TempDir()
+		v := filepath.Join(root, "Ep1.mkv")
+		s := filepath.Join(root, "Ep1.en.srt")
+		writeTestFile(t, v, "video")
+		writeTestFile(t, s, "sub")
+
+		app := NewApp("test")
+		app.folder = root
+		fs := defaultDirectRenameFS()
+		checks := 0
+		fs.validateTarget = func(target string) error {
+			checks++
+			// Fail on the second file (Pilot.en.srt) after Pilot.mkv finalized, with an intruder blocking Ep1.mkv rollback.
+			if checks == 2 {
+				writeTestFile(t, v, "intruder")
+				return errors.New("simulated phase-2 reparse link")
+			}
+			return nil
+		}
+
+		_, err := app.renameFilesWithFS([]FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil ||
+			!strings.Contains(err.Error(), "recovery is incomplete") ||
+			!strings.Contains(err.Error(), "simulated phase-2 reparse link") ||
+			!strings.Contains(err.Error(), "Pilot.mkv") {
+			t.Fatalf("expected unresolved recovery lockout with artifact, got %v", err)
+		}
+		if !app.directRecoveryUnresolved || len(app.directRecoveryArtifacts) == 0 {
+			t.Fatalf("expected directRecoveryUnresolved=true and artifacts, got unresolved=%v artifacts=%v", app.directRecoveryUnresolved, app.directRecoveryArtifacts)
+		}
+		assertFileContent(t, v, "intruder")
+		assertFileContent(t, filepath.Join(root, "Show", "Season 01", "Pilot.mkv"), "video")
+		assertFileContent(t, s, "sub")
+		if _, renErr := app.RenameOrganized([]FileRow{{Original: "Ep1.mkv", NewName: "Other.mkv", FullPath: v, Included: true}}, "stop", "{series_title}/Season {season:02}", 1, "Show"); renErr == nil || !strings.Contains(renErr.Error(), "recovery is incomplete") {
+			t.Fatalf("expected subsequent RenameOrganized blocked during unresolved recovery, got %v", renErr)
+		}
+	})
+
+	t.Run("ordinary_rename_external_subtitles_remain_unrestricted", func(t *testing.T) {
+		base := t.TempDir()
+		videoDir := filepath.Join(base, "Videos")
+		subsDir := filepath.Join(base, "ExternalSubs")
+		v := filepath.Join(videoDir, "Ep1.mkv")
+		s := filepath.Join(subsDir, "Ep1.en.srt")
+		writeTestFile(t, v, "video")
+		writeTestFile(t, s, "sub")
+
+		app := NewApp("test")
+		app.folder = videoDir
+		res, err := app.Rename([]FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}, "stop")
+		if err != nil || len(res.Renamed) != 2 {
+			t.Fatalf("expected ordinary external-subtitle Rename to succeed, got res=%+v err=%v", res, err)
+		}
+		assertFileContent(t, filepath.Join(videoDir, "Pilot.mkv"), "video")
+		assertFileContent(t, filepath.Join(subsDir, "Pilot.en.srt"), "sub")
+		if err := app.Undo(); err != nil {
+			t.Fatal(err)
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+	})
 }
