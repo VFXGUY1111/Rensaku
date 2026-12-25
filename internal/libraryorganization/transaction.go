@@ -60,25 +60,253 @@ func createDirectories(transaction *Transaction, fs FileSystem) error {
 		if err := fs.Mkdir(directory, 0755); err != nil {
 			return err
 		}
+		record, captureErr := captureCreatedDirectoryRecord(transaction.Root, directory, fs)
 		transaction.CreatedDirectories = append(transaction.CreatedDirectories, directory)
+		transaction.createdDirectoryRecords = append(transaction.createdDirectoryRecords, record)
+		if captureErr != nil {
+			return captureErr
+		}
 	}
 	return nil
 }
 
-func cleanupDirectories(created []string, fs FileSystem) {
-	for index := len(created) - 1; index >= 0; index-- {
-		_ = fs.Remove(created[index])
+func resolveFileSystem(fs FileSystem) FileSystem {
+	defaults := DefaultFileSystem()
+	if fs.Rename == nil {
+		fs.Rename = defaults.Rename
 	}
+	if fs.Lstat == nil {
+		fs.Lstat = defaults.Lstat
+	}
+	if fs.Mkdir == nil {
+		fs.Mkdir = defaults.Mkdir
+	}
+	if fs.Remove == nil {
+		fs.Remove = defaults.Remove
+	}
+	if fs.ReadDir == nil {
+		fs.ReadDir = defaults.ReadDir
+	}
+	if fs.ValidateRoot == nil {
+		fs.ValidateRoot = defaults.ValidateRoot
+	}
+	if fs.ValidatePath == nil {
+		fs.ValidatePath = defaults.ValidatePath
+	}
+	return fs
 }
 
-func remainingDirectories(paths []string, fs FileSystem) []string {
-	remaining := []string{}
-	for _, path := range paths {
-		if _, err := fs.Lstat(path); err == nil || !os.IsNotExist(err) {
-			remaining = append(remaining, path)
+func captureCreatedDirectoryRecord(root, directory string, fs FileSystem) (createdDirectoryRecord, error) {
+	fs = resolveFileSystem(fs)
+	info, err := fs.Lstat(directory)
+	if err != nil {
+		// Preserve the path without recorded ownership so cleanup fails closed.
+		return createdDirectoryRecord{path: directory}, fmt.Errorf("capture created directory identity for %s: %w", filepath.Base(directory), err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return createdDirectoryRecord{path: directory}, fmt.Errorf("created directory became unsafe: %s", filepath.Base(directory))
+	}
+	if err := fs.ValidatePath(root, directory); err != nil {
+		return createdDirectoryRecord{path: directory}, fmt.Errorf("verify created directory %s: %w", filepath.Base(directory), err)
+	}
+	if !info.IsDir() {
+		return createdDirectoryRecord{path: directory}, fmt.Errorf("created path is not a folder: %s", filepath.Base(directory))
+	}
+	// Eagerly populate cached file identity on Windows before any external replacement.
+	_ = os.SameFile(info, info)
+	return createdDirectoryRecord{path: directory, info: info}, nil
+}
+
+func recordPaths(records []createdDirectoryRecord) []string {
+	if len(records) == 0 {
+		return nil
+	}
+	paths := make([]string, len(records))
+	for i, record := range records {
+		paths[i] = record.path
+	}
+	return paths
+}
+
+func filterRecordsByPaths(records []createdDirectoryRecord, keepPaths []string) []createdDirectoryRecord {
+	if len(keepPaths) == 0 {
+		return nil
+	}
+	keep := make(map[string]bool, len(keepPaths))
+	for _, p := range keepPaths {
+		keep[pathKey(p)] = true
+	}
+	filtered := make([]createdDirectoryRecord, 0, len(keepPaths))
+	for _, rec := range records {
+		if keep[pathKey(rec.path)] {
+			filtered = append(filtered, rec)
 		}
 	}
-	return remaining
+	return filtered
+}
+
+func formatDirectoryCleanupWarnings(warnings []string) string {
+	if len(warnings) == 0 {
+		return ""
+	}
+	return "directory cleanup warnings: " + strings.Join(warnings, "; ")
+}
+
+func transactionDirectoryRecords(transaction *Transaction) []createdDirectoryRecord {
+	if len(transaction.createdDirectoryRecords) > 0 {
+		records := make([]createdDirectoryRecord, len(transaction.createdDirectoryRecords))
+		copy(records, transaction.createdDirectoryRecords)
+		return records
+	}
+	if len(transaction.CreatedDirectories) == 0 {
+		return nil
+	}
+	records := make([]createdDirectoryRecord, len(transaction.CreatedDirectories))
+	for i, path := range transaction.CreatedDirectories {
+		records[i] = createdDirectoryRecord{path: path}
+	}
+	return records
+}
+
+func validateDirectoryAncestors(validatedRoot, absTarget string, fs FileSystem) (bool, string) {
+	relative, relErr := filepath.Rel(validatedRoot, absTarget)
+	if relErr != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+		return false, fmt.Sprintf("skip directory outside selected library root: %s", absTarget)
+	}
+	current := validatedRoot
+	parts := strings.Split(relative, string(os.PathSeparator))
+	for _, part := range parts[:len(parts)-1] {
+		if part == "" || part == "." {
+			continue
+		}
+		current = filepath.Join(current, part)
+		info, err := fs.Lstat(current)
+		if os.IsNotExist(err) {
+			return true, ""
+		}
+		if err != nil {
+			return false, fmt.Sprintf("inspect parent directory %s: %v", current, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return false, fmt.Sprintf("skip cleanup under unsafe path %s: path cannot traverse a symbolic link, junction, or reparse point", absTarget)
+		}
+		if err := fs.ValidatePath(validatedRoot, current); err != nil {
+			return false, fmt.Sprintf("skip cleanup under unsafe path %s: %v", absTarget, err)
+		}
+		if !info.IsDir() {
+			return false, fmt.Sprintf("skip cleanup under non-folder parent %s", current)
+		}
+	}
+	return false, ""
+}
+
+// cleanupOwnedDirectories mitigates TOCTOU races with path-based validation and os.SameFile
+// ownership checks; it does not provide kernel-atomic directory-handle containment.
+func cleanupOwnedDirectories(root string, records []createdDirectoryRecord, fs FileSystem, requireOwnership bool) (removed []string, failed []string, warnings []string) {
+	if len(records) == 0 {
+		return nil, nil, nil
+	}
+	fs = resolveFileSystem(fs)
+	removed = []string{}
+	failed = []string{}
+	warnings = []string{}
+
+	for index := len(records) - 1; index >= 0; index-- {
+		rec := records[index]
+		cleanPath := filepath.Clean(rec.path)
+		if strings.TrimSpace(cleanPath) == "" || cleanPath == "." {
+			continue
+		}
+		validatedRoot, rootErr := fs.ValidateRoot(strings.TrimSpace(root))
+		if rootErr != nil {
+			warnings = append(warnings, fmt.Sprintf("skip unsafe cleanup root for %s: %v", cleanPath, rootErr))
+			continue
+		}
+		absTarget, absErr := filepath.Abs(cleanPath)
+		if absErr != nil {
+			failed = append(failed, cleanPath)
+			warnings = append(warnings, fmt.Sprintf("inspect created directory %s: %v", cleanPath, absErr))
+			continue
+		}
+		missingParent, ancWarning := validateDirectoryAncestors(validatedRoot, absTarget, fs)
+		if missingParent {
+			continue
+		}
+		if ancWarning != "" {
+			warnings = append(warnings, ancWarning)
+			continue
+		}
+
+		curInfo, statErr := fs.Lstat(absTarget)
+		if os.IsNotExist(statErr) {
+			continue
+		}
+		if statErr != nil {
+			failed = append(failed, cleanPath)
+			warnings = append(warnings, fmt.Sprintf("inspect created directory %s: %v", cleanPath, statErr))
+			continue
+		}
+		if curInfo.Mode()&os.ModeSymlink != 0 {
+			warnings = append(warnings, fmt.Sprintf("skip unowned or unsafe path %s: path cannot traverse a symbolic link, junction, or reparse point", cleanPath))
+			continue
+		}
+		if valErr := fs.ValidatePath(validatedRoot, absTarget); valErr != nil {
+			warnings = append(warnings, fmt.Sprintf("skip unowned or unsafe path %s: %v", cleanPath, valErr))
+			continue
+		}
+		if !curInfo.IsDir() {
+			warnings = append(warnings, fmt.Sprintf("skip non-folder path at %s", cleanPath))
+			continue
+		}
+		if requireOwnership {
+			if rec.info == nil {
+				failed = append(failed, cleanPath)
+				warnings = append(warnings, fmt.Sprintf("skip directory without recorded ownership %s", cleanPath))
+				continue
+			}
+			if !os.SameFile(rec.info, curInfo) {
+				warnings = append(warnings, fmt.Sprintf("skip replaced directory %s", cleanPath))
+				continue
+			}
+		}
+
+		entries, readErr := fs.ReadDir(absTarget)
+		if os.IsNotExist(readErr) {
+			continue
+		}
+		if readErr != nil {
+			failed = append(failed, cleanPath)
+			warnings = append(warnings, fmt.Sprintf("inspect created directory %s: %v", cleanPath, readErr))
+			continue
+		}
+		if len(entries) != 0 {
+			continue
+		}
+		if rmErr := fs.Remove(absTarget); rmErr != nil {
+			if os.IsNotExist(rmErr) {
+				continue
+			}
+			if postEntries, postErr := fs.ReadDir(absTarget); postErr == nil && len(postEntries) != 0 {
+				continue
+			}
+			failed = append(failed, cleanPath)
+			warnings = append(warnings, fmt.Sprintf("remove empty directory %s: %v", cleanPath, rmErr))
+			continue
+		}
+		removed = append(removed, cleanPath)
+	}
+	return removed, failed, warnings
+}
+
+func cleanupDirectories(created []string, fs FileSystem) {
+	for index := len(created) - 1; index >= 0; index-- {
+		cleanPath := filepath.Clean(created[index])
+		if strings.TrimSpace(cleanPath) == "" || cleanPath == "." {
+			continue
+		}
+		parentRoot := filepath.Dir(cleanPath)
+		_, _, _ = cleanupOwnedDirectories(parentRoot, []createdDirectoryRecord{{path: cleanPath}}, fs, false)
+	}
 }
 
 func directoryDepth(path string) int {
@@ -118,13 +346,48 @@ func sourceDirectoryCleanupCandidates(transaction *Transaction) []string {
 	return ordered
 }
 func cleanupEmptySourceDirectories(transaction *Transaction, fs FileSystem) []string {
+	fs = resolveFileSystem(fs)
 	warnings := []string{}
 	for _, directory := range sourceDirectoryCleanupCandidates(transaction) {
-		if err := fs.ValidatePath(transaction.Root, directory); err != nil {
+		validatedRoot, rootErr := fs.ValidateRoot(transaction.Root)
+		if rootErr != nil {
+			warnings = append(warnings, fmt.Sprintf("skip unsafe source cleanup root for %s: %v", filepath.Base(directory), rootErr))
+			continue
+		}
+		absTarget, absErr := filepath.Abs(filepath.Clean(directory))
+		if absErr != nil {
+			warnings = append(warnings, fmt.Sprintf("inspect source directory %s: %v", filepath.Base(directory), absErr))
+			continue
+		}
+		missingParent, ancWarning := validateDirectoryAncestors(validatedRoot, absTarget, fs)
+		if missingParent {
+			continue
+		}
+		if ancWarning != "" {
+			warnings = append(warnings, ancWarning)
+			continue
+		}
+		info, statErr := fs.Lstat(absTarget)
+		if os.IsNotExist(statErr) {
+			continue
+		}
+		if statErr != nil {
+			warnings = append(warnings, fmt.Sprintf("inspect source directory %s: %v", filepath.Base(directory), statErr))
+			continue
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			warnings = append(warnings, fmt.Sprintf("skip unsafe source directory %s: path cannot traverse a symbolic link, junction, or reparse point", filepath.Base(directory)))
+			continue
+		}
+		if err := fs.ValidatePath(validatedRoot, absTarget); err != nil {
 			warnings = append(warnings, fmt.Sprintf("skip unsafe source directory %s: %v", filepath.Base(directory), err))
 			continue
 		}
-		entries, err := fs.ReadDir(directory)
+		if !info.IsDir() {
+			warnings = append(warnings, fmt.Sprintf("skip non-folder source path %s", filepath.Base(directory)))
+			continue
+		}
+		entries, err := fs.ReadDir(absTarget)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -135,7 +398,13 @@ func cleanupEmptySourceDirectories(transaction *Transaction, fs FileSystem) []st
 		if len(entries) != 0 {
 			continue
 		}
-		if err := fs.Remove(directory); err != nil {
+		if err := fs.Remove(absTarget); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			if postEntries, postErr := fs.ReadDir(absTarget); postErr == nil && len(postEntries) != 0 {
+				continue
+			}
 			warnings = append(warnings, fmt.Sprintf("remove empty source directory %s: %v", filepath.Base(directory), err))
 			continue
 		}
@@ -318,7 +587,11 @@ func Rollback(transaction *Transaction, fs FileSystem) Result {
 		operation.Error = ""
 		result.RolledBack = append(result.RolledBack, operation.SourcePath)
 	}
-	cleanupDirectories(transaction.CreatedDirectories, fs)
+	records := transactionDirectoryRecords(transaction)
+	_, failedDirs, cleanupWarnings := cleanupOwnedDirectories(transaction.Root, records, fs, true)
+	transaction.CreatedDirectories = failedDirs
+	transaction.createdDirectoryRecords = filterRecordsByPaths(records, failedDirs)
+	result.CreatedDirectories = append([]string(nil), failedDirs...)
 	result.LeftoverTemporaryPaths = leftoverTemporaryPaths(transaction, fs)
 	result.RollbackComplete = len(result.RollbackFailures) == 0 && len(result.LeftoverTemporaryPaths) == 0
 	result.Success = result.RollbackComplete
@@ -327,17 +600,25 @@ func Rollback(transaction *Transaction, fs FileSystem) Result {
 	} else {
 		result.Message = "organization transaction rollback was incomplete"
 	}
+	if len(cleanupWarnings) > 0 {
+		result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
+	}
 	return result
 }
 
 func failedExecution(transaction *Transaction, fs FileSystem, err error) (Result, error) {
 	rollback := Rollback(transaction, fs)
 	rollback.Success = false
+	warningSuffix := ""
+	if idx := strings.Index(rollback.Message, " (directory cleanup warnings: "); idx >= 0 {
+		warningSuffix = rollback.Message[idx:]
+	}
 	if rollback.RollbackComplete {
 		rollback.Message = "organization transaction failed; rollback completed"
 	} else {
 		rollback.Message = "organization transaction failed; rollback was incomplete"
 	}
+	rollback.Message += warningSuffix
 	return rollback, err
 }
 
@@ -351,18 +632,21 @@ func Execute(transaction *Transaction, fs FileSystem) (Result, error) {
 	}
 	transaction.Executed = true
 	if err := createDirectories(transaction, fs); err != nil {
-		created := append([]string(nil), transaction.CreatedDirectories...)
-		cleanupDirectories(created, fs)
-		leftoverDirs := remainingDirectories(created, fs)
-		transaction.CreatedDirectories = leftoverDirs
-		result.CreatedDirectories = leftoverDirs
+		records := transactionDirectoryRecords(transaction)
+		_, failedDirs, cleanupWarnings := cleanupOwnedDirectories(transaction.Root, records, fs, true)
+		transaction.CreatedDirectories = failedDirs
+		transaction.createdDirectoryRecords = filterRecordsByPaths(records, failedDirs)
+		result.CreatedDirectories = append([]string(nil), failedDirs...)
 		result.Success = false
-		if len(leftoverDirs) == 0 {
+		if len(failedDirs) == 0 {
 			result.RollbackComplete = true
 			result.Message = err.Error()
 		} else {
 			result.RollbackComplete = false
 			result.Message = fmt.Sprintf("%s; created directory cleanup was incomplete", err.Error())
+		}
+		if len(cleanupWarnings) > 0 {
+			result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
 		}
 		return result, err
 	}

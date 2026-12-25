@@ -49,13 +49,17 @@ func validateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]s
 	return directories, nil
 }
 
-func recreateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]string, error) {
+func recreateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]createdDirectoryRecord, error) {
+	fs = resolveFileSystem(fs)
 	directories, err := validateRemovedSourceDirectories(completed, fs)
 	if err != nil {
 		return nil, err
 	}
-	recreated := []string{}
+	recreated := []createdDirectoryRecord{}
 	for _, directory := range directories {
+		if err := fs.ValidatePath(completed.Root, directory); err != nil {
+			return recreated, fmt.Errorf("validate removed source directory: %w", err)
+		}
 		info, err := fs.Lstat(directory)
 		if err == nil {
 			if !info.IsDir() {
@@ -69,7 +73,11 @@ func recreateRemovedSourceDirectories(completed Transaction, fs FileSystem) ([]s
 		if err := fs.Mkdir(directory, 0755); err != nil {
 			return recreated, fmt.Errorf("recreate source directory %s: %w", filepath.Base(directory), err)
 		}
-		recreated = append(recreated, directory)
+		record, captureErr := captureCreatedDirectoryRecord(completed.Root, directory, fs)
+		recreated = append(recreated, record)
+		if captureErr != nil {
+			return recreated, captureErr
+		}
 	}
 	return recreated, nil
 }
@@ -113,17 +121,16 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 			Message:                err.Error(),
 		}, err
 	}
-	recreated, err := recreateRemovedSourceDirectories(completed, fs)
+	recreatedRecords, err := recreateRemovedSourceDirectories(completed, fs)
 	if err != nil {
-		cleanupDirectories(recreated, fs)
-		leftoverRecreated := remainingDirectories(recreated, fs)
+		_, failedRecreated, cleanupWarnings := cleanupOwnedDirectories(completed.Root, recreatedRecords, fs, true)
 		result := UndoResult{
 			Restored:               []MoveResult{},
 			ForwardRecovered:       []MoveResult{},
 			RecoveryFailures:       []Operation{},
 			LeftoverTemporaryPaths: []string{},
-			RecreatedDirectories:   leftoverRecreated,
-			RecoveryComplete:       len(leftoverRecreated) == 0,
+			RecreatedDirectories:   failedRecreated,
+			RecoveryComplete:       len(failedRecreated) == 0,
 			Success:                false,
 		}
 		if result.RecoveryComplete {
@@ -131,11 +138,14 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 		} else {
 			result.Message = fmt.Sprintf("%s; recreated directory cleanup was incomplete", err.Error())
 		}
+		if len(cleanupWarnings) > 0 {
+			result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
+		}
 		return result, err
 	}
 	execution, executeErr := Execute(&reverse, fs)
 	result := UndoResult{
-		RecreatedDirectories:   append([]string(nil), recreated...),
+		RecreatedDirectories:   recordPaths(recreatedRecords),
 		Restored:               append([]MoveResult(nil), execution.Completed...),
 		ForwardRecovered:       []MoveResult{},
 		RecoveryFailures:       append([]Operation(nil), execution.RollbackFailures...),
@@ -151,9 +161,10 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 				})
 			}
 		}
+		cleanupWarnings := []string{}
+		leftoverRecreated := []string{}
 		if result.RecoveryComplete {
-			cleanupDirectories(recreated, fs)
-			leftoverRecreated := remainingDirectories(recreated, fs)
+			_, leftoverRecreated, cleanupWarnings = cleanupOwnedDirectories(completed.Root, recreatedRecords, fs, true)
 			result.RecreatedDirectories = leftoverRecreated
 			if len(leftoverRecreated) > 0 {
 				result.RecoveryComplete = false
@@ -166,33 +177,24 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 			} else {
 				result.Message = executeErr.Error()
 			}
+		} else if len(leftoverRecreated) > 0 && len(result.RecoveryFailures) == 0 && len(result.LeftoverTemporaryPaths) == 0 {
+			result.Message = "undo failed; recreated directory cleanup was incomplete"
 		} else {
 			result.Message = "undo failed and forward recovery was incomplete"
+		}
+		if len(cleanupWarnings) > 0 {
+			result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
 		}
 		return result, executeErr
 	}
 
-	before := existingDirectories(completed.CreatedDirectories, fs)
-	cleanupDirectories(completed.CreatedDirectories, fs)
-	after := existingDirectories(completed.CreatedDirectories, fs)
-	for _, directory := range completed.CreatedDirectories {
-		key := pathKey(directory)
-		if before[key] && !after[key] {
-			result.RemovedDirectories = append(result.RemovedDirectories, directory)
-		}
-	}
+	removed, _, cleanupWarnings := cleanupOwnedDirectories(completed.Root, transactionDirectoryRecords(&completed), fs, true)
+	result.RemovedDirectories = removed
 	result.Success = true
 	result.RecoveryComplete = true
 	result.Message = "Organization was undone successfully."
-	return result, nil
-}
-
-func existingDirectories(paths []string, fs FileSystem) map[string]bool {
-	existing := make(map[string]bool, len(paths))
-	for _, path := range paths {
-		if info, err := fs.Lstat(path); err == nil && info.IsDir() {
-			existing[pathKey(path)] = true
-		}
+	if len(cleanupWarnings) > 0 {
+		result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
 	}
-	return existing
+	return result, nil
 }

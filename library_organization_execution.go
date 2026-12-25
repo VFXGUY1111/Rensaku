@@ -38,20 +38,44 @@ type LibraryOrganizationUndoState struct {
 }
 
 type organizationWatcherState struct {
-	operationalRoot string
-	libraryRoot     string
-	libraryActive   bool
+	operationalRoot   string
+	operationalActive bool
+	libraryRoot       string
+	libraryActive     bool
+}
+
+func pathWithinRoot(root, candidate string) bool {
+	trimmedRoot := strings.TrimSpace(root)
+	trimmedCandidate := strings.TrimSpace(candidate)
+	if trimmedRoot == "" || trimmedCandidate == "" {
+		return false
+	}
+	absRoot, rootErr := filepath.Abs(filepath.Clean(trimmedRoot))
+	absCandidate, candErr := filepath.Abs(filepath.Clean(trimmedCandidate))
+	if rootErr != nil || candErr != nil {
+		return false
+	}
+	return libraryscan.PathInsideRoot(absRoot, absCandidate)
 }
 
 func (a *App) captureOrganizationWatcherState() organizationWatcherState {
+	return a.captureOrganizationWatcherStateForRoot("")
+}
+
+func (a *App) captureOrganizationWatcherStateForRoot(root string) organizationWatcherState {
 	state := organizationWatcherState{}
 	a.watcherMu.Lock()
 	operational := a.watcher
 	library := a.libraryWatcher
 	a.watcherMu.Unlock()
 	if operational != nil {
-		state.operationalRoot = operational.Folder()
-		operational.Suppress(2 * time.Second)
+		folder := strings.TrimSpace(operational.Folder())
+		if folder != "" && pathWithinRoot(root, folder) {
+			state.operationalRoot = folder
+			state.operationalActive = true
+			operational.Suppress(2 * time.Second)
+			operational.Stop()
+		}
 	}
 	if library != nil {
 		state.libraryRoot = library.Folder()
@@ -66,11 +90,27 @@ func (a *App) captureOrganizationWatcherState() organizationWatcherState {
 
 func (a *App) restoreOrganizationWatchers(state organizationWatcherState, root string) string {
 	warnings := []string{}
-	if strings.TrimSpace(state.operationalRoot) != "" {
-		if info, err := os.Lstat(state.operationalRoot); err == nil && info.IsDir() {
+	if state.operationalActive && strings.TrimSpace(state.operationalRoot) != "" {
+		validatedRoot, rootErr := libraryscan.ValidateRoot(root)
+		if rootErr != nil {
+			if a.watcherActiveFor(state.operationalRoot) {
+				a.stopFolderWatcher()
+			}
+			warnings = append(warnings, "operational watcher: "+rootErr.Error())
+		} else if valErr := libraryscan.ValidateExistingPathComponents(validatedRoot, state.operationalRoot); valErr != nil {
+			if a.watcherActiveFor(state.operationalRoot) {
+				a.stopFolderWatcher()
+			}
+			warnings = append(warnings, "operational watcher: "+valErr.Error())
+		} else if info, err := os.Lstat(state.operationalRoot); err == nil && info.IsDir() {
 			if err := a.startFolderWatcher(state.operationalRoot); err != nil {
+				if a.watcherActiveFor(state.operationalRoot) {
+					a.stopFolderWatcher()
+				}
 				warnings = append(warnings, "operational watcher: "+err.Error())
 			}
+		} else if a.watcherActiveFor(state.operationalRoot) {
+			a.stopFolderWatcher()
 		}
 	}
 	if state.libraryActive {
@@ -124,7 +164,7 @@ func (a *App) ExecuteLibraryOrganization(request ExecuteLibraryOrganizationReque
 	if err != nil {
 		return response, err
 	}
-	state := a.captureOrganizationWatcherState()
+	state := a.captureOrganizationWatcherStateForRoot(transaction.Root)
 	result, executeErr := libraryorganization.Execute(&transaction, libraryorganization.DefaultFileSystem())
 	if executeErr != nil && strings.TrimSpace(result.Message) == "" {
 		result.Message = executeErr.Error()
@@ -158,7 +198,7 @@ func (a *App) UndoLibraryOrganization() (UndoLibraryOrganizationResponse, error)
 		return response, errors.New("the previous organization transaction has unresolved recovery artifacts")
 	}
 	completed := *a.organizationTransaction
-	state := a.captureOrganizationWatcherState()
+	state := a.captureOrganizationWatcherStateForRoot(completed.Root)
 	result, undoErr := libraryorganization.Undo(completed, libraryorganization.DefaultFileSystem())
 	response.Result = result
 	response.Root = completed.Root
