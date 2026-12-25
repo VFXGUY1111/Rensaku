@@ -1075,3 +1075,259 @@ func TestPR65TransactionDirectoryCleanupSafety(t *testing.T) {
 		})
 	})
 }
+
+func TestPR66TransactionRecoveryAndRollbackSafety(t *testing.T) {
+	t.Run("leftover_temporary_path_lstat_error_locks_recovery", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "A.mkv", "alpha")
+		target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realRename := fs.Rename
+		realLstat := fs.Lstat
+		renameCalls := 0
+		fs.Rename = func(oldPath, newPath string) error {
+			renameCalls++
+			if renameCalls == 2 {
+				return errors.New("injected finalize failure")
+			}
+			return realRename(oldPath, newPath)
+		}
+		fs.Lstat = func(path string) (os.FileInfo, error) {
+			if renameCalls >= 2 && strings.Contains(filepath.Base(path), ".aniloom-transaction-") {
+				return nil, os.ErrPermission
+			}
+			return realLstat(path)
+		}
+		result, execErr := Execute(&tx, fs)
+		if execErr == nil {
+			t.Fatal("expected finalize failure")
+		}
+		if result.Success || result.RollbackComplete || len(result.LeftoverTemporaryPaths) != 1 || !strings.Contains(result.Message, "incomplete") {
+			t.Fatalf("expected fail-closed incomplete recovery on temp Lstat error, got %+v", result)
+		}
+	})
+
+	t.Run("ancestor_permission_error_preserves_incomplete_cleanup", func(t *testing.T) {
+		root := t.TempDir()
+		showDir := filepath.Join(root, "Show")
+		if err := os.Mkdir(showDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		source := fixture(t, root, "A.mkv", "alpha")
+		seasonDir := filepath.Join(showDir, "Season 01")
+		target := filepath.Join(seasonDir, "Nested", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realMkdir := fs.Mkdir
+		realLstat := fs.Lstat
+		mkdirCalls := 0
+		mkdirFailed := false
+		fs.Mkdir = func(path string, perm os.FileMode) error {
+			mkdirCalls++
+			if mkdirCalls == 2 {
+				mkdirFailed = true
+				return errors.New("injected nested mkdir failure")
+			}
+			return realMkdir(path, perm)
+		}
+		fs.Lstat = func(path string) (os.FileInfo, error) {
+			if mkdirFailed && pathKey(path) == pathKey(showDir) {
+				return nil, os.ErrPermission
+			}
+			return realLstat(path)
+		}
+		result, execErr := Execute(&tx, fs)
+		if execErr == nil || !strings.Contains(execErr.Error(), "injected nested mkdir failure") {
+			t.Fatalf("expected nested mkdir failure, got %v", execErr)
+		}
+		if result.Success || result.RollbackComplete || len(result.CreatedDirectories) != 1 || len(tx.CreatedDirectories) != 1 {
+			t.Fatalf("expected incomplete cleanup lockout on ancestor permission error, got result=%+v tx.Created=%#v", result, tx.CreatedDirectories)
+		}
+		if !strings.Contains(result.Message, "incomplete") || !strings.Contains(result.Message, "inspect parent directory") {
+			t.Fatalf("expected ancestor inspection warning in message, got %q", result.Message)
+		}
+		if info, statErr := os.Lstat(seasonDir); statErr != nil || !info.IsDir() {
+			t.Fatalf("expected Season 01 retained after ancestor inspection error, info=%v err=%v", info, statErr)
+		}
+	})
+
+	t.Run("rollback_refuses_unsafe_paths", func(t *testing.T) {
+		t.Run("target_symlink", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			outsideFile := fixture(t, outside, "Season 01/A.mkv", "external")
+			showDir := filepath.Join(root, "Show")
+			if err := os.Symlink(outside, showDir); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			source := filepath.Join(root, "A.mkv")
+			target := filepath.Join(showDir, "Season 01", "A.mkv")
+			tx := Transaction{
+				ID:   "rb-target-sym",
+				Root: root,
+				Operations: []Operation{{
+					SourcePath: source,
+					TargetPath: target,
+					State:      OperationCompleted,
+				}},
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if res.RollbackComplete || len(res.RollbackFailures) != 1 || !strings.Contains(res.RollbackFailures[0].Error, "unsafe rollback target path") {
+				t.Fatalf("expected unsafe target rollback failure, got %+v", res)
+			}
+			if data, err := os.ReadFile(outsideFile); err != nil || string(data) != "external" {
+				t.Fatalf("outside file altered: %q err=%v", data, err)
+			}
+			if _, err := os.Lstat(source); !os.IsNotExist(err) {
+				t.Fatalf("unexpected source created: %v", err)
+			}
+		})
+
+		t.Run("target_windows_junction", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			outsideFile := fixture(t, outside, "Season 01/A.mkv", "external")
+			showDir := filepath.Join(root, "Show")
+			createLibOrgTestJunction(t, showDir, outside)
+			source := filepath.Join(root, "A.mkv")
+			target := filepath.Join(showDir, "Season 01", "A.mkv")
+			tx := Transaction{
+				ID:   "rb-target-junc",
+				Root: root,
+				Operations: []Operation{{
+					SourcePath: source,
+					TargetPath: target,
+					State:      OperationCompleted,
+				}},
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if res.RollbackComplete || len(res.RollbackFailures) != 1 || !strings.Contains(res.RollbackFailures[0].Error, "unsafe rollback target path") {
+				t.Fatalf("expected unsafe target junction failure, got %+v", res)
+			}
+			if data, err := os.ReadFile(outsideFile); err != nil || string(data) != "external" {
+				t.Fatalf("outside file altered: %q err=%v", data, err)
+			}
+		})
+
+		t.Run("source_symlink", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			tempPath := fixture(t, root, ".aniloom-transaction-rb-src-0-0.tmp", "staged")
+			dlDir := filepath.Join(root, "Downloads")
+			if err := os.Symlink(outside, dlDir); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			tx := Transaction{
+				ID:                  "rb-src-sym",
+				Root:                root,
+				OwnedTemporaryPaths: []string{tempPath},
+				Operations: []Operation{{
+					SourcePath:    filepath.Join(dlDir, "A.mkv"),
+					TemporaryPath: tempPath,
+					TargetPath:    filepath.Join(root, "Show", "A.mkv"),
+					State:         OperationStaged,
+				}},
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if res.RollbackComplete || len(res.RollbackFailures) != 1 || !strings.Contains(res.RollbackFailures[0].Error, "unsafe rollback source path") {
+				t.Fatalf("expected unsafe source rollback failure, got %+v", res)
+			}
+			if _, err := os.Lstat(filepath.Join(outside, "A.mkv")); !os.IsNotExist(err) {
+				t.Fatalf("file moved outside root via symlink: %v", err)
+			}
+			if data, err := os.ReadFile(tempPath); err != nil || string(data) != "staged" {
+				t.Fatalf("staged temp file lost: %q err=%v", data, err)
+			}
+		})
+
+		t.Run("source_windows_junction", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			tempPath := fixture(t, root, ".aniloom-transaction-rb-src-junc-0-0.tmp", "staged")
+			dlDir := filepath.Join(root, "Downloads")
+			createLibOrgTestJunction(t, dlDir, outside)
+			tx := Transaction{
+				ID:                  "rb-src-junc",
+				Root:                root,
+				OwnedTemporaryPaths: []string{tempPath},
+				Operations: []Operation{{
+					SourcePath:    filepath.Join(dlDir, "A.mkv"),
+					TemporaryPath: tempPath,
+					TargetPath:    filepath.Join(root, "Show", "A.mkv"),
+					State:         OperationStaged,
+				}},
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if res.RollbackComplete || len(res.RollbackFailures) != 1 || !strings.Contains(res.RollbackFailures[0].Error, "unsafe rollback source path") {
+				t.Fatalf("expected unsafe source junction rollback failure, got %+v", res)
+			}
+			if _, err := os.Lstat(filepath.Join(outside, "A.mkv")); !os.IsNotExist(err) {
+				t.Fatalf("file moved outside root via junction: %v", err)
+			}
+		})
+
+		t.Run("temporary_path_symlink", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			outsideFile := fixture(t, outside, "ext.mkv", "external")
+			tempLink := filepath.Join(root, ".aniloom-transaction-rb-tmp-0-0.tmp")
+			if err := os.Symlink(outsideFile, tempLink); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			source := filepath.Join(root, "A.mkv")
+			tx := Transaction{
+				ID:                  "rb-tmp-sym",
+				Root:                root,
+				OwnedTemporaryPaths: []string{tempLink},
+				Operations: []Operation{{
+					SourcePath:    source,
+					TemporaryPath: tempLink,
+					TargetPath:    filepath.Join(root, "Show", "A.mkv"),
+					State:         OperationStaged,
+				}},
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if res.RollbackComplete || len(res.RollbackFailures) != 1 || !strings.Contains(res.RollbackFailures[0].Error, "unsafe rollback temporary path") {
+				t.Fatalf("expected unsafe temp rollback failure, got %+v", res)
+			}
+			if _, err := os.Lstat(source); !os.IsNotExist(err) {
+				t.Fatalf("unexpected source created from unsafe temp link: %v", err)
+			}
+		})
+
+		t.Run("unsafe_root_refuses_rename", func(t *testing.T) {
+			root := t.TempDir()
+			tempPath := fixture(t, root, ".aniloom-transaction-rb-root-0-0.tmp", "staged")
+			tx := Transaction{
+				ID:                  "rb-root",
+				Root:                root,
+				OwnedTemporaryPaths: []string{tempPath},
+				Operations: []Operation{{
+					SourcePath:    filepath.Join(root, "A.mkv"),
+					TemporaryPath: tempPath,
+					TargetPath:    filepath.Join(root, "Show", "A.mkv"),
+					State:         OperationStaged,
+				}},
+			}
+			fs := DefaultFileSystem()
+			fs.ValidateRoot = func(string) (string, error) {
+				return "", errors.New("unsafe root link")
+			}
+			fs.Rename = func(string, string) error {
+				t.Fatal("Rename must not be called when root validation fails")
+				return nil
+			}
+			res := Rollback(&tx, fs)
+			if res.RollbackComplete || len(res.RollbackFailures) != 1 || !strings.Contains(res.RollbackFailures[0].Error, "revalidate library root") {
+				t.Fatalf("expected root revalidation failure, got %+v", res)
+			}
+		})
+	})
+}

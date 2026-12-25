@@ -143,7 +143,7 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 		}
 		return result, err
 	}
-	execution, executeErr := Execute(&reverse, fs)
+	execution, executeErr := executeTransaction(&reverse, fs, false)
 	result := UndoResult{
 		RecreatedDirectories:   recordPaths(recreatedRecords),
 		Restored:               append([]MoveResult(nil), execution.Completed...),
