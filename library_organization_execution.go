@@ -78,10 +78,11 @@ func (a *App) captureOrganizationWatcherStateForRoot(root string) organizationWa
 		}
 	}
 	if library != nil {
-		state.libraryRoot = library.Folder()
-		state.libraryActive = strings.TrimSpace(state.libraryRoot) != ""
-		library.Suppress(2 * time.Second)
-		if state.libraryActive {
+		libraryFolder := strings.TrimSpace(library.Folder())
+		if libraryFolder != "" && (pathWithinRoot(root, libraryFolder) || pathWithinRoot(libraryFolder, root)) {
+			state.libraryRoot = libraryFolder
+			state.libraryActive = true
+			library.Suppress(2 * time.Second)
 			library.Stop()
 		}
 	}
@@ -89,6 +90,13 @@ func (a *App) captureOrganizationWatcherStateForRoot(root string) organizationWa
 }
 
 func (a *App) restoreOrganizationWatchers(state organizationWatcherState, root string) string {
+	return a.restoreOrganizationWatchersWithLstat(state, root, os.Lstat)
+}
+
+func (a *App) restoreOrganizationWatchersWithLstat(state organizationWatcherState, root string, lstat func(string) (os.FileInfo, error)) string {
+	if lstat == nil {
+		lstat = os.Lstat
+	}
 	warnings := []string{}
 	if state.operationalActive && strings.TrimSpace(state.operationalRoot) != "" {
 		validatedRoot, rootErr := libraryscan.ValidateRoot(root)
@@ -102,19 +110,35 @@ func (a *App) restoreOrganizationWatchers(state organizationWatcherState, root s
 				a.stopFolderWatcher()
 			}
 			warnings = append(warnings, "operational watcher: "+valErr.Error())
-		} else if info, err := os.Lstat(state.operationalRoot); err == nil && info.IsDir() {
-			if err := a.startFolderWatcher(state.operationalRoot); err != nil {
+		} else if info, err := lstat(state.operationalRoot); err == nil {
+			if !info.IsDir() {
+				if a.watcherActiveFor(state.operationalRoot) {
+					a.stopFolderWatcher()
+				}
+				warnings = append(warnings, fmt.Sprintf("operational watcher: watched path is no longer a folder: %s", filepath.Base(state.operationalRoot)))
+			} else if err := a.startFolderWatcher(state.operationalRoot); err != nil {
 				if a.watcherActiveFor(state.operationalRoot) {
 					a.stopFolderWatcher()
 				}
 				warnings = append(warnings, "operational watcher: "+err.Error())
 			}
-		} else if a.watcherActiveFor(state.operationalRoot) {
-			a.stopFolderWatcher()
+		} else if os.IsNotExist(err) {
+			if a.watcherActiveFor(state.operationalRoot) {
+				a.stopFolderWatcher()
+			}
+		} else {
+			if a.watcherActiveFor(state.operationalRoot) {
+				a.stopFolderWatcher()
+			}
+			warnings = append(warnings, "operational watcher: "+err.Error())
 		}
 	}
 	if state.libraryActive {
-		scanned, err := libraryscan.Scan(root, libraryscan.Options{Recursive: true})
+		targetLibraryRoot := strings.TrimSpace(state.libraryRoot)
+		if targetLibraryRoot == "" {
+			targetLibraryRoot = strings.TrimSpace(root)
+		}
+		scanned, err := libraryscan.Scan(targetLibraryRoot, libraryscan.Options{Recursive: true})
 		if err != nil {
 			warnings = append(warnings, "library watcher rescan: "+err.Error())
 		} else {

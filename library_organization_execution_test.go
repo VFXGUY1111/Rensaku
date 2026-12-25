@@ -524,3 +524,174 @@ func TestPR65OrganizationWatcherLifecycle(t *testing.T) {
 		}
 	})
 }
+
+func TestPR66PreviewWatcherScopingAndOperationalErrors(t *testing.T) {
+	libraryWatcherFolderOf := func(app *App) string {
+		app.watcherMu.Lock()
+		defer app.watcherMu.Unlock()
+		if app.libraryWatcher == nil {
+			return ""
+		}
+		return app.libraryWatcher.Folder()
+	}
+	libraryWatchedFoldersOf := func(app *App) []string {
+		app.watcherMu.Lock()
+		defer app.watcherMu.Unlock()
+		if app.libraryWatcher == nil {
+			return nil
+		}
+		return app.libraryWatcher.WatchedFolders()
+	}
+	operationalWatcherFolderOf := func(app *App) string {
+		app.watcherMu.Lock()
+		defer app.watcherMu.Unlock()
+		if app.watcher == nil {
+			return ""
+		}
+		return app.watcher.Folder()
+	}
+	hasWatchedFolder := func(folders []string, want string) bool {
+		for _, folder := range folders {
+			if sameCleanPath(folder, want) {
+				return true
+			}
+		}
+		return false
+	}
+
+	t.Run("unrelated_library_watcher_preserved_across_execute_and_undo", func(t *testing.T) {
+		root := t.TempDir()
+		otherRoot := t.TempDir()
+		source := filepath.Join(root, "Downloads", "Episode.mkv")
+		target := filepath.Join(root, "Show", "Season 01", "Episode.mkv")
+		if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(source, []byte("episode"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(otherRoot, "Other.mkv"), []byte("other"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		app := NewApp("test")
+		app.libraryWatcher = folderwatch.New(50*time.Millisecond, nil)
+		t.Cleanup(func() { app.StopLibraryPreviewWatcher() })
+		if err := app.libraryWatcher.StartFolders(otherRoot, []string{otherRoot}); err != nil {
+			t.Fatal(err)
+		}
+
+		execResp, err := app.ExecuteLibraryOrganization(ExecuteLibraryOrganizationRequest{
+			Root:       root,
+			Candidates: []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}},
+		})
+		if err != nil || !execResp.Result.Success || execResp.WatcherWarning != "" {
+			t.Fatalf("execute failed: resp=%+v err=%v", execResp, err)
+		}
+		if !sameCleanPath(libraryWatcherFolderOf(app), otherRoot) {
+			t.Fatalf("unrelated libraryWatcher retargeted after Execute: got %q want %q", libraryWatcherFolderOf(app), otherRoot)
+		}
+
+		undoResp, err := app.UndoLibraryOrganization()
+		if err != nil || !undoResp.Result.Success || undoResp.WatcherWarning != "" {
+			t.Fatalf("undo failed: resp=%+v err=%v", undoResp, err)
+		}
+		if !sameCleanPath(libraryWatcherFolderOf(app), otherRoot) {
+			t.Fatalf("unrelated libraryWatcher retargeted after Undo: got %q want %q", libraryWatcherFolderOf(app), otherRoot)
+		}
+	})
+
+	t.Run("parent_library_watcher_retains_original_parent_root_across_execute_and_undo", func(t *testing.T) {
+		parent := t.TempDir()
+		rootA := filepath.Join(parent, "RootA")
+		sibling := filepath.Join(parent, "Sibling")
+		source := filepath.Join(rootA, "Downloads", "Episode.mkv")
+		target := filepath.Join(rootA, "Show", "Season 01", "Episode.mkv")
+		if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(sibling, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(source, []byte("episode"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sibling, "Other.mkv"), []byte("other"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		app := NewApp("test")
+		app.libraryWatcher = folderwatch.New(50*time.Millisecond, nil)
+		t.Cleanup(func() { app.StopLibraryPreviewWatcher() })
+		if err := app.libraryWatcher.StartFolders(parent, []string{parent, rootA, filepath.Dir(source), sibling}); err != nil {
+			t.Fatal(err)
+		}
+
+		execResp, err := app.ExecuteLibraryOrganization(ExecuteLibraryOrganizationRequest{
+			Root:       rootA,
+			Candidates: []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}},
+		})
+		if err != nil || !execResp.Result.Success || execResp.WatcherWarning != "" {
+			t.Fatalf("execute failed: resp=%+v err=%v", execResp, err)
+		}
+		if !sameCleanPath(libraryWatcherFolderOf(app), parent) {
+			t.Fatalf("parent libraryWatcher shrunk after Execute: got %q want %q", libraryWatcherFolderOf(app), parent)
+		}
+		watchedAfterExec := libraryWatchedFoldersOf(app)
+		if !hasWatchedFolder(watchedAfterExec, sibling) || !hasWatchedFolder(watchedAfterExec, filepath.Dir(target)) {
+			t.Fatalf("parent watch set missing sibling or new organized dir: %#v", watchedAfterExec)
+		}
+
+		undoResp, err := app.UndoLibraryOrganization()
+		if err != nil || !undoResp.Result.Success || undoResp.WatcherWarning != "" {
+			t.Fatalf("undo failed: resp=%+v err=%v", undoResp, err)
+		}
+		if !sameCleanPath(libraryWatcherFolderOf(app), parent) {
+			t.Fatalf("parent libraryWatcher shrunk after Undo: got %q want %q", libraryWatcherFolderOf(app), parent)
+		}
+		watchedAfterUndo := libraryWatchedFoldersOf(app)
+		if !hasWatchedFolder(watchedAfterUndo, sibling) || !hasWatchedFolder(watchedAfterUndo, filepath.Dir(source)) {
+			t.Fatalf("parent watch set missing sibling or restored source dir: %#v", watchedAfterUndo)
+		}
+	})
+
+	t.Run("restore_reports_unexpected_operational_watcher_errors", func(t *testing.T) {
+		root := t.TempDir()
+		watchedDir := filepath.Join(root, "Sub")
+		if err := os.Mkdir(watchedDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		app := NewApp("test")
+		app.watcher = folderwatch.New(50*time.Millisecond, nil)
+		t.Cleanup(func() { app.stopFolderWatcher() })
+		if err := app.startFolderWatcher(watchedDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(watchedDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(watchedDir, []byte("file-now"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		warning := app.restoreOrganizationWatchers(organizationWatcherState{operationalRoot: watchedDir, operationalActive: true}, root)
+		if operationalWatcherFolderOf(app) != "" || !strings.Contains(warning, "watched path is no longer a folder") {
+			t.Fatalf("expected non-folder operational watcher warning and stop, got folder=%q warning=%q", operationalWatcherFolderOf(app), warning)
+		}
+
+		watchedDir2 := filepath.Join(root, "SubPerm")
+		if err := os.Mkdir(watchedDir2, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.startFolderWatcher(watchedDir2); err != nil {
+			t.Fatal(err)
+		}
+		warningPerm := app.restoreOrganizationWatchersWithLstat(
+			organizationWatcherState{operationalRoot: watchedDir2, operationalActive: true},
+			root,
+			func(string) (os.FileInfo, error) { return nil, os.ErrPermission },
+		)
+		if operationalWatcherFolderOf(app) != "" || !strings.Contains(warningPerm, "operational watcher:") || !strings.Contains(warningPerm, os.ErrPermission.Error()) {
+			t.Fatalf("expected permission operational watcher warning and stop, got folder=%q warning=%q", operationalWatcherFolderOf(app), warningPerm)
+		}
+	})
+}

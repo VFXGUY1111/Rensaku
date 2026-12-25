@@ -168,10 +168,10 @@ func transactionDirectoryRecords(transaction *Transaction) []createdDirectoryRec
 	return records
 }
 
-func validateDirectoryAncestors(validatedRoot, absTarget string, fs FileSystem) (bool, string) {
+func validateDirectoryAncestors(validatedRoot, absTarget string, fs FileSystem) (bool, bool, string) {
 	relative, relErr := filepath.Rel(validatedRoot, absTarget)
 	if relErr != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
-		return false, fmt.Sprintf("skip directory outside selected library root: %s", absTarget)
+		return false, false, fmt.Sprintf("skip directory outside selected library root: %s", absTarget)
 	}
 	current := validatedRoot
 	parts := strings.Split(relative, string(os.PathSeparator))
@@ -182,22 +182,22 @@ func validateDirectoryAncestors(validatedRoot, absTarget string, fs FileSystem) 
 		current = filepath.Join(current, part)
 		info, err := fs.Lstat(current)
 		if os.IsNotExist(err) {
-			return true, ""
+			return true, false, ""
 		}
 		if err != nil {
-			return false, fmt.Sprintf("inspect parent directory %s: %v", current, err)
+			return false, true, fmt.Sprintf("inspect parent directory %s: %v", current, err)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return false, fmt.Sprintf("skip cleanup under unsafe path %s: path cannot traverse a symbolic link, junction, or reparse point", absTarget)
+			return false, false, fmt.Sprintf("skip cleanup under unsafe path %s: path cannot traverse a symbolic link, junction, or reparse point", absTarget)
 		}
 		if err := fs.ValidatePath(validatedRoot, current); err != nil {
-			return false, fmt.Sprintf("skip cleanup under unsafe path %s: %v", absTarget, err)
+			return false, false, fmt.Sprintf("skip cleanup under unsafe path %s: %v", absTarget, err)
 		}
 		if !info.IsDir() {
-			return false, fmt.Sprintf("skip cleanup under non-folder parent %s", current)
+			return false, false, fmt.Sprintf("skip cleanup under non-folder parent %s", current)
 		}
 	}
-	return false, ""
+	return false, false, ""
 }
 
 // cleanupOwnedDirectories mitigates TOCTOU races with path-based validation and os.SameFile
@@ -228,11 +228,14 @@ func cleanupOwnedDirectories(root string, records []createdDirectoryRecord, fs F
 			warnings = append(warnings, fmt.Sprintf("inspect created directory %s: %v", cleanPath, absErr))
 			continue
 		}
-		missingParent, ancWarning := validateDirectoryAncestors(validatedRoot, absTarget, fs)
+		missingParent, ancFailed, ancWarning := validateDirectoryAncestors(validatedRoot, absTarget, fs)
 		if missingParent {
 			continue
 		}
 		if ancWarning != "" {
+			if ancFailed {
+				failed = append(failed, cleanPath)
+			}
 			warnings = append(warnings, ancWarning)
 			continue
 		}
@@ -359,7 +362,7 @@ func cleanupEmptySourceDirectories(transaction *Transaction, fs FileSystem) []st
 			warnings = append(warnings, fmt.Sprintf("inspect source directory %s: %v", filepath.Base(directory), absErr))
 			continue
 		}
-		missingParent, ancWarning := validateDirectoryAncestors(validatedRoot, absTarget, fs)
+		missingParent, _, ancWarning := validateDirectoryAncestors(validatedRoot, absTarget, fs)
 		if missingParent {
 			continue
 		}
@@ -427,9 +430,10 @@ func uniqueTemporaryPath(transaction *Transaction, index int, fs FileSystem) (st
 }
 
 func leftoverTemporaryPaths(transaction *Transaction, fs FileSystem) []string {
+	fs = resolveFileSystem(fs)
 	leftovers := []string{}
 	for _, path := range transaction.OwnedTemporaryPaths {
-		if _, err := fs.Lstat(path); err == nil {
+		if _, err := fs.Lstat(path); err == nil || !os.IsNotExist(err) {
 			leftovers = append(leftovers, path)
 		}
 	}
@@ -498,94 +502,150 @@ func validateFreshTransaction(transaction *Transaction, fs FileSystem) error {
 }
 
 func Rollback(transaction *Transaction, fs FileSystem) Result {
+	fs = resolveFileSystem(fs)
 	result := Result{RolledBack: []string{}, RollbackFailures: []Operation{}, CreatedDirectories: append([]string(nil), transaction.CreatedDirectories...)}
-	completedTargets := make(map[string]bool)
-	for index := range transaction.Operations {
-		if transaction.Operations[index].State == OperationCompleted {
-			completedTargets[pathKey(transaction.Operations[index].TargetPath)] = true
+	validatedRoot, rootErr := fs.ValidateRoot(transaction.Root)
+	if rootErr != nil {
+		for index := len(transaction.Operations) - 1; index >= 0; index-- {
+			operation := &transaction.Operations[index]
+			if operation.State != OperationCompleted && operation.State != OperationStaged && operation.State != OperationFinalizeFailed {
+				continue
+			}
+			operation.State = OperationRollbackFailed
+			operation.RecoveryFailurePhase = "rollback-revalidation"
+			operation.RecoveryFailureError = fmt.Sprintf("revalidate library root: %v", rootErr)
+			operation.Error = operation.RecoveryFailureError
+			result.RollbackFailures = append(result.RollbackFailures, *operation)
 		}
-	}
+	} else {
+		completedTargets := make(map[string]bool)
+		for index := range transaction.Operations {
+			if transaction.Operations[index].State == OperationCompleted {
+				completedTargets[pathKey(transaction.Operations[index].TargetPath)] = true
+			}
+		}
 
-	// Completed targets must be vacated before any source is restored. This two-phase
-	// recovery is required for swaps and longer source/target cycles.
-	for index := len(transaction.Operations) - 1; index >= 0; index-- {
-		operation := &transaction.Operations[index]
-		if operation.State != OperationCompleted {
-			continue
+		// Completed targets must be vacated before any source is restored. This two-phase
+		// recovery is required for swaps and longer source/target cycles.
+		for index := len(transaction.Operations) - 1; index >= 0; index-- {
+			operation := &transaction.Operations[index]
+			if operation.State != OperationCompleted {
+				continue
+			}
+			if err := fs.ValidatePath(validatedRoot, operation.TargetPath); err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restage"
+				operation.RecoveryFailureError = fmt.Sprintf("unsafe rollback target path: %v", err)
+				operation.Error = operation.RecoveryFailureError
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			if err := fs.ValidatePath(validatedRoot, operation.SourcePath); err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restore"
+				operation.RecoveryFailureError = fmt.Sprintf("unsafe rollback source path: %v", err)
+				operation.Error = operation.RecoveryFailureError
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			// Do not vacate a completed target when its original source has been
+			// recreated by an external actor. Preserving both files is safer than
+			// moving the completed target into a recovery artifact that cannot be
+			// restored.
+			if _, err := fs.Lstat(operation.SourcePath); err == nil {
+				if !completedTargets[pathKey(operation.SourcePath)] {
+					operation.State = OperationRollbackFailed
+					operation.RecoveryFailurePhase = "rollback-restore"
+					operation.RecoveryFailureError = "rollback destination is occupied"
+					operation.Error = operation.RecoveryFailureError
+					result.RollbackFailures = append(result.RollbackFailures, *operation)
+					continue
+				}
+			} else if !os.IsNotExist(err) {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restore"
+				operation.RecoveryFailureError = err.Error()
+				operation.Error = err.Error()
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			recoveryPath, err := uniqueTemporaryPath(transaction, len(transaction.Operations)+index, fs)
+			if err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restage"
+				operation.RecoveryFailureError = err.Error()
+				operation.Error = err.Error()
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			if err := fs.ValidatePath(validatedRoot, recoveryPath); err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restage"
+				operation.RecoveryFailureError = fmt.Sprintf("unsafe rollback temporary path: %v", err)
+				operation.Error = operation.RecoveryFailureError
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			if err := fs.Rename(operation.TargetPath, recoveryPath); err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restage"
+				operation.RecoveryFailureError = err.Error()
+				operation.Error = err.Error()
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			operation.TemporaryPath = recoveryPath
+			operation.State = OperationStaged
 		}
-		// Do not vacate a completed target when its original source has been
-		// recreated by an external actor. Preserving both files is safer than
-		// moving the completed target into a recovery artifact that cannot be
-		// restored.
-		if _, err := fs.Lstat(operation.SourcePath); err == nil {
-			if !completedTargets[pathKey(operation.SourcePath)] {
+
+		for index := len(transaction.Operations) - 1; index >= 0; index-- {
+			operation := &transaction.Operations[index]
+			if operation.State != OperationStaged && operation.State != OperationFinalizeFailed {
+				continue
+			}
+			if err := fs.ValidatePath(validatedRoot, operation.TemporaryPath); err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restore"
+				operation.RecoveryFailureError = fmt.Sprintf("unsafe rollback temporary path: %v", err)
+				operation.Error = operation.RecoveryFailureError
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			if err := fs.ValidatePath(validatedRoot, operation.SourcePath); err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restore"
+				operation.RecoveryFailureError = fmt.Sprintf("unsafe rollback source path: %v", err)
+				operation.Error = operation.RecoveryFailureError
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			if _, err := fs.Lstat(operation.SourcePath); err == nil {
 				operation.State = OperationRollbackFailed
 				operation.RecoveryFailurePhase = "rollback-restore"
 				operation.RecoveryFailureError = "rollback destination is occupied"
 				operation.Error = operation.RecoveryFailureError
 				result.RollbackFailures = append(result.RollbackFailures, *operation)
 				continue
+			} else if !os.IsNotExist(err) {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restore"
+				operation.RecoveryFailureError = err.Error()
+				operation.Error = err.Error()
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
 			}
-		} else if !os.IsNotExist(err) {
-			operation.State = OperationRollbackFailed
-			operation.RecoveryFailurePhase = "rollback-restore"
-			operation.RecoveryFailureError = err.Error()
-			operation.Error = err.Error()
-			result.RollbackFailures = append(result.RollbackFailures, *operation)
-			continue
+			if err := fs.Rename(operation.TemporaryPath, operation.SourcePath); err != nil {
+				operation.State = OperationRollbackFailed
+				operation.RecoveryFailurePhase = "rollback-restore"
+				operation.RecoveryFailureError = err.Error()
+				operation.Error = err.Error()
+				result.RollbackFailures = append(result.RollbackFailures, *operation)
+				continue
+			}
+			operation.State = OperationRolledBack
+			operation.Error = ""
+			result.RolledBack = append(result.RolledBack, operation.SourcePath)
 		}
-		recoveryPath, err := uniqueTemporaryPath(transaction, len(transaction.Operations)+index, fs)
-		if err != nil {
-			operation.State = OperationRollbackFailed
-			operation.RecoveryFailurePhase = "rollback-restage"
-			operation.RecoveryFailureError = err.Error()
-			operation.Error = err.Error()
-			result.RollbackFailures = append(result.RollbackFailures, *operation)
-			continue
-		}
-		if err := fs.Rename(operation.TargetPath, recoveryPath); err != nil {
-			operation.State = OperationRollbackFailed
-			operation.RecoveryFailurePhase = "rollback-restage"
-			operation.RecoveryFailureError = err.Error()
-			operation.Error = err.Error()
-			result.RollbackFailures = append(result.RollbackFailures, *operation)
-			continue
-		}
-		operation.TemporaryPath = recoveryPath
-		operation.State = OperationStaged
-	}
-
-	for index := len(transaction.Operations) - 1; index >= 0; index-- {
-		operation := &transaction.Operations[index]
-		if operation.State != OperationStaged && operation.State != OperationFinalizeFailed {
-			continue
-		}
-		if _, err := fs.Lstat(operation.SourcePath); err == nil {
-			operation.State = OperationRollbackFailed
-			operation.RecoveryFailurePhase = "rollback-restore"
-			operation.RecoveryFailureError = "rollback destination is occupied"
-			operation.Error = operation.RecoveryFailureError
-			result.RollbackFailures = append(result.RollbackFailures, *operation)
-			continue
-		} else if !os.IsNotExist(err) {
-			operation.State = OperationRollbackFailed
-			operation.RecoveryFailurePhase = "rollback-restore"
-			operation.RecoveryFailureError = err.Error()
-			operation.Error = err.Error()
-			result.RollbackFailures = append(result.RollbackFailures, *operation)
-			continue
-		}
-		if err := fs.Rename(operation.TemporaryPath, operation.SourcePath); err != nil {
-			operation.State = OperationRollbackFailed
-			operation.RecoveryFailurePhase = "rollback-restore"
-			operation.RecoveryFailureError = err.Error()
-			operation.Error = err.Error()
-			result.RollbackFailures = append(result.RollbackFailures, *operation)
-			continue
-		}
-		operation.State = OperationRolledBack
-		operation.Error = ""
-		result.RolledBack = append(result.RolledBack, operation.SourcePath)
 	}
 	records := transactionDirectoryRecords(transaction)
 	_, failedDirs, cleanupWarnings := cleanupOwnedDirectories(transaction.Root, records, fs, true)
@@ -623,6 +683,11 @@ func failedExecution(transaction *Transaction, fs FileSystem, err error) (Result
 }
 
 func Execute(transaction *Transaction, fs FileSystem) (Result, error) {
+	return executeTransaction(transaction, fs, true)
+}
+
+func executeTransaction(transaction *Transaction, fs FileSystem, cleanEmptySources bool) (Result, error) {
+	fs = resolveFileSystem(fs)
 	result := Result{Completed: []MoveResult{}, RolledBack: []string{}, RollbackFailures: []Operation{}}
 	if err := validateFreshTransaction(transaction, fs); err != nil {
 		result.Success = false
@@ -725,8 +790,12 @@ func Execute(transaction *Transaction, fs FileSystem) (Result, error) {
 		operation.Error = ""
 		result.Completed = append(result.Completed, MoveResult{SourcePath: operation.SourcePath, TargetPath: operation.TargetPath})
 	}
-	result.SourceCleanupWarnings = cleanupEmptySourceDirectories(transaction, fs)
-	result.RemovedSourceDirectories = append([]string(nil), transaction.RemovedSourceDirectories...)
+	if cleanEmptySources {
+		result.SourceCleanupWarnings = cleanupEmptySourceDirectories(transaction, fs)
+		result.RemovedSourceDirectories = append([]string(nil), transaction.RemovedSourceDirectories...)
+	} else {
+		result.RemovedSourceDirectories = []string{}
+	}
 	result.Success = true
 	result.RollbackComplete = false
 	result.Message = "Organization completed successfully."
