@@ -64,6 +64,8 @@ type App struct {
 	directRecoveryUnresolved bool
 	directRecoveryMessage    string
 	directRecoveryArtifacts  []string
+
+	undoCreatedDirectoryRecords []createdDirectoryRecord
 }
 type SubtitleSidecar struct {
 	Original string `json:"original"`
@@ -2032,13 +2034,39 @@ func validateDestinationDirectory(root, destination string, lstat func(string) (
 	return validatedRoot, validatedDest, nil
 }
 
+type createdDirectoryRecord struct {
+	path string
+	info os.FileInfo
+}
+
+func createdDirectoryPaths(records []createdDirectoryRecord) []string {
+	if len(records) == 0 {
+		return nil
+	}
+	paths := make([]string, len(records))
+	for i, record := range records {
+		paths[i] = record.path
+	}
+	return paths
+}
+
 func ensureDestinationDirectory(root, destination string) ([]string, error) {
 	return ensureDestinationDirectoryWithLstat(root, destination, os.Lstat)
 }
 
 func ensureDestinationDirectoryWithLstat(root, destination string, lstat func(string) (os.FileInfo, error)) ([]string, error) {
+	records, err := ensureDestinationDirectoryWithFS(root, destination, directRenameFS{lstat: lstat})
+	return createdDirectoryPaths(records), err
+}
+
+func ensureDestinationDirectoryWithFS(root, destination string, fs directRenameFS) ([]createdDirectoryRecord, error) {
+	lstat := fs.lstat
 	if lstat == nil {
 		lstat = os.Lstat
+	}
+	mkdir := fs.mkdir
+	if mkdir == nil {
+		mkdir = os.Mkdir
 	}
 	validatedRoot, validatedDest, err := validateDestinationDirectory(root, destination, lstat)
 	if err != nil {
@@ -2048,7 +2076,7 @@ func ensureDestinationDirectoryWithLstat(root, destination string, lstat func(st
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
 		return nil, errors.New("destination folder must stay inside the selected folder")
 	}
-	created := []string{}
+	created := []createdDirectoryRecord{}
 	current := validatedRoot
 	for _, part := range strings.Split(relative, string(os.PathSeparator)) {
 		if part == "" || part == "." {
@@ -2071,17 +2099,182 @@ func ensureDestinationDirectoryWithLstat(root, destination string, lstat func(st
 		if !os.IsNotExist(statErr) {
 			return created, statErr
 		}
-		if mkdirErr := os.Mkdir(current, 0755); mkdirErr != nil {
+		if mkdirErr := mkdir(current, 0755); mkdirErr != nil {
 			return created, mkdirErr
 		}
-		created = append(created, current)
+		createdInfo, captureErr := lstat(current)
+		if captureErr != nil {
+			// Preserve the created path without an ownership record so cleanup fails closed.
+			created = append(created, createdDirectoryRecord{path: current})
+			return created, fmt.Errorf("capture created directory identity for %s: %w", filepath.Base(current), captureErr)
+		}
+		if createdInfo.Mode()&os.ModeSymlink != 0 {
+			created = append(created, createdDirectoryRecord{path: current})
+			return created, fmt.Errorf("created directory became unsafe: %s", filepath.Base(current))
+		}
+		if valErr := libraryscan.ValidateExistingPathComponents(validatedRoot, current); valErr != nil {
+			created = append(created, createdDirectoryRecord{path: current})
+			return created, fmt.Errorf("verify created directory %s: %w", filepath.Base(current), valErr)
+		}
+		if !createdInfo.IsDir() {
+			created = append(created, createdDirectoryRecord{path: current})
+			return created, fmt.Errorf("created path is not a folder: %s", filepath.Base(current))
+		}
+		// Eagerly populate cached file identity on Windows before any external replacement.
+		_ = os.SameFile(createdInfo, createdInfo)
+		created = append(created, createdDirectoryRecord{path: current, info: createdInfo})
 	}
 	return created, nil
 }
 
+// cleanupCreatedDirectories mitigates TOCTOU races with path-based validation and os.SameFile
+// ownership checks; it does not provide kernel-atomic directory-handle containment.
+func cleanupCreatedDirectories(root string, records []createdDirectoryRecord, fs directRenameFS, requireOwnership bool) []string {
+	if len(records) == 0 {
+		return nil
+	}
+	lstat := fs.lstat
+	if lstat == nil {
+		lstat = os.Lstat
+	}
+	readDir := fs.readDir
+	if readDir == nil {
+		readDir = os.ReadDir
+	}
+	remove := fs.remove
+	if remove == nil {
+		remove = os.Remove
+	}
+
+	warnings := []string{}
+	for index := len(records) - 1; index >= 0; index-- {
+		rec := records[index]
+		cleanPath := filepath.Clean(rec.path)
+		if strings.TrimSpace(cleanPath) == "" || cleanPath == "." {
+			continue
+		}
+		validatedRoot, rootErr := libraryscan.ValidateRoot(strings.TrimSpace(root))
+		if rootErr != nil {
+			warnings = append(warnings, fmt.Sprintf("skip unsafe cleanup root for %s: %v", cleanPath, rootErr))
+			continue
+		}
+		absTarget, absErr := filepath.Abs(cleanPath)
+		if absErr != nil {
+			warnings = append(warnings, fmt.Sprintf("inspect created directory %s: %v", cleanPath, absErr))
+			continue
+		}
+		relative, relErr := filepath.Rel(validatedRoot, absTarget)
+		if relErr != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+			warnings = append(warnings, fmt.Sprintf("skip directory outside selected folder: %s", cleanPath))
+			continue
+		}
+
+		current := validatedRoot
+		parts := strings.Split(relative, string(os.PathSeparator))
+		skipEntry := false
+		for _, part := range parts[:len(parts)-1] {
+			if part == "" || part == "." {
+				continue
+			}
+			current = filepath.Join(current, part)
+			ancInfo, ancErr := lstat(current)
+			if os.IsNotExist(ancErr) {
+				skipEntry = true
+				break
+			}
+			if ancErr != nil {
+				warnings = append(warnings, fmt.Sprintf("inspect parent directory %s: %v", current, ancErr))
+				skipEntry = true
+				break
+			}
+			if ancInfo.Mode()&os.ModeSymlink != 0 {
+				warnings = append(warnings, fmt.Sprintf("skip cleanup under unsafe path %s: path cannot traverse a symbolic link, junction, or reparse point", cleanPath))
+				skipEntry = true
+				break
+			}
+			if valErr := libraryscan.ValidateExistingPathComponents(validatedRoot, current); valErr != nil {
+				warnings = append(warnings, fmt.Sprintf("skip cleanup under unsafe path %s: %v", cleanPath, valErr))
+				skipEntry = true
+				break
+			}
+			if !ancInfo.IsDir() {
+				warnings = append(warnings, fmt.Sprintf("skip cleanup under non-folder parent %s", current))
+				skipEntry = true
+				break
+			}
+		}
+		if skipEntry {
+			continue
+		}
+
+		curInfo, statErr := lstat(absTarget)
+		if os.IsNotExist(statErr) {
+			continue
+		}
+		if statErr != nil {
+			warnings = append(warnings, fmt.Sprintf("inspect created directory %s: %v", cleanPath, statErr))
+			continue
+		}
+		if curInfo.Mode()&os.ModeSymlink != 0 {
+			warnings = append(warnings, fmt.Sprintf("skip unowned or unsafe path %s: path cannot traverse a symbolic link, junction, or reparse point", cleanPath))
+			continue
+		}
+		if valErr := libraryscan.ValidateExistingPathComponents(validatedRoot, absTarget); valErr != nil {
+			warnings = append(warnings, fmt.Sprintf("skip unowned or unsafe path %s: %v", cleanPath, valErr))
+			continue
+		}
+		if !curInfo.IsDir() {
+			warnings = append(warnings, fmt.Sprintf("skip non-folder path at %s", cleanPath))
+			continue
+		}
+		if requireOwnership {
+			if rec.info == nil {
+				warnings = append(warnings, fmt.Sprintf("skip directory without recorded ownership %s", cleanPath))
+				continue
+			}
+			if !os.SameFile(rec.info, curInfo) {
+				warnings = append(warnings, fmt.Sprintf("skip replaced directory %s", cleanPath))
+				continue
+			}
+		}
+
+		entries, readErr := readDir(absTarget)
+		if os.IsNotExist(readErr) {
+			continue
+		}
+		if readErr != nil {
+			warnings = append(warnings, fmt.Sprintf("inspect created directory %s: %v", cleanPath, readErr))
+			continue
+		}
+		if len(entries) != 0 {
+			continue
+		}
+		if rmErr := remove(absTarget); rmErr != nil && !os.IsNotExist(rmErr) {
+			if postEntries, postErr := readDir(absTarget); postErr == nil && len(postEntries) != 0 {
+				continue
+			}
+			warnings = append(warnings, fmt.Sprintf("remove empty directory %s: %v", cleanPath, rmErr))
+		}
+	}
+	return warnings
+}
+
+func appendDirectoryCleanupWarnings(err error, warnings []string) error {
+	if len(warnings) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w (directory cleanup warnings: %s)", err, strings.Join(warnings, "; "))
+}
+
 func removeCreatedEmptyDirectories(created []string) {
+	fs := defaultDirectRenameFS()
 	for index := len(created) - 1; index >= 0; index-- {
-		_ = os.Remove(created[index])
+		cleanPath := filepath.Clean(created[index])
+		if strings.TrimSpace(cleanPath) == "" || cleanPath == "." {
+			continue
+		}
+		parentRoot := filepath.Dir(cleanPath)
+		_ = cleanupCreatedDirectories(parentRoot, []createdDirectoryRecord{{path: cleanPath}}, fs, false)
 	}
 }
 
@@ -2114,6 +2307,8 @@ type directRenameFS struct {
 	sameVolume      func(srcPath, dstPath string) (bool, error)
 	startWatcher    func(dir string) error
 	validateTarget  func(target string) error
+	mkdir           func(path string, perm os.FileMode) error
+	readDir         func(path string) ([]os.DirEntry, error)
 }
 
 func defaultTempCandidate(dir string, index, attempt int) (string, error) {
@@ -2927,24 +3122,25 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 		}
 	}
 
-	createdDirectories := []string{}
+	createdDirectoryRecords := []createdDirectoryRecord{}
 	if organized {
 		var createErr error
-		createdDirectories, createErr = ensureDestinationDirectoryWithLstat(a.folder, destinationDirectory, fs.lstat)
+		createdDirectoryRecords, createErr = ensureDestinationDirectoryWithFS(originalFolder, destinationDirectory, fs)
 		if createErr != nil {
-			removeCreatedEmptyDirectories(createdDirectories)
-			return result, createErr
+			cleanupWarnings := cleanupCreatedDirectories(originalFolder, createdDirectoryRecords, fs, true)
+			return result, appendDirectoryCleanupWarnings(createErr, cleanupWarnings)
 		}
 	}
 
 	a.suppressFolderWatcher()
 	entries, execErr, rollbackFailures, artifacts := executeDirectPairs(todo, fs)
 	if execErr != nil {
-		removeCreatedEmptyDirectories(createdDirectories)
+		cleanupWarnings := cleanupCreatedDirectories(originalFolder, createdDirectoryRecords, fs, true)
+		cause := appendDirectoryCleanupWarnings(execErr, cleanupWarnings)
 		if len(rollbackFailures) > 0 || len(artifacts) > 0 {
-			return RenameResult{}, a.recordIncompleteDirectRecovery("rename", execErr, rollbackFailures, artifacts)
+			return RenameResult{}, a.recordIncompleteDirectRecovery("rename", cause, rollbackFailures, artifacts)
 		}
-		return RenameResult{}, execErr
+		return RenameResult{}, cause
 	}
 	if organized && !sameCleanPath(originalFolder, destinationDirectory) {
 		if originalWatcherActive {
@@ -2954,28 +3150,29 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 			}
 			if err := startWatcher(destinationDirectory); err != nil {
 				rollbackFailures, artifacts := rollbackDirectEntries(entries, fs)
-				removeCreatedEmptyDirectories(createdDirectories)
+				cleanupWarnings := cleanupCreatedDirectories(originalFolder, createdDirectoryRecords, fs, true)
 				watchRestoreErr := startWatcher(originalFolder)
 				if watchRestoreErr != nil {
 					a.stopFolderWatcher()
 				}
+				cause := appendDirectoryCleanupWarnings(fmt.Errorf("watch organized destination: %w", err), cleanupWarnings)
 				if len(rollbackFailures) > 0 || len(artifacts) > 0 {
-					msg := fmt.Errorf("watch organized destination: %w", err)
 					if watchRestoreErr != nil {
-						msg = fmt.Errorf("%v (and failed to restore original folder watcher: %v)", msg, watchRestoreErr)
+						cause = fmt.Errorf("%w (and failed to restore original folder watcher: %v)", cause, watchRestoreErr)
 					}
-					return RenameResult{}, a.recordIncompleteDirectRecovery("rename", msg, rollbackFailures, artifacts)
+					return RenameResult{}, a.recordIncompleteDirectRecovery("rename", cause, rollbackFailures, artifacts)
 				}
 				if watchRestoreErr != nil {
-					return RenameResult{}, fmt.Errorf("watch organized destination: %w (and failed to restore original folder watcher: %v)", err, watchRestoreErr)
+					return RenameResult{}, fmt.Errorf("%w (and failed to restore original folder watcher: %v)", cause, watchRestoreErr)
 				}
-				return RenameResult{}, fmt.Errorf("watch organized destination: %w", err)
+				return RenameResult{}, cause
 			}
 		}
 		a.folder = destinationDirectory
 	}
 	a.undo = todo
-	a.undoCreatedDirectories = createdDirectories
+	a.undoCreatedDirectories = createdDirectoryPaths(createdDirectoryRecords)
+	a.undoCreatedDirectoryRecords = createdDirectoryRecords
 	a.undoOriginalFolder = originalFolder
 	a.undoDestinationFolder = destinationDirectory
 	a.undoWatcherActive = originalWatcherActive
@@ -3021,8 +3218,9 @@ func (a *App) undoWithFS(fs directRenameFS) error {
 		return execErr
 	}
 
-	removeCreatedEmptyDirectories(a.undoCreatedDirectories)
+	createdRecords := append([]createdDirectoryRecord(nil), a.undoCreatedDirectoryRecords...)
 	restoreFolder := strings.TrimSpace(a.undoOriginalFolder)
+	undoDestFolder := strings.TrimSpace(a.undoDestinationFolder)
 	restoreWatcher := a.undoWatcherActive && restoreFolder != ""
 	if restoreFolder != "" {
 		a.folder = filepath.Clean(restoreFolder)
@@ -3030,15 +3228,39 @@ func (a *App) undoWithFS(fs directRenameFS) error {
 	// All files have been restored; clear completed Undo metadata even if watcher restart fails.
 	a.undo = nil
 	a.undoCreatedDirectories = nil
+	a.undoCreatedDirectoryRecords = nil
 	a.undoOriginalFolder = ""
 	a.undoDestinationFolder = ""
 	a.undoWatcherActive = false
-	if restoreWatcher {
-		if err := a.startFolderWatcher(a.folder); err != nil {
-			return fmt.Errorf("all files were restored, but failed to restore original folder watcher: %w", err)
+
+	stopStaleUndoWatcher := func() {
+		if undoDestFolder != "" && a.watcherActiveFor(undoDestFolder) {
+			a.stopFolderWatcher()
+		} else if restoreFolder != "" && a.watcherActiveFor(restoreFolder) {
+			a.stopFolderWatcher()
 		}
 	}
-	return nil
+
+	var watcherErr error
+	if restoreWatcher {
+		startWatcher := fs.startWatcher
+		if startWatcher == nil {
+			startWatcher = a.startFolderWatcher
+		}
+		if err := startWatcher(a.folder); err != nil {
+			stopStaleUndoWatcher()
+			watcherErr = fmt.Errorf("all files were restored, but failed to restore original folder watcher: %w", err)
+		}
+	} else if undoDestFolder != "" && (restoreFolder == "" || !sameCleanPath(undoDestFolder, restoreFolder)) && a.watcherActiveFor(undoDestFolder) {
+		a.stopFolderWatcher()
+	}
+
+	cleanupRoot := restoreFolder
+	if cleanupRoot == "" {
+		cleanupRoot = filepath.Clean(a.folder)
+	}
+	_ = cleanupCreatedDirectories(cleanupRoot, createdRecords, fs, true)
+	return watcherErr
 }
 
 func (a *App) CheckSources(
