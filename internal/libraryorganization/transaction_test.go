@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -662,5 +664,414 @@ func TestExecuteCreateDirectoriesFailureCleansAndVerifiesDirectories(t *testing.
 		if !strings.Contains(result.Message, "incomplete") {
 			t.Fatalf("expected incomplete message, got %q", result.Message)
 		}
+	})
+}
+
+func createLibOrgTestJunction(t *testing.T, link, target string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows NTFS junction test runs only on Windows")
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("cmd.exe", "/c", "mklink", "/J", link, target)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("junction creation unavailable: %v (%s)", err, string(output))
+	}
+}
+
+func TestPR65TransactionDirectoryCleanupSafety(t *testing.T) {
+	t.Run("partial_mkdir_non_empty_parent_preserved_without_lockout", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "A.mkv", "alpha")
+		target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realMkdir := fs.Mkdir
+		calls := 0
+		keepPath := filepath.Join(root, "Show", "keep.txt")
+		fs.Mkdir = func(path string, perm os.FileMode) error {
+			calls++
+			if calls == 2 {
+				if err := os.WriteFile(keepPath, []byte("keep"), 0600); err != nil {
+					return err
+				}
+				return errors.New("injected mkdir failure")
+			}
+			return realMkdir(path, perm)
+		}
+		result, execErr := Execute(&tx, fs)
+		if execErr == nil || !strings.Contains(execErr.Error(), "injected mkdir failure") {
+			t.Fatalf("expected mkdir failure, got %v", execErr)
+		}
+		if result.Success || !result.RollbackComplete || len(result.CreatedDirectories) != 0 || len(tx.CreatedDirectories) != 0 {
+			t.Fatalf("expected non-empty dir preserved without lockout, got result=%+v tx.Created=%#v", result, tx.CreatedDirectories)
+		}
+		if strings.Contains(result.Message, "directory cleanup warnings") {
+			t.Fatalf("did not expect warning for legitimately non-empty dir, got %q", result.Message)
+		}
+		if data, readErr := os.ReadFile(keepPath); readErr != nil || string(data) != "keep" {
+			t.Fatalf("keep.txt altered: %q err=%v", data, readErr)
+		}
+	})
+
+	t.Run("partial_mkdir_identity_capture_failure_fails_closed", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "A.mkv", "alpha")
+		showDir := filepath.Join(root, "Show")
+		target := filepath.Join(showDir, "Season 01", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := DefaultFileSystem()
+		realMkdir := fs.Mkdir
+		realLstat := fs.Lstat
+		createdShow := false
+		failedCapture := false
+		fs.Mkdir = func(path string, perm os.FileMode) error {
+			if err := realMkdir(path, perm); err != nil {
+				return err
+			}
+			if pathKey(path) == pathKey(showDir) {
+				createdShow = true
+			}
+			return nil
+		}
+		fs.Lstat = func(path string) (os.FileInfo, error) {
+			if createdShow && !failedCapture && pathKey(path) == pathKey(showDir) {
+				failedCapture = true
+				return nil, errors.New("injected capture failure")
+			}
+			return realLstat(path)
+		}
+		result, execErr := Execute(&tx, fs)
+		if execErr == nil || !strings.Contains(execErr.Error(), "capture created directory identity") {
+			t.Fatalf("expected identity capture error, got %v", execErr)
+		}
+		if result.Success || result.RollbackComplete || len(result.CreatedDirectories) != 1 || !strings.Contains(result.Message, "without recorded ownership") {
+			t.Fatalf("expected fail-closed incomplete cleanup, got %+v", result)
+		}
+		if info, statErr := os.Lstat(showDir); statErr != nil || !info.IsDir() {
+			t.Fatalf("directory should be preserved when ownership capture fails: info=%v err=%v", info, statErr)
+		}
+	})
+
+	t.Run("rollback_updates_created_dirs_and_reports_empty_dir_warning", func(t *testing.T) {
+		for _, phase := range []string{"staging", "finalize"} {
+			t.Run(phase, func(t *testing.T) {
+				root := t.TempDir()
+				source := fixture(t, root, "A.mkv", "alpha")
+				destDir := filepath.Join(root, "Show", "Season 01")
+				target := filepath.Join(destDir, "A.mkv")
+				tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				fs := DefaultFileSystem()
+				realRename := fs.Rename
+				calls := 0
+				fs.Rename = func(oldPath, newPath string) error {
+					calls++
+					if phase == "staging" && calls == 1 {
+						return errors.New("injected staging failure")
+					}
+					if phase == "finalize" && calls == 2 {
+						return errors.New("injected finalize failure")
+					}
+					return realRename(oldPath, newPath)
+				}
+				result, execErr := Execute(&tx, fs)
+				if execErr == nil {
+					t.Fatalf("phase=%s expected error", phase)
+				}
+				if !result.RollbackComplete || len(result.CreatedDirectories) != 0 || len(tx.CreatedDirectories) != 0 {
+					t.Fatalf("phase=%s expected empty CreatedDirectories after clean rollback, got result=%+v tx=%#v", phase, result, tx.CreatedDirectories)
+				}
+
+				// Now repeat with denied Remove on empty Season 01: files restored cleanly, warning surfaced, no lockout.
+				root2 := t.TempDir()
+				source2 := fixture(t, root2, "A.mkv", "alpha")
+				destDir2 := filepath.Join(root2, "Show", "Season 01")
+				target2 := filepath.Join(destDir2, "A.mkv")
+				tx2, err := Prepare(root2, []Candidate{{SourcePath: source2, TargetPath: target2}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				fs2 := DefaultFileSystem()
+				realRename2 := fs2.Rename
+				calls2 := 0
+				fs2.Rename = func(oldPath, newPath string) error {
+					calls2++
+					if phase == "staging" && calls2 == 1 {
+						return errors.New("injected staging failure")
+					}
+					if phase == "finalize" && calls2 == 2 {
+						return errors.New("injected finalize failure")
+					}
+					return realRename2(oldPath, newPath)
+				}
+				fs2.Remove = func(path string) error {
+					if pathKey(path) == pathKey(destDir2) {
+						return os.ErrPermission
+					}
+					return os.Remove(path)
+				}
+				res2, execErr2 := Execute(&tx2, fs2)
+				if execErr2 == nil {
+					t.Fatalf("phase=%s expected error", phase)
+				}
+				if !res2.RollbackComplete || len(res2.CreatedDirectories) != 1 || !strings.Contains(res2.Message, "directory cleanup warnings:") || !strings.Contains(res2.Message, "Season 01") {
+					t.Fatalf("phase=%s expected non-locking warning with remaining dir, got %+v", phase, res2)
+				}
+				if data, readErr := os.ReadFile(source2); readErr != nil || string(data) != "alpha" {
+					t.Fatalf("phase=%s source not restored: %q err=%v", phase, data, readErr)
+				}
+			})
+		}
+	})
+
+	t.Run("rollback_preserves_unowned_replacements_and_blocks_parent_traversal", func(t *testing.T) {
+		setupCreated := func(t *testing.T) (string, string, string, Transaction) {
+			t.Helper()
+			root := t.TempDir()
+			showDir := filepath.Join(root, "Show")
+			destDir := filepath.Join(showDir, "Season 01")
+			tx := Transaction{ID: "own-test", Root: root}
+			if err := os.Mkdir(showDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			recShow, err := captureCreatedDirectoryRecord(root, showDir, DefaultFileSystem())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(destDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			recDest, err := captureCreatedDirectoryRecord(root, destDir, DefaultFileSystem())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx.CreatedDirectories = []string{showDir, destDir}
+			tx.createdDirectoryRecords = []createdDirectoryRecord{recShow, recDest}
+			return root, showDir, destDir, tx
+		}
+
+		t.Run("regular_file", func(t *testing.T) {
+			_, _, destDir, tx := setupCreated(t)
+			if err := os.Remove(destDir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(destDir, []byte("user-file"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if !res.RollbackComplete || !strings.Contains(res.Message, "directory cleanup warnings:") {
+				t.Fatalf("expected non-locking warning for regular file replacement, got %+v", res)
+			}
+			if data, err := os.ReadFile(destDir); err != nil || string(data) != "user-file" {
+				t.Fatalf("regular file replacement altered: %q err=%v", data, err)
+			}
+		})
+
+		t.Run("symlink", func(t *testing.T) {
+			root, _, destDir, tx := setupCreated(t)
+			outside := t.TempDir()
+			if err := os.Rename(destDir, filepath.Join(root, "MovedLeaf")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, destDir); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if !res.RollbackComplete || !strings.Contains(res.Message, "directory cleanup warnings:") {
+				t.Fatalf("expected non-locking warning for symlink replacement, got %+v", res)
+			}
+			if info, err := os.Lstat(destDir); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("symlink replacement deleted: info=%v err=%v", info, err)
+			}
+		})
+
+		t.Run("windows_junction", func(t *testing.T) {
+			root, _, destDir, tx := setupCreated(t)
+			outside := t.TempDir()
+			if err := os.Rename(destDir, filepath.Join(root, "MovedLeaf")); err != nil {
+				t.Fatal(err)
+			}
+			createLibOrgTestJunction(t, destDir, outside)
+			res := Rollback(&tx, DefaultFileSystem())
+			if !res.RollbackComplete || !strings.Contains(res.Message, "directory cleanup warnings:") {
+				t.Fatalf("expected non-locking warning for junction replacement, got %+v", res)
+			}
+			if _, err := os.Lstat(destDir); err != nil {
+				t.Fatalf("junction replacement deleted: %v", err)
+			}
+		})
+
+		t.Run("parent_symlink_traversal", func(t *testing.T) {
+			root, showDir, _, tx := setupCreated(t)
+			outside := t.TempDir()
+			outsideSeason := filepath.Join(outside, "Season 01")
+			if err := os.MkdirAll(outsideSeason, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(showDir, filepath.Join(root, "MovedShow")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, showDir); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if !res.RollbackComplete || !strings.Contains(res.Message, "directory cleanup warnings:") {
+				t.Fatalf("expected non-locking warning for parent symlink, got %+v", res)
+			}
+			if info, err := os.Stat(outsideSeason); err != nil || !info.IsDir() {
+				t.Fatalf("outside child directory deleted via parent symlink: info=%v err=%v", info, err)
+			}
+		})
+
+		t.Run("parent_windows_junction_traversal", func(t *testing.T) {
+			root, showDir, _, tx := setupCreated(t)
+			outside := t.TempDir()
+			outsideSeason := filepath.Join(outside, "Season 01")
+			if err := os.MkdirAll(outsideSeason, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(showDir, filepath.Join(root, "MovedShow")); err != nil {
+				t.Fatal(err)
+			}
+			createLibOrgTestJunction(t, showDir, outside)
+			res := Rollback(&tx, DefaultFileSystem())
+			if !res.RollbackComplete || !strings.Contains(res.Message, "directory cleanup warnings:") {
+				t.Fatalf("expected non-locking warning for parent junction, got %+v", res)
+			}
+			if info, err := os.Stat(outsideSeason); err != nil || !info.IsDir() {
+				t.Fatalf("outside child directory deleted via parent junction: info=%v err=%v", info, err)
+			}
+		})
+
+		t.Run("different_identity_directory", func(t *testing.T) {
+			root, _, destDir, tx := setupCreated(t)
+			moved := filepath.Join(root, "MovedLeaf")
+			if err := os.Rename(destDir, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(destDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			res := Rollback(&tx, DefaultFileSystem())
+			if !res.RollbackComplete || !strings.Contains(res.Message, "directory cleanup warnings:") {
+				t.Fatalf("expected non-locking warning for replaced directory, got %+v", res)
+			}
+			if info, err := os.Lstat(destDir); err != nil || !info.IsDir() {
+				t.Fatalf("replacement directory deleted: info=%v err=%v", info, err)
+			}
+		})
+
+		t.Run("missing_ownership_record", func(t *testing.T) {
+			root := t.TempDir()
+			showDir := filepath.Join(root, "Show")
+			if err := os.Mkdir(showDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			tx := Transaction{ID: "no-own", Root: root, CreatedDirectories: []string{showDir}}
+			res := Rollback(&tx, DefaultFileSystem())
+			if !res.RollbackComplete || len(res.CreatedDirectories) != 1 || !strings.Contains(res.Message, "without recorded ownership") {
+				t.Fatalf("expected fail-closed warning for missing ownership record, got %+v", res)
+			}
+			if info, err := os.Lstat(showDir); err != nil || !info.IsDir() {
+				t.Fatalf("directory without ownership record was deleted: info=%v err=%v", info, err)
+			}
+		})
+	})
+
+	t.Run("cleanup_empty_source_directories_hardening", func(t *testing.T) {
+		t.Run("validate_root_failure", func(t *testing.T) {
+			root := t.TempDir()
+			src := filepath.Join(root, "Downloads", "A.mkv")
+			dst := filepath.Join(root, "Show", "A.mkv")
+			tx := Transaction{Root: root, Operations: []Operation{{SourcePath: src, TargetPath: dst}}}
+			fs := DefaultFileSystem()
+			fs.ValidateRoot = func(string) (string, error) {
+				return "", errors.New("unsafe root")
+			}
+			warnings := cleanupEmptySourceDirectories(&tx, fs)
+			if len(warnings) == 0 || !strings.Contains(warnings[0], "unsafe root") {
+				t.Fatalf("expected root validation warning, got %v", warnings)
+			}
+		})
+
+		t.Run("regular_file_and_symlink_skipped", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			filePath := filepath.Join(root, "FileSrc")
+			if err := os.WriteFile(filePath, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			txFile := Transaction{Root: root, Operations: []Operation{{SourcePath: filepath.Join(filePath, "A.mkv"), TargetPath: filepath.Join(root, "Show", "A.mkv")}}}
+			warnings := cleanupEmptySourceDirectories(&txFile, DefaultFileSystem())
+			if len(warnings) == 0 {
+				t.Fatalf("expected warning for regular file blocking source path")
+			}
+			if data, err := os.ReadFile(filePath); err != nil || string(data) != "keep" {
+				t.Fatalf("file altered: %q err=%v", data, err)
+			}
+
+			symPath := filepath.Join(root, "SymSrc")
+			if err := os.Symlink(outside, symPath); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			txSym := Transaction{Root: root, Operations: []Operation{{SourcePath: filepath.Join(symPath, "A.mkv"), TargetPath: filepath.Join(root, "Show", "A.mkv")}}}
+			symWarnings := cleanupEmptySourceDirectories(&txSym, DefaultFileSystem())
+			if len(symWarnings) == 0 {
+				t.Fatalf("expected warning for symlink source path")
+			}
+			if info, err := os.Lstat(symPath); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("symlink altered: info=%v err=%v", info, err)
+			}
+		})
+
+		t.Run("concurrent_vanish_and_concurrent_populate_emit_no_spurious_warning", func(t *testing.T) {
+			root := t.TempDir()
+			dlDir := filepath.Join(root, "Downloads")
+			if err := os.Mkdir(dlDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			tx := Transaction{Root: root, Operations: []Operation{{SourcePath: filepath.Join(dlDir, "A.mkv"), TargetPath: filepath.Join(root, "Show", "A.mkv")}}}
+			fsVanish := DefaultFileSystem()
+			fsVanish.Remove = func(path string) error {
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+				return os.ErrNotExist
+			}
+			if warnings := cleanupEmptySourceDirectories(&tx, fsVanish); len(warnings) != 0 {
+				t.Fatalf("expected zero warnings on concurrent vanish, got %v", warnings)
+			}
+
+			dlDir2 := filepath.Join(root, "Downloads2")
+			if err := os.Mkdir(dlDir2, 0755); err != nil {
+				t.Fatal(err)
+			}
+			keepFile := filepath.Join(dlDir2, "keep.txt")
+			tx2 := Transaction{Root: root, Operations: []Operation{{SourcePath: filepath.Join(dlDir2, "A.mkv"), TargetPath: filepath.Join(root, "Show", "A.mkv")}}}
+			fsPopulate := DefaultFileSystem()
+			fsPopulate.Remove = func(path string) error {
+				if err := os.WriteFile(keepFile, []byte("keep"), 0600); err != nil {
+					return err
+				}
+				return errors.New("directory not empty")
+			}
+			if warnings := cleanupEmptySourceDirectories(&tx2, fsPopulate); len(warnings) != 0 {
+				t.Fatalf("expected zero warnings when file arrived before Remove, got %v", warnings)
+			}
+			if data, err := os.ReadFile(keepFile); err != nil || string(data) != "keep" {
+				t.Fatalf("concurrent file lost: %q err=%v", data, err)
+			}
+		})
 	})
 }

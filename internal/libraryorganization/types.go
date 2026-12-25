@@ -1,5 +1,12 @@
 package libraryorganization
 
+import "os"
+
+type createdDirectoryRecord struct {
+	path string
+	info os.FileInfo
+}
+
 type OperationState string
 
 const (
@@ -42,6 +49,8 @@ type Transaction struct {
 	RemovedSourceDirectories []string    `json:"removedSourceDirectories"`
 	OwnedTemporaryPaths      []string    `json:"ownedTemporaryPaths"`
 	Executed                 bool        `json:"executed"`
+
+	createdDirectoryRecords []createdDirectoryRecord
 }
 
 type MoveResult struct {
