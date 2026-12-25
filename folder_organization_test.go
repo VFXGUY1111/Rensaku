@@ -758,7 +758,9 @@ func TestRenameOrganizedPhase2TargetRevalidationAndRecovery(t *testing.T) {
 		assertFileContent(t, s, "sub")
 		assertMissing(t, filepath.Join(outside, "Pilot.mkv"))
 		assertMissing(t, filepath.Join(outside, "Pilot.en.srt"))
-		assertMissing(t, filepath.Join(root, "Show"))
+		if linkInfo, lerr := os.Lstat(destDir); lerr != nil || linkInfo.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("expected planted symlink preserved at %q, info=%v err=%v", destDir, linkInfo, lerr)
+		}
 		if app.directRecoveryUnresolved {
 			t.Fatal("clean Phase-2 rollback must not lock recovery")
 		}
@@ -840,6 +842,623 @@ func TestRenameOrganizedPhase2TargetRevalidationAndRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+	})
+}
+
+func TestPR64DirectoryCleanupOwnershipAndWatcherReliability(t *testing.T) {
+	watcherFolderOf := func(app *App) string {
+		app.watcherMu.Lock()
+		defer app.watcherMu.Unlock()
+		if app.watcher == nil {
+			return ""
+		}
+		return app.watcher.Folder()
+	}
+
+	makeOrganizedFixture := func(t *testing.T, watched bool) (string, string, string, string, *App, []FileRow) {
+		t.Helper()
+		root := t.TempDir()
+		destDir := filepath.Join(root, "Show", "Season 01")
+		v := filepath.Join(root, "Ep1.mkv")
+		s := filepath.Join(root, "Ep1.en.srt")
+		writeTestFile(t, v, "video")
+		writeTestFile(t, s, "sub")
+
+		app := NewApp("test")
+		app.folder = root
+		if watched {
+			app.watcher = folderwatch.New(50*time.Millisecond, nil)
+			t.Cleanup(func() { app.stopFolderWatcher() })
+			if err := app.startFolderWatcher(root); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows := []FileRow{{
+			Original: "Ep1.mkv",
+			NewName:  "Pilot.mkv",
+			FullPath: v,
+			Included: true,
+			SubtitleSidecars: []SubtitleSidecar{
+				{Original: "Ep1.en.srt", NewName: "Pilot.en.srt", FullPath: s, Language: "en", Matched: true},
+			},
+		}}
+		return root, destDir, v, s, app, rows
+	}
+
+	t.Run("partial_mkdir_failure_clean_and_failed_cleanup", func(t *testing.T) {
+		root, _, v, s, app, rows := makeOrganizedFixture(t, false)
+		fs := defaultDirectRenameFS()
+		mkdirCalls := 0
+		fs.mkdir = func(path string, perm os.FileMode) error {
+			mkdirCalls++
+			if mkdirCalls == 2 {
+				return errors.New("injected mkdir failure")
+			}
+			return os.Mkdir(path, perm)
+		}
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil || !strings.Contains(err.Error(), "injected mkdir failure") || strings.Contains(err.Error(), "directory cleanup warnings") {
+			t.Fatalf("unexpected clean partial mkdir error: %v", err)
+		}
+		assertMissing(t, filepath.Join(root, "Show"))
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+
+		rootFail, destDirFail, vFail, sFail, appFail, rowsFail := makeOrganizedFixture(t, false)
+		fsFail := defaultDirectRenameFS()
+		mkdirCallsFail := 0
+		fsFail.mkdir = func(path string, perm os.FileMode) error {
+			mkdirCallsFail++
+			if mkdirCallsFail == 2 {
+				return errors.New("injected mkdir failure")
+			}
+			return os.Mkdir(path, perm)
+		}
+		fsFail.remove = func(path string) error {
+			if sameCleanPath(path, filepath.Join(rootFail, "Show")) {
+				return os.ErrPermission
+			}
+			return os.Remove(path)
+		}
+		_, errFail := appFail.renameFilesWithFS(rowsFail, "stop", "{series_title}/Season {season:02}", 1, "Show", fsFail)
+		if errFail == nil ||
+			!strings.Contains(errFail.Error(), "injected mkdir failure") ||
+			!strings.Contains(errFail.Error(), "directory cleanup warnings:") ||
+			!strings.Contains(errFail.Error(), "Show") {
+			t.Fatalf("expected mkdir error with cleanup warning, got %v", errFail)
+		}
+		if appFail.directRecoveryUnresolved {
+			t.Fatal("empty directory cleanup failure must not set directRecoveryUnresolved")
+		}
+		if info, statErr := os.Lstat(filepath.Join(rootFail, "Show")); statErr != nil || !info.IsDir() {
+			t.Fatalf("expected Show retained after remove failure, info=%v err=%v", info, statErr)
+		}
+		assertMissing(t, destDirFail)
+		assertFileContent(t, vFail, "video")
+		assertFileContent(t, sFail, "sub")
+	})
+
+	t.Run("mkdir_identity_capture_failure_preserves_directory", func(t *testing.T) {
+		root, _, v, s, app, rows := makeOrganizedFixture(t, false)
+		showDir := filepath.Join(root, "Show")
+		fs := defaultDirectRenameFS()
+		createdShow := false
+		failedCapture := false
+		fs.mkdir = func(path string, perm os.FileMode) error {
+			if err := os.Mkdir(path, perm); err != nil {
+				return err
+			}
+			if sameCleanPath(path, showDir) {
+				createdShow = true
+			}
+			return nil
+		}
+		fs.lstat = func(path string) (os.FileInfo, error) {
+			if createdShow && !failedCapture && sameCleanPath(path, showDir) {
+				failedCapture = true
+				return nil, errors.New("injected identity capture failure")
+			}
+			return os.Lstat(path)
+		}
+
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil ||
+			!strings.Contains(err.Error(), "capture created directory identity") ||
+			!strings.Contains(err.Error(), "directory cleanup warnings:") ||
+			!strings.Contains(err.Error(), "without recorded ownership") {
+			t.Fatalf("expected fail-closed identity capture error and warning, got %v", err)
+		}
+		if info, statErr := os.Lstat(showDir); statErr != nil || !info.IsDir() {
+			t.Fatalf("expected directory preserved when identity capture fails, info=%v err=%v", info, statErr)
+		}
+		if app.directRecoveryUnresolved {
+			t.Fatal("directory identity capture failure must not set directRecoveryUnresolved")
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+	})
+
+	t.Run("staging_and_finalization_rollback_cleanup_warnings", func(t *testing.T) {
+		for _, phase := range []string{"staging", "finalize"} {
+			t.Run(phase, func(t *testing.T) {
+				_, destDir, v, s, app, rows := makeOrganizedFixture(t, false)
+				fs := defaultDirectRenameFS()
+				origRename := fs.rename
+				fs.rename = func(oldPath, newPath string) error {
+					if phase == "staging" && sameCleanPath(oldPath, s) {
+						return errors.New("injected staging failure")
+					}
+					if phase == "finalize" && sameCleanPath(newPath, filepath.Join(destDir, "Pilot.en.srt")) {
+						return errors.New("injected finalize failure")
+					}
+					return origRename(oldPath, newPath)
+				}
+				fs.remove = func(path string) error {
+					if sameCleanPath(path, destDir) {
+						return os.ErrPermission
+					}
+					return os.Remove(path)
+				}
+				_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+				wantCause := "injected staging failure"
+				if phase == "finalize" {
+					wantCause = "injected finalize failure"
+				}
+				if err == nil ||
+					!strings.Contains(err.Error(), wantCause) ||
+					!strings.Contains(err.Error(), "directory cleanup warnings:") ||
+					!strings.Contains(err.Error(), "Season 01") {
+					t.Fatalf("phase=%s expected cause + cleanup warning, got %v", phase, err)
+				}
+				if app.directRecoveryUnresolved {
+					t.Fatalf("phase=%s empty-dir cleanup failure must not lock recovery", phase)
+				}
+				assertFileContent(t, v, "video")
+				assertFileContent(t, s, "sub")
+			})
+		}
+	})
+
+	t.Run("watcher_rollback_cleanup_warnings_preserve_pr62_contract", func(t *testing.T) {
+		t.Run("watcher_restored", func(t *testing.T) {
+			root, destDir, v, s, app, rows := makeOrganizedFixture(t, true)
+			fs := defaultDirectRenameFS()
+			fs.startWatcher = func(dir string) error {
+				if sameCleanPath(dir, destDir) {
+					return errors.New("simulated dest watcher failure")
+				}
+				return app.startFolderWatcher(dir)
+			}
+			fs.remove = func(path string) error {
+				if sameCleanPath(path, destDir) {
+					return os.ErrPermission
+				}
+				return os.Remove(path)
+			}
+			_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+			if err == nil ||
+				!strings.HasPrefix(err.Error(), "watch organized destination: simulated dest watcher failure") ||
+				!strings.Contains(err.Error(), "directory cleanup warnings:") ||
+				strings.Contains(err.Error(), "failed to restore original folder watcher") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !sameCleanPath(watcherFolderOf(app), root) {
+				t.Fatalf("expected original watcher kept active, got %q", watcherFolderOf(app))
+			}
+			if app.directRecoveryUnresolved {
+				t.Fatal("clean watcher rollback with empty-dir warning must not lock recovery")
+			}
+			assertFileContent(t, v, "video")
+			assertFileContent(t, s, "sub")
+		})
+
+		t.Run("watcher_restore_failed", func(t *testing.T) {
+			_, destDir, v, s, app, rows := makeOrganizedFixture(t, true)
+			fs := defaultDirectRenameFS()
+			fs.startWatcher = func(dir string) error {
+				if sameCleanPath(dir, destDir) {
+					return errors.New("simulated dest watcher failure")
+				}
+				return errors.New("simulated original watcher failure")
+			}
+			fs.remove = func(path string) error {
+				if sameCleanPath(path, destDir) {
+					return os.ErrPermission
+				}
+				return os.Remove(path)
+			}
+			_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+			msg := ""
+			if err != nil {
+				msg = err.Error()
+			}
+			warnIdx := strings.Index(msg, "(directory cleanup warnings:")
+			restoreIdx := strings.Index(msg, " (and failed to restore original folder watcher: simulated original watcher failure)")
+			if err == nil ||
+				!strings.HasPrefix(msg, "watch organized destination: simulated dest watcher failure") ||
+				warnIdx < 0 ||
+				restoreIdx < 0 ||
+				warnIdx >= restoreIdx ||
+				!strings.HasSuffix(msg, ")") {
+				t.Fatalf("PR #62 trailing clause broken by cleanup warning: %q", msg)
+			}
+			if watcherFolderOf(app) != "" {
+				t.Fatalf("expected stale watcher stopped, got %q", watcherFolderOf(app))
+			}
+			if app.directRecoveryUnresolved {
+				t.Fatal("clean watcher rollback with empty-dir warning must not lock recovery")
+			}
+			assertFileContent(t, v, "video")
+			assertFileContent(t, s, "sub")
+		})
+	})
+
+	t.Run("watched_rename_organized_then_undo_releases_watcher_first", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeOrganizedFixture(t, true)
+		if _, err := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Show"); err != nil {
+			t.Fatal(err)
+		}
+		if !sameCleanPath(watcherFolderOf(app), destDir) {
+			t.Fatalf("expected watcher on %q after RenameOrganized, got %q", destDir, watcherFolderOf(app))
+		}
+
+		watcherDuringRemove := []string{}
+		fs := defaultDirectRenameFS()
+		fs.remove = func(path string) error {
+			watcherDuringRemove = append(watcherDuringRemove, watcherFolderOf(app))
+			return os.Remove(path)
+		}
+		if err := app.undoWithFS(fs); err != nil {
+			t.Fatalf("watched Undo failed: %v", err)
+		}
+		if len(watcherDuringRemove) != 2 {
+			t.Fatalf("expected 2 directory removals, got %d (%v)", len(watcherDuringRemove), watcherDuringRemove)
+		}
+		for _, wf := range watcherDuringRemove {
+			if sameCleanPath(wf, destDir) || !sameCleanPath(wf, root) {
+				t.Fatalf("expected watcher switched to %q before removing dirs, saw %q", root, wf)
+			}
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+		assertMissing(t, filepath.Join(root, "Show"))
+		if !sameCleanPath(app.folder, root) || !sameCleanPath(watcherFolderOf(app), root) {
+			t.Fatalf("unexpected post-Undo state: folder=%q watcher=%q", app.folder, watcherFolderOf(app))
+		}
+		if app.undo != nil || app.undoCreatedDirectories != nil || app.undoCreatedDirectoryRecords != nil {
+			t.Fatal("expected Undo metadata cleared after successful restoration")
+		}
+	})
+
+	t.Run("watched_undo_restore_failure_stops_stale_watcher_before_cleanup", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeOrganizedFixture(t, true)
+		if _, err := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Show"); err != nil {
+			t.Fatal(err)
+		}
+		if !sameCleanPath(watcherFolderOf(app), destDir) {
+			t.Fatalf("expected watcher on %q, got %q", destDir, watcherFolderOf(app))
+		}
+
+		watcherDuringRemove := []string{}
+		fs := defaultDirectRenameFS()
+		fs.startWatcher = func(dir string) error {
+			return errors.New("unavailable")
+		}
+		fs.remove = func(path string) error {
+			watcherDuringRemove = append(watcherDuringRemove, watcherFolderOf(app))
+			return os.Remove(path)
+		}
+		err := app.undoWithFS(fs)
+		if err == nil || !strings.HasPrefix(err.Error(), "all files were restored, but failed to restore original folder watcher: unavailable") {
+			t.Fatalf("expected PR #61 watcher restart error, got %v", err)
+		}
+		if len(watcherDuringRemove) != 2 {
+			t.Fatalf("expected 2 directory removals, got %d", len(watcherDuringRemove))
+		}
+		for _, wf := range watcherDuringRemove {
+			if wf != "" {
+				t.Fatalf("expected stale watcher stopped before removing dirs, saw %q", wf)
+			}
+		}
+		if watcherFolderOf(app) != "" {
+			t.Fatalf("expected watcher stopped, got %q", watcherFolderOf(app))
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+		assertMissing(t, filepath.Join(root, "Show"))
+		if !sameCleanPath(app.folder, root) || app.undo != nil || app.undoCreatedDirectories != nil || app.undoCreatedDirectoryRecords != nil {
+			t.Fatal("expected restored folder and cleared Undo metadata")
+		}
+	})
+
+	t.Run("undo_does_not_close_unrelated_watcher_on_failure", func(t *testing.T) {
+		_, _, v, s, app, rows := makeOrganizedFixture(t, true)
+		if _, err := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Show"); err != nil {
+			t.Fatal(err)
+		}
+		otherRoot := t.TempDir()
+		if err := app.startFolderWatcher(otherRoot); err != nil {
+			t.Fatal(err)
+		}
+		fs := defaultDirectRenameFS()
+		fs.startWatcher = func(dir string) error {
+			return errors.New("unavailable")
+		}
+		err := app.undoWithFS(fs)
+		if err == nil || !strings.HasPrefix(err.Error(), "all files were restored, but failed to restore original folder watcher: unavailable") {
+			t.Fatalf("expected PR #61 watcher restart error, got %v", err)
+		}
+		if !sameCleanPath(watcherFolderOf(app), otherRoot) {
+			t.Fatalf("unrelated watcher must remain active on %q, got %q", otherRoot, watcherFolderOf(app))
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+	})
+
+	t.Run("undo_leftover_empty_dir_returns_nil_and_clears_undo", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeOrganizedFixture(t, false)
+		if _, err := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 1, "Show"); err != nil {
+			t.Fatal(err)
+		}
+		fs := defaultDirectRenameFS()
+		fs.remove = func(path string) error {
+			if sameCleanPath(path, destDir) {
+				return os.ErrPermission
+			}
+			return os.Remove(path)
+		}
+		if err := app.undoWithFS(fs); err != nil {
+			t.Fatalf("expected nil on completed Undo despite leftover empty dir, got %v", err)
+		}
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+		if info, statErr := os.Lstat(destDir); statErr != nil || !info.IsDir() {
+			t.Fatalf("expected empty dir retained after permission failure, info=%v err=%v", info, statErr)
+		}
+		if !sameCleanPath(app.folder, root) || app.undo != nil || app.undoCreatedDirectories != nil || app.undoCreatedDirectoryRecords != nil {
+			t.Fatal("expected completed Undo metadata cleared")
+		}
+		if app.directRecoveryUnresolved {
+			t.Fatal("leftover empty dir on Undo must not lock recovery")
+		}
+	})
+
+	t.Run("unowned_replacements_preserved", func(t *testing.T) {
+		t.Run("regular_file", func(t *testing.T) {
+			root := t.TempDir()
+			destDir := filepath.Join(root, "Show", "Season 01")
+			records, err := ensureDestinationDirectoryWithFS(root, destDir, defaultDirectRenameFS())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(destDir); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, destDir, "user-file")
+			warnings := cleanupCreatedDirectories(root, records, defaultDirectRenameFS(), true)
+			if len(warnings) == 0 {
+				t.Fatal("expected warning when skipping regular file replacement")
+			}
+			assertFileContent(t, destDir, "user-file")
+		})
+
+		t.Run("symlink", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			destDir := filepath.Join(root, "Show", "Season 01")
+			records, err := ensureDestinationDirectoryWithFS(root, destDir, defaultDirectRenameFS())
+			if err != nil {
+				t.Fatal(err)
+			}
+			movedAside := filepath.Join(root, "MovedOldLeaf")
+			if err := os.Rename(destDir, movedAside); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, destDir); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			warnings := cleanupCreatedDirectories(root, records, defaultDirectRenameFS(), true)
+			if len(warnings) == 0 {
+				t.Fatal("expected warning when skipping symlink replacement")
+			}
+			if info, lerr := os.Lstat(destDir); lerr != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("symlink replacement was altered: info=%v err=%v", info, lerr)
+			}
+			if info, serr := os.Stat(outside); serr != nil || !info.IsDir() {
+				t.Fatalf("outside target was altered: info=%v err=%v", info, serr)
+			}
+		})
+
+		t.Run("windows_junction", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			destDir := filepath.Join(root, "Show", "Season 01")
+			records, err := ensureDestinationDirectoryWithFS(root, destDir, defaultDirectRenameFS())
+			if err != nil {
+				t.Fatal(err)
+			}
+			movedAside := filepath.Join(root, "MovedOldLeaf")
+			if err := os.Rename(destDir, movedAside); err != nil {
+				t.Fatal(err)
+			}
+			createTestJunction(t, destDir, outside)
+			warnings := cleanupCreatedDirectories(root, records, defaultDirectRenameFS(), true)
+			if len(warnings) == 0 {
+				t.Fatal("expected warning when skipping junction replacement")
+			}
+			if _, lerr := os.Lstat(destDir); lerr != nil {
+				t.Fatalf("junction replacement was deleted: %v", lerr)
+			}
+			if _, serr := os.Stat(outside); serr != nil {
+				t.Fatalf("junction target was altered: %v", serr)
+			}
+		})
+
+		t.Run("parent_symlink_traversal", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			outsideSeason := filepath.Join(outside, "Season 01")
+			if err := os.MkdirAll(outsideSeason, 0755); err != nil {
+				t.Fatal(err)
+			}
+			showDir := filepath.Join(root, "Show")
+			destDir := filepath.Join(showDir, "Season 01")
+			records, err := ensureDestinationDirectoryWithFS(root, destDir, defaultDirectRenameFS())
+			if err != nil {
+				t.Fatal(err)
+			}
+			movedAside := filepath.Join(root, "MovedOldShow")
+			if err := os.Rename(showDir, movedAside); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, showDir); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			warnings := cleanupCreatedDirectories(root, records, defaultDirectRenameFS(), true)
+			if len(warnings) == 0 {
+				t.Fatal("expected warning when blocking parent symlink traversal")
+			}
+			if info, serr := os.Stat(outsideSeason); serr != nil || !info.IsDir() {
+				t.Fatalf("outside child directory was deleted through parent symlink: info=%v err=%v", info, serr)
+			}
+			if info, lerr := os.Lstat(showDir); lerr != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("parent symlink was altered: info=%v err=%v", info, lerr)
+			}
+		})
+
+		t.Run("parent_windows_junction_traversal", func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			outsideSeason := filepath.Join(outside, "Season 01")
+			if err := os.MkdirAll(outsideSeason, 0755); err != nil {
+				t.Fatal(err)
+			}
+			showDir := filepath.Join(root, "Show")
+			destDir := filepath.Join(showDir, "Season 01")
+			records, err := ensureDestinationDirectoryWithFS(root, destDir, defaultDirectRenameFS())
+			if err != nil {
+				t.Fatal(err)
+			}
+			movedAside := filepath.Join(root, "MovedOldShow")
+			if err := os.Rename(showDir, movedAside); err != nil {
+				t.Fatal(err)
+			}
+			createTestJunction(t, showDir, outside)
+			warnings := cleanupCreatedDirectories(root, records, defaultDirectRenameFS(), true)
+			if len(warnings) == 0 {
+				t.Fatal("expected warning when blocking parent junction traversal")
+			}
+			if info, serr := os.Stat(outsideSeason); serr != nil || !info.IsDir() {
+				t.Fatalf("outside child directory was deleted through parent junction: info=%v err=%v", info, serr)
+			}
+			if _, lerr := os.Lstat(showDir); lerr != nil {
+				t.Fatalf("parent junction was deleted: %v", lerr)
+			}
+		})
+
+		t.Run("different_identity_directory", func(t *testing.T) {
+			root := t.TempDir()
+			destDir := filepath.Join(root, "Show", "Season 01")
+			records, err := ensureDestinationDirectoryWithFS(root, destDir, defaultDirectRenameFS())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Move the original directory aside so the OS cannot reuse its inode/file index.
+			movedAside := filepath.Join(root, "MovedOriginalLeaf")
+			if err := os.Rename(destDir, movedAside); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(destDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			warnings := cleanupCreatedDirectories(root, records, defaultDirectRenameFS(), true)
+			if len(warnings) == 0 {
+				t.Fatal("expected warning when skipping replaced directory")
+			}
+			if info, statErr := os.Lstat(destDir); statErr != nil || !info.IsDir() {
+				t.Fatalf("replacement directory was deleted: info=%v err=%v", info, statErr)
+			}
+			if info, statErr := os.Lstat(movedAside); statErr != nil || !info.IsDir() {
+				t.Fatalf("moved original directory missing: info=%v err=%v", info, statErr)
+			}
+		})
+
+		t.Run("missing_ownership_record_in_production", func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "Show")
+			if err := os.Mkdir(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			warnings := cleanupCreatedDirectories(root, []createdDirectoryRecord{{path: dir, info: nil}}, defaultDirectRenameFS(), true)
+			if len(warnings) == 0 || !strings.Contains(strings.Join(warnings, "; "), "without recorded ownership") {
+				t.Fatalf("expected missing-ownership warning, got %v", warnings)
+			}
+			if info, statErr := os.Lstat(dir); statErr != nil || !info.IsDir() {
+				t.Fatalf("directory without ownership record was deleted: info=%v err=%v", info, statErr)
+			}
+		})
+	})
+
+	t.Run("non_empty_and_missing_directories_handled_silently", func(t *testing.T) {
+		root, destDir, v, s, app, rows := makeOrganizedFixture(t, false)
+		fs := defaultDirectRenameFS()
+		origRename := fs.rename
+		fs.rename = func(oldPath, newPath string) error {
+			if sameCleanPath(oldPath, s) {
+				writeTestFile(t, filepath.Join(destDir, "keep.txt"), "keep")
+				return errors.New("injected staging failure")
+			}
+			return origRename(oldPath, newPath)
+		}
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil || !strings.Contains(err.Error(), "injected staging failure") || strings.Contains(err.Error(), "directory cleanup warnings") {
+			t.Fatalf("expected clean silent preservation of non-empty dir, got %v", err)
+		}
+		assertFileContent(t, filepath.Join(destDir, "keep.txt"), "keep")
+		assertFileContent(t, v, "video")
+		assertFileContent(t, s, "sub")
+
+		if err := os.RemoveAll(filepath.Join(root, "Show")); err != nil {
+			t.Fatal(err)
+		}
+		records, recErr := ensureDestinationDirectoryWithFS(root, destDir, defaultDirectRenameFS())
+		if recErr != nil {
+			t.Fatal(recErr)
+		}
+		if len(records) != 2 {
+			t.Fatalf("expected 2 newly created directory records, got %d", len(records))
+		}
+		if err := os.RemoveAll(filepath.Join(root, "Show")); err != nil {
+			t.Fatal(err)
+		}
+		if warnings := cleanupCreatedDirectories(root, records, defaultDirectRenameFS(), true); len(warnings) != 0 {
+			t.Fatalf("expected zero warnings for already-missing directories, got %v", warnings)
+		}
+	})
+
+	t.Run("incomplete_file_recovery_not_polluted_by_non_empty_artifact_dir", func(t *testing.T) {
+		_, destDir, v, s, app, rows := makeOrganizedFixture(t, true)
+		fs := defaultDirectRenameFS()
+		fs.startWatcher = func(dir string) error {
+			if sameCleanPath(dir, destDir) {
+				writeTestFile(t, v, "intruder")
+				return errors.New("simulated dest watcher failure")
+			}
+			return app.startFolderWatcher(dir)
+		}
+		_, err := app.renameFilesWithFS(rows, "stop", "{series_title}/Season {season:02}", 1, "Show", fs)
+		if err == nil ||
+			!strings.Contains(err.Error(), "recovery is incomplete") ||
+			!strings.Contains(err.Error(), "Pilot.mkv") ||
+			strings.Contains(err.Error(), "directory cleanup warnings") {
+			t.Fatalf("unexpected incomplete recovery error: %v", err)
+		}
+		if !app.directRecoveryUnresolved {
+			t.Fatal("expected directRecoveryUnresolved=true for incomplete file rollback")
+		}
+		assertFileContent(t, v, "intruder")
+		assertFileContent(t, filepath.Join(destDir, "Pilot.mkv"), "video")
 		assertFileContent(t, s, "sub")
 	})
 }
