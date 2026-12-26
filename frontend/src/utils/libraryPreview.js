@@ -618,3 +618,539 @@ export function subtitleStateAfterLibraryRefresh(
   if (preserveDecision && subtitlesIgnored) return "ignored";
   return Number(matchedCount) > 0 ? "pending" : "none";
 }
+const ORG_PROSE_CONNECTORS = [
+  "and ",
+  "or ",
+  "to ",
+  "into ",
+  "from ",
+  "because ",
+  "while ",
+  "when ",
+  "before ",
+  "after ",
+  "during ",
+  "-> ",
+  "=> ",
+];
+
+const ORG_STATUS_PROSE_PREFIXES = [
+  "failed ",
+  "error ",
+  "could ",
+  "cannot ",
+  "can't ",
+  "timed ",
+  "was ",
+  "were ",
+  "is ",
+  "are ",
+  "not ",
+  "did ",
+  "does ",
+  "has ",
+  "have ",
+  "had ",
+  "but ",
+  "yet ",
+  "remains ",
+  "remain ",
+];
+
+const ORG_HONORIFIC_SEGMENTS = new Set([
+  "dr",
+  "mr",
+  "ms",
+  "mrs",
+  "st",
+  "jr",
+  "sr",
+  "vs",
+]);
+
+function isAsciiLetter(ch) {
+  return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z");
+}
+
+function isAsciiDigit(ch) {
+  return ch >= "0" && ch <= "9";
+}
+
+function isAsciiAlphaNum(ch) {
+  return isAsciiLetter(ch) || isAsciiDigit(ch);
+}
+
+function isTempTxFilename(name) {
+  const low = String(name ?? "")
+    .trim()
+    .toLowerCase();
+  return low.startsWith(".aniloom-transaction-") && low.endsWith(".tmp");
+}
+
+function sanitizeOrgPathLabel(raw) {
+  const trimmed = String(raw ?? "").trim();
+  const cleaned = trimmed.replace(/[/\\]+$/g, "");
+  if (!cleaned) return "local path";
+  if (cleaned.length === 2 && isAsciiLetter(cleaned[0]) && cleaned[1] === ":") {
+    return "selected folder";
+  }
+  const parts = cleaned.split(/[\\/]+/).filter(Boolean);
+  if (
+    (trimmed.startsWith("\\\\") || trimmed.startsWith("//")) &&
+    parts.length <= 2
+  ) {
+    return "network location";
+  }
+  if (!parts.length) return "local path";
+  const base = parts[parts.length - 1];
+  if (base === "." || base === "..") return "local path";
+  if (isTempTxFilename(base)) return "temporary staging file";
+  return base;
+}
+
+function hasGeneralOrgFileExtension(tail) {
+  const low = String(tail ?? "")
+    .trim()
+    .toLowerCase();
+  if (isTempTxFilename(low)) return true;
+  const dot = low.lastIndexOf(".");
+  if (dot <= 0 || dot === low.length - 1) return false;
+  const ext = low.slice(dot);
+  if (ext.length < 2 || ext.length > 9 || !isAsciiLetter(ext[1])) return false;
+  for (let i = 2; i < ext.length; i += 1) {
+    if (!isAsciiAlphaNum(ext[i])) return false;
+  }
+  return true;
+}
+
+function startsWithEmbeddedOrgPath(rest) {
+  if (
+    rest.length >= 3 &&
+    isAsciiLetter(rest[0]) &&
+    rest[1] === ":" &&
+    (rest[2] === "\\" || rest[2] === "/")
+  ) {
+    return true;
+  }
+  if (rest.startsWith("\\\\") || rest.startsWith("//")) {
+    return true;
+  }
+  if (rest.length >= 2 && rest[0] === "/" && !/\s/.test(rest[1])) {
+    return true;
+  }
+  return false;
+}
+
+function sliceUntilOrgHardDelimiter(rest) {
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  for (let i = 0; i < rest.length; i += 1) {
+    const ch = rest[i];
+    if ("\r\n\"'<>|".includes(ch)) return rest.slice(0, i);
+    if (ch === "(") parenDepth += 1;
+    else if (ch === ")") {
+      if (parenDepth === 0) return rest.slice(0, i);
+      parenDepth -= 1;
+    } else if (ch === "[") bracketDepth += 1;
+    else if (ch === "]") {
+      if (bracketDepth === 0) return rest.slice(0, i);
+      bracketDepth -= 1;
+    } else if (
+      ch === ":" &&
+      (i + 1 === rest.length || /\s/.test(rest[i + 1]))
+    ) {
+      return rest.slice(0, i);
+    } else if (
+      (ch === ";" || ch === ",") &&
+      i + 1 < rest.length &&
+      /\s/.test(rest[i + 1])
+    ) {
+      return rest.slice(0, i);
+    }
+  }
+  return rest;
+}
+
+function lastOrgSegmentBeforeWs(seg) {
+  const slash = Math.max(seg.lastIndexOf("/"), seg.lastIndexOf("\\"));
+  return slash >= 0 ? seg.slice(slash + 1) : seg;
+}
+
+function restContinuesOrgPath(segSoFar, rest, afterExt) {
+  const chunk = sliceUntilOrgHardDelimiter(rest);
+  if (segSoFar.includes("\\")) {
+    return chunk.includes("\\");
+  }
+  let unspacedSlashes = 0;
+  let firstSlashIdx = -1;
+  for (let i = 1; i + 1 < chunk.length; i += 1) {
+    if (
+      chunk[i] === "/" &&
+      !/\s/.test(chunk[i - 1]) &&
+      !/\s/.test(chunk[i + 1])
+    ) {
+      unspacedSlashes += 1;
+      if (firstSlashIdx === -1) firstSlashIdx = i;
+    }
+  }
+  if (!afterExt) {
+    return unspacedSlashes > 0;
+  }
+  if (unspacedSlashes >= 2) {
+    return true;
+  }
+  if (unspacedSlashes === 1 && firstSlashIdx >= 0) {
+    const afterSlash = chunk.slice(firstSlashIdx + 1).trim();
+    const fields = afterSlash ? afterSlash.split(/\s+/) : [];
+    if (
+      fields.length > 0 &&
+      hasGeneralOrgFileExtension(fields[fields.length - 1])
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function shouldBreakOrgPathAtDot(s, start, dotIdx) {
+  if (dotIdx <= start) return false;
+  if (dotIdx + 1 === s.length) return true;
+  if (!/\s/.test(s[dotIdx + 1])) return false;
+  const tail = lastOrgSegmentBeforeWs(s.slice(start, dotIdx));
+  if (hasGeneralOrgFileExtension(tail)) return true;
+  const rest = s.slice(dotIdx + 1).trimStart();
+  const chunk = sliceUntilOrgHardDelimiter(rest);
+  if (chunk.includes("\\")) return false;
+  const fields = chunk.trim() ? chunk.trim().split(/\s+/) : [];
+  if (
+    fields.length > 0 &&
+    hasGeneralOrgFileExtension(fields[fields.length - 1])
+  ) {
+    return false;
+  }
+  if (ORG_HONORIFIC_SEGMENTS.has(tail.toLowerCase()) && !chunk.includes("/")) {
+    return false;
+  }
+  return true;
+}
+
+function findOrgPathEnd(s, start) {
+  const n = s.length;
+  let i = start;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  while (i < n) {
+    const ch = s[i];
+    if ("\r\n\"'<>|".includes(ch)) break;
+    if (ch === "(") {
+      parenDepth += 1;
+    } else if (ch === ")") {
+      if (parenDepth === 0) break;
+      parenDepth -= 1;
+    } else if (ch === "[") {
+      bracketDepth += 1;
+    } else if (ch === "]") {
+      if (bracketDepth === 0) break;
+      bracketDepth -= 1;
+    } else if (
+      ch === ":" &&
+      i > start + 1 &&
+      (i + 1 === n || /\s/.test(s[i + 1]))
+    ) {
+      break;
+    } else if ((ch === ";" || ch === ",") && i + 1 < n && /\s/.test(s[i + 1])) {
+      break;
+    } else if (ch === "." && shouldBreakOrgPathAtDot(s, start, i)) {
+      break;
+    } else if (/\s/.test(ch) && i + 1 < n) {
+      const rest = s.slice(i).trimStart();
+      if (startsWithEmbeddedOrgPath(rest)) break;
+      const seg = s.slice(start, i);
+      const tail = lastOrgSegmentBeforeWs(seg);
+      const extDone = hasGeneralOrgFileExtension(tail);
+      const lowRest = rest.toLowerCase();
+      if (
+        rest.startsWith("/ ") ||
+        rest.startsWith("-> ") ||
+        rest.startsWith("=> ")
+      ) {
+        break;
+      }
+      if (ORG_PROSE_CONNECTORS.some((conn) => lowRest.startsWith(conn))) {
+        const parts = rest.split(/\s+/);
+        const afterConn =
+          parts.length > 1 ? rest.slice(rest.indexOf(parts[1])) : "";
+        if (
+          startsWithEmbeddedOrgPath(afterConn) ||
+          extDone ||
+          !restContinuesOrgPath(seg, rest, extDone)
+        ) {
+          break;
+        }
+      }
+      if (ORG_STATUS_PROSE_PREFIXES.some((pref) => lowRest.startsWith(pref))) {
+        if (extDone || !restContinuesOrgPath(seg, rest, extDone)) {
+          break;
+        }
+      }
+      if (extDone && !restContinuesOrgPath(seg, rest, true)) {
+        break;
+      }
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function ensureSentencePunctuation(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  if (/[.!?]$/.test(text)) return text;
+  if (/\.\s+\([^)]+\)$/.test(text)) return text;
+  return `${text}.`;
+}
+
+function orgFailureOriginalFile(result) {
+  const rawPath =
+    result?.rollbackFailures?.[0]?.sourcePath ||
+    result?.recoveryFailures?.[0]?.sourcePath ||
+    "";
+  const clean = String(rawPath).trim();
+  if (!clean) return undefined;
+  const base = clean.split(/[\\/]/).pop() || "";
+  if (!base || isTempTxFilename(base)) return undefined;
+  return base;
+}
+
+export function sanitizeLibraryOrganizationError(error) {
+  const rawInput =
+    error && typeof error === "object" && "message" in error
+      ? error.message
+      : error;
+  const raw = String(rawInput ?? "")
+    .trim()
+    .replace(/^(?:error:\s*)+/i, "")
+    .trim();
+  if (!raw) return "";
+
+  let out = "";
+  let i = 0;
+  const n = raw.length;
+  while (i < n) {
+    if (
+      i + 2 < n &&
+      isAsciiLetter(raw[i]) &&
+      raw[i + 1] === ":" &&
+      (raw[i + 2] === "\\" || raw[i + 2] === "/") &&
+      (i === 0 || !isAsciiAlphaNum(raw[i - 1]))
+    ) {
+      const end = findOrgPathEnd(raw, i);
+      const seg = raw.slice(i, end);
+      const trimmed = seg.trimEnd();
+      out += sanitizeOrgPathLabel(trimmed) + seg.slice(trimmed.length);
+      i = end;
+      continue;
+    }
+    if (
+      i + 2 < n &&
+      (raw.slice(i, i + 2) === "\\\\" || raw.slice(i, i + 2) === "//") &&
+      raw[i + 2] !== "\\" &&
+      raw[i + 2] !== "/" &&
+      !/\s/.test(raw[i + 2]) &&
+      (i === 0 || (raw[i - 1] !== ":" && !isAsciiAlphaNum(raw[i - 1])))
+    ) {
+      const end = findOrgPathEnd(raw, i);
+      const seg = raw.slice(i, end);
+      const trimmed = seg.trimEnd();
+      out += sanitizeOrgPathLabel(trimmed) + seg.slice(trimmed.length);
+      i = end;
+      continue;
+    }
+    if (
+      raw[i] === "/" &&
+      i + 1 < n &&
+      raw[i + 1] !== "/" &&
+      !/[\s"'<>|:]/.test(raw[i + 1]) &&
+      (i === 0 || " \t\r\n(\"'[=,;:".includes(raw[i - 1]))
+    ) {
+      if (!(i >= 2 && raw.slice(i - 2, i) === ":/")) {
+        const end = findOrgPathEnd(raw, i);
+        const seg = raw.slice(i, end);
+        const trimmed = seg.trimEnd();
+        const firstTok = trimmed.split(/\s+/)[0] || trimmed;
+        const slashCount = (firstTok.match(/\//g) || []).length;
+        if (
+          firstTok.toLowerCase().startsWith("/.aniloom-transaction-") ||
+          slashCount >= 2 ||
+          (firstTok.includes(".") && !firstTok.endsWith("."))
+        ) {
+          out += sanitizeOrgPathLabel(trimmed) + seg.slice(trimmed.length);
+          i = end;
+          continue;
+        }
+      }
+    }
+    out += raw[i];
+    i += 1;
+  }
+
+  return out
+    .replace(
+      /\.aniloom-transaction-[^\s/\\:*?"<>|]+\.tmp/gi,
+      "temporary staging file",
+    )
+    .trim();
+}
+
+const ORG_ALREADY_RESTORED_RE =
+  /\b(?:all (?:original|staged) files were restored|your organized files (?:were restored|remain unchanged)|no files were (?:moved|changed|modified)|remains? unchanged|remain in place)\b/i;
+
+export function formatLibraryOrganizationFailureMessage(result, error = null) {
+  if (error !== null && error !== undefined) {
+    const clean = sanitizeLibraryOrganizationError(error).replace(
+      /^(?:could not apply file changes|organization failed)\s*:\s*/i,
+      "",
+    );
+    if (!clean) return "Could not apply file changes.";
+    if (
+      /^(?:could not apply file changes\b|organization (?:was |did not |could not |completed ))/i.test(
+        clean,
+      )
+    ) {
+      return ensureSentencePunctuation(clean);
+    }
+    return `Could not apply file changes: ${ensureSentencePunctuation(clean)}`;
+  }
+
+  const clean = ensureSentencePunctuation(
+    sanitizeLibraryOrganizationError(result?.message || ""),
+  );
+  if (result?.rollbackComplete) {
+    if (!clean) {
+      return "Could not apply file changes. All original files were restored.";
+    }
+    if (ORG_ALREADY_RESTORED_RE.test(clean)) {
+      return clean;
+    }
+    if (Array.isArray(result?.rolledBack) && result.rolledBack.length > 0) {
+      return `${clean} All original files were restored.`;
+    }
+    return `${clean} No files were changed.`;
+  }
+
+  return (
+    clean ||
+    "Could not apply file changes, and automatic recovery was incomplete."
+  );
+}
+
+export function formatLibraryOrganizationRecoveryWarning(result) {
+  const failures = Array.isArray(result?.rollbackFailures)
+    ? result.rollbackFailures.length
+    : 0;
+  const leftovers = Array.isArray(result?.leftoverTemporaryPaths)
+    ? result.leftoverTemporaryPaths.length
+    : 0;
+  const parts = [];
+  if (failures > 0) {
+    parts.push(
+      `${failures} file${failures === 1 ? "" : "s"} could not be restored`,
+    );
+  }
+  if (leftovers > 0) {
+    parts.push(
+      `${leftovers} temporary recovery file${leftovers === 1 ? "" : "s"} remain${leftovers === 1 ? "s" : ""}`,
+    );
+  }
+  const detail = parts.length ? ` (${parts.join(", ")})` : "";
+  return `Automatic recovery did not finish${detail}. Do not start another organization operation.`;
+}
+
+export function formatLibraryOrganizationUndoFailureMessage(
+  result,
+  error = null,
+) {
+  if (error !== null && error !== undefined) {
+    const clean = sanitizeLibraryOrganizationError(error).replace(
+      /^(?:could not undo file changes|undo failed)\s*:\s*/i,
+      "",
+    );
+    if (!clean) return "Could not undo file changes.";
+    if (
+      /^(?:could not undo file changes\b|undo (?:was |did not |could not ))/i.test(
+        clean,
+      )
+    ) {
+      return ensureSentencePunctuation(clean);
+    }
+    return `Could not undo file changes: ${ensureSentencePunctuation(clean)}`;
+  }
+
+  const clean = ensureSentencePunctuation(
+    sanitizeLibraryOrganizationError(result?.message || ""),
+  );
+  if (result?.recoveryComplete) {
+    if (!clean) {
+      return "Could not undo file changes. Your organized files were restored.";
+    }
+    if (ORG_ALREADY_RESTORED_RE.test(clean)) {
+      return clean;
+    }
+    return `${clean} Your organized files remain unchanged.`;
+  }
+
+  return (
+    clean ||
+    "Could not undo file changes, and automatic recovery was incomplete."
+  );
+}
+
+export function formatLibraryOrganizationUndoSuccessMessage(result) {
+  const clean = sanitizeLibraryOrganizationError(result?.message || "");
+  if (!clean) {
+    return "Organization was undone successfully.";
+  }
+  return ensureSentencePunctuation(clean);
+}
+
+export function formatLibraryOrganizationUndoRecoveryWarning(result) {
+  const failures = Array.isArray(result?.recoveryFailures)
+    ? result.recoveryFailures.length
+    : 0;
+  const leftovers = Array.isArray(result?.leftoverTemporaryPaths)
+    ? result.leftoverTemporaryPaths.length
+    : 0;
+  const parts = [];
+  if (failures > 0) {
+    parts.push(
+      `${failures} file${failures === 1 ? "" : "s"} could not be recovered`,
+    );
+  }
+  if (leftovers > 0) {
+    parts.push(
+      `${leftovers} temporary recovery file${leftovers === 1 ? "" : "s"} remain${leftovers === 1 ? "s" : ""}`,
+    );
+  }
+  const detail = parts.length ? ` (${parts.join(", ")})` : "";
+  return `Automatic Undo recovery did not finish${detail}. Do not start another organization operation.`;
+}
+
+export function buildLibraryOrganizationDiagnosticEntry({
+  operation,
+  result = null,
+  error = null,
+  conflictBehavior = "",
+}) {
+  const originalFile = orgFailureOriginalFile(result);
+  const reason =
+    error !== null && error !== undefined
+      ? sanitizeLibraryOrganizationError(error) || "Operation failed."
+      : sanitizeLibraryOrganizationError(result?.message || "") ||
+        "Operation did not complete.";
+  return {
+    operation: String(operation || "Organize library files"),
+    ...(originalFile ? { originalFile } : {}),
+    ...(conflictBehavior ? { conflictBehavior } : {}),
+    reason,
+  };
+}

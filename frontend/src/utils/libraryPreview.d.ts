@@ -118,3 +118,51 @@ export function subtitleStateAfterLibraryRefresh(
   subtitlesIgnored: boolean,
   matchedCount: number,
 ): "none" | "pending" | "ignored";
+export type LibraryOrganizationFailureLike = {
+  message?: string;
+  rollbackComplete?: boolean;
+  recoveryComplete?: boolean;
+  rolledBack?: unknown[];
+  rollbackFailures?: Array<{
+    sourcePath?: string;
+    error?: string;
+    failureError?: string;
+    recoveryFailureError?: string;
+  }>;
+  recoveryFailures?: Array<{
+    sourcePath?: string;
+    error?: string;
+    failureError?: string;
+    recoveryFailureError?: string;
+  }>;
+  leftoverTemporaryPaths?: string[];
+};
+export function sanitizeLibraryOrganizationError(error: unknown): string;
+export function formatLibraryOrganizationFailureMessage(
+  result: LibraryOrganizationFailureLike | null | undefined,
+  error?: unknown,
+): string;
+export function formatLibraryOrganizationRecoveryWarning(
+  result: LibraryOrganizationFailureLike | null | undefined,
+): string;
+export function formatLibraryOrganizationUndoFailureMessage(
+  result: LibraryOrganizationFailureLike | null | undefined,
+  error?: unknown,
+): string;
+export function formatLibraryOrganizationUndoSuccessMessage(
+  result: LibraryOrganizationFailureLike | null | undefined,
+): string;
+export function formatLibraryOrganizationUndoRecoveryWarning(
+  result: LibraryOrganizationFailureLike | null | undefined,
+): string;
+export function buildLibraryOrganizationDiagnosticEntry(options: {
+  operation: string;
+  result?: LibraryOrganizationFailureLike | null;
+  error?: unknown;
+  conflictBehavior?: string;
+}): {
+  operation: string;
+  originalFile?: string;
+  conflictBehavior?: string;
+  reason: string;
+};

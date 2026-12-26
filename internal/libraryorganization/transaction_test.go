@@ -93,6 +93,12 @@ func TestExecuteRollsBackStagingFailure(t *testing.T) {
 	if result.Success || !result.RollbackComplete || len(result.RollbackFailures) != 0 {
 		t.Fatalf("rollback result = %+v", result)
 	}
+	if !strings.Contains(result.Message, "injected staging failure") || !strings.Contains(result.Message, "B.mkv") || !strings.Contains(result.Message, "restored") {
+		t.Fatalf("unexpected staging rollback message: %q", result.Message)
+	}
+	if strings.Contains(strings.ToLower(result.Message), "organization transaction") || strings.Contains(strings.ToLower(result.Message), "rollback completed") {
+		t.Fatalf("developer jargon remained in message: %q", result.Message)
+	}
 	for _, source := range []string{first, second} {
 		if _, err := os.Stat(source); err != nil {
 			t.Fatalf("source was not restored: %q: %v", source, err)
@@ -127,6 +133,9 @@ func TestExecuteRollsBackFinalizeFailure(t *testing.T) {
 	}
 	if result.Success || !result.RollbackComplete || len(result.RollbackFailures) != 0 || len(result.RolledBack) != 2 {
 		t.Fatalf("rollback result = %+v", result)
+	}
+	if !strings.Contains(result.Message, "injected finalize failure") || !strings.Contains(result.Message, "B.mkv") || !strings.Contains(result.Message, "restored") {
+		t.Fatalf("unexpected finalize rollback message: %q", result.Message)
 	}
 }
 
@@ -1330,4 +1339,238 @@ func TestPR66TransactionRecoveryAndRollbackSafety(t *testing.T) {
 			}
 		})
 	})
+}
+
+type multiUnwrapTestError struct {
+	errs []error
+}
+
+func (e multiUnwrapTestError) Error() string {
+	parts := make([]string, 0, len(e.errs))
+	for _, item := range e.errs {
+		if item != nil {
+			parts = append(parts, item.Error())
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (e multiUnwrapTestError) Unwrap() []error {
+	return e.errs
+}
+
+func TestExecuteSanitizesPathsAndPreservesFailureReasons(t *testing.T) {
+	cases := []struct {
+		name       string
+		failOnCall int
+		err        error
+		wantTerms  []string
+		banTerms   []string
+	}{
+		{
+			name:       "windows_drive_link_error_wrapped_pre_stage",
+			failOnCall: 1,
+			err: fmt.Errorf("stage %s: %w", "S02E01.mkv", &os.LinkError{
+				Op:  "rename",
+				Old: `C:\Users\Alice\Videos\My Hero Academia\Season 02\S02E01.mkv`,
+				New: `C:\Users\Alice\Videos\My Hero Academia\.aniloom-transaction-deadbeef-0-0.tmp`,
+				Err: errors.New("The process cannot access the file because it is being used by another process."),
+			}),
+			wantTerms: []string{"S02E01.mkv", "being used by another process", "No files were changed."},
+			banTerms:  []string{`C:\Users\Alice`, ".aniloom-transaction-"},
+		},
+		{
+			name:       "windows_drive_link_error_after_staging_restores",
+			failOnCall: 2,
+			err: fmt.Errorf("finalize %s: %w", "S02E01.mkv", &os.LinkError{
+				Op:  "rename",
+				Old: `C:\Users\Alice\Videos\My Hero Academia\.aniloom-transaction-deadbeef-0-0.tmp`,
+				New: `C:\Users\Alice\Videos\My Hero Academia\S02E01.mkv`,
+				Err: errors.New("Access is denied."),
+			}),
+			wantTerms: []string{"S02E01.mkv", "Access is denied", "All original files were restored."},
+			banTerms:  []string{`C:\Users\Alice`, ".aniloom-transaction-"},
+		},
+		{
+			name:       "unc_link_error_with_spaces_nested_wrap",
+			failOnCall: 2,
+			err: fmt.Errorf("batch finalize: %w", fmt.Errorf("finalize %s: %w", "Ep 02.mkv", &os.LinkError{
+				Op:  "rename",
+				Old: `\\NAS-01\My Anime Share\Show (2024)\.aniloom-transaction-cafebabe-0-0.tmp`,
+				New: `\\NAS-01\My Anime Share\Show (2024)\Ep 02.mkv`,
+				Err: os.ErrPermission,
+			})),
+			wantTerms: []string{"Ep 02.mkv", os.ErrPermission.Error(), "restored"},
+			banTerms:  []string{`\\NAS-01`, "My Anime Share", ".aniloom-transaction-"},
+		},
+		{
+			name:       "posix_path_with_spaces_and_parens",
+			failOnCall: 1,
+			err: fmt.Errorf("outer step: %w", &os.PathError{
+				Op:   "lstat",
+				Path: "/home/alice/My Anime/Show (2024)/Ep 03 (1080p).mkv",
+				Err:  os.ErrNotExist,
+			}),
+			wantTerms: []string{"Ep 03 (1080p).mkv", os.ErrNotExist.Error()},
+			banTerms:  []string{"/home/alice", "/My Anime/"},
+		},
+		{
+			name:       "parenthesized_paths_and_read_write_prose",
+			failOnCall: 1,
+			err: errors.New(
+				`outer step (C:\Users\Alice\Show (2024)\Ep 01 (1080p).mkv). Read/write error; retry /home/alice/My Anime/custom.nfo failed (exit 1) / retry`,
+			),
+			wantTerms: []string{
+				"outer step (Ep 01 (1080p).mkv). Read/write error",
+				"retry custom.nfo failed (exit 1) / retry",
+			},
+			banTerms: []string{`C:\Users\Alice`, `Show (2024)`, `/home/alice`, `/My Anime/`},
+		},
+		{
+			name:       "extensionless_directory_and_arbitrary_extension",
+			failOnCall: 1,
+			err: errors.New(
+				`mkdir C:\Users\Alice\Show\Season 01. Read/write error; open C:\Users\Alice\Show\data.unknownext failed (exit 1) / retry`,
+			),
+			wantTerms: []string{
+				"mkdir Season 01. Read/write error",
+				"open data.unknownext failed (exit 1) / retry",
+			},
+			banTerms: []string{`C:\Users\Alice`},
+		},
+		{
+			name:       "multi_unwrap_error_slice_with_dedup_and_mixed_paths",
+			failOnCall: 1,
+			err: multiUnwrapTestError{errs: []error{
+				&os.PathError{Op: "open", Path: `D:\Private\Folder\A.mkv`, Err: errors.New("sharing violation")},
+				&os.PathError{Op: "open", Path: `D:\Mirror\Folder\A.mkv`, Err: errors.New("sharing violation")},
+				errors.New(`cleanup /var/tmp/work/.aniloom-transaction-1234-0-0.tmp failed`),
+			}},
+			wantTerms: []string{"A.mkv: sharing violation; cleanup temporary staging file failed"},
+			banTerms:  []string{`D:\Private`, `D:\Mirror`, "/var/tmp", ".aniloom-transaction-"},
+		},
+		{
+			name:       "wrapped_multi_unwrap_and_multiple_paths",
+			failOnCall: 1,
+			err: fmt.Errorf("batch failed: %w", multiUnwrapTestError{errs: []error{
+				errors.New(`cannot move C:\Users\Bob\Anime\Ep04.mkv to \\Server\My Share\Show\.aniloom-transaction-99-0-0.tmp: access denied`),
+				&os.PathError{Op: "stat", Path: `/mnt/media/My Show/Ep05.mkv`, Err: os.ErrPermission},
+			}}),
+			wantTerms: []string{
+				"batch failed: cannot move Ep04.mkv to temporary staging file: access denied; Ep05.mkv: " + os.ErrPermission.Error(),
+			},
+			banTerms: []string{`C:\Users\Bob`, `\\Server\My Share`, `/mnt/media/`, ".aniloom-transaction-"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			source := fixture(t, root, "Downloads/Ep.mkv", "alpha")
+			target := filepath.Join(root, "Show", "Ep.mkv")
+			tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fs := DefaultFileSystem()
+			realRename := fs.Rename
+			calls := 0
+			fs.Rename = func(oldPath, newPath string) error {
+				calls++
+				if calls == tc.failOnCall {
+					return tc.err
+				}
+				return realRename(oldPath, newPath)
+			}
+			res, execErr := Execute(&tx, fs)
+			if execErr == nil || res.Success || !res.RollbackComplete {
+				t.Fatalf("unexpected result=%+v err=%v", res, execErr)
+			}
+			for _, want := range tc.wantTerms {
+				if !strings.Contains(res.Message, want) {
+					t.Fatalf("message %q missing %q", res.Message, want)
+				}
+			}
+			for _, ban := range tc.banTerms {
+				if strings.Contains(res.Message, ban) {
+					t.Fatalf("message %q leaked banned substring %q", res.Message, ban)
+				}
+			}
+			if strings.Contains(res.Message, root) {
+				t.Fatalf("message %q leaked temp root %q", res.Message, root)
+			}
+		})
+	}
+}
+
+func TestExecuteCleanupWarningsSanitizePaths(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "Downloads/Ep.mkv", "alpha")
+	target := filepath.Join(root, "Show", "Season 01", "Ep.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := DefaultFileSystem()
+	realRename := fs.Rename
+	calls := 0
+	fs.Rename = func(oldPath, newPath string) error {
+		calls++
+		if calls == 2 {
+			return &os.LinkError{Op: "rename", Old: oldPath, New: newPath, Err: errors.New("final rename blocked")}
+		}
+		return realRename(oldPath, newPath)
+	}
+	fs.Remove = func(path string) error {
+		return &os.PathError{Op: "remove", Path: path, Err: errors.New("cleanup permission denied")}
+	}
+	res, execErr := Execute(&tx, fs)
+	if execErr == nil || res.Success || !res.RollbackComplete {
+		t.Fatalf("expected clean rollback with cleanup warning, got res=%+v err=%v", res, execErr)
+	}
+	for _, want := range []string{"directory cleanup warnings:", "Season 01", "cleanup permission denied", "Ep.mkv"} {
+		if !strings.Contains(res.Message, want) {
+			t.Fatalf("message %q missing %q", res.Message, want)
+		}
+	}
+	if strings.Contains(res.Message, root) || strings.Contains(res.Message, ".aniloom-transaction-") {
+		t.Fatalf("message %q leaked internal path or temp filename", res.Message)
+	}
+}
+
+func TestExecuteIncompleteRollbackPreservesReasonWithoutLeakingPaths(t *testing.T) {
+	root := t.TempDir()
+	source := fixture(t, root, "A.mkv", "alpha")
+	target := filepath.Join(root, "Season 01", "A.mkv")
+	tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := DefaultFileSystem()
+	realRename := fs.Rename
+	calls := 0
+	fs.Rename = func(oldPath, newPath string) error {
+		calls++
+		if calls == 2 {
+			return &os.LinkError{Op: "rename", Old: newPath, New: target, Err: errors.New("target locked")}
+		}
+		if calls == 3 {
+			return errors.New("rollback permission denied")
+		}
+		return realRename(oldPath, newPath)
+	}
+	res, execErr := Execute(&tx, fs)
+	if execErr == nil || res.Success || res.RollbackComplete {
+		t.Fatalf("expected incomplete rollback, got res=%+v err=%v", res, execErr)
+	}
+	for _, want := range []string{"A.mkv", "target locked", "incomplete", "rollback permission denied"} {
+		if !strings.Contains(res.Message, want) {
+			t.Fatalf("message %q missing %q", res.Message, want)
+		}
+	}
+	for _, ban := range []string{root, ".aniloom-transaction-"} {
+		if strings.Contains(res.Message, ban) {
+			t.Fatalf("message %q leaked %q", res.Message, ban)
+		}
+	}
 }

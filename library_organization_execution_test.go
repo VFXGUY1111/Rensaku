@@ -695,3 +695,86 @@ func TestPR66PreviewWatcherScopingAndOperationalErrors(t *testing.T) {
 		}
 	})
 }
+func TestExecuteAndUndoLibraryOrganizationErrorMessages(t *testing.T) {
+	t.Run("mid_execution_failure_surfaces_reason_without_paths_or_lockout", func(t *testing.T) {
+		root := t.TempDir()
+		fileA := filepath.Join(root, "A.mkv")
+		fileB := filepath.Join(root, "B.mkv")
+		if err := os.WriteFile(fileA, []byte("alpha"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fileB, []byte("beta"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		targetA := filepath.Join(root, "Sub", "A.mkv")
+		targetB := filepath.Join(root, "Sub")
+
+		app := NewApp("test")
+		resp, err := app.ExecuteLibraryOrganization(ExecuteLibraryOrganizationRequest{
+			Root: root,
+			Candidates: []OrganizationPlanCandidate{
+				{SourcePath: fileA, TargetPath: targetA, Kind: "video"},
+				{SourcePath: fileB, TargetPath: targetB, Kind: "video"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("expected structured failure response, got RPC error: %v", err)
+		}
+		if resp.Result.Success || !resp.Result.RollbackComplete || resp.CanUndo {
+			t.Fatalf("expected clean rolled-back failure response, got %+v", resp)
+		}
+		if !strings.Contains(resp.Result.Message, "final target became occupied") || !strings.Contains(resp.Result.Message, "restored") {
+			t.Fatalf("expected failure cause and restoration notice, got %q", resp.Result.Message)
+		}
+		if strings.Contains(strings.ToLower(resp.Result.Message), "organization transaction") || strings.Contains(resp.Result.Message, root) || strings.Contains(resp.Result.Message, ".aniloom-transaction-") {
+			t.Fatalf("unexpected jargon or path leak in message: %q", resp.Result.Message)
+		}
+		if state := app.GetLibraryOrganizationUndoState(); state.Available || state.RecoveryUnresolved {
+			t.Fatalf("unexpected undo/recovery lockout after clean rollback: %+v", state)
+		}
+		if data, readErr := os.ReadFile(fileA); readErr != nil || string(data) != "alpha" {
+			t.Fatalf("A.mkv not restored: %q %v", data, readErr)
+		}
+		if data, readErr := os.ReadFile(fileB); readErr != nil || string(data) != "beta" {
+			t.Fatalf("B.mkv not restored: %q %v", data, readErr)
+		}
+	})
+
+	t.Run("undo_failure_message_preserves_cause_without_root_path", func(t *testing.T) {
+		root := t.TempDir()
+		source := filepath.Join(root, "Downloads", "Episode.mkv")
+		target := filepath.Join(root, "Show", "Episode.mkv")
+		if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(source, []byte("episode"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		app := NewApp("test")
+		if resp, err := app.ExecuteLibraryOrganization(ExecuteLibraryOrganizationRequest{
+			Root:       root,
+			Candidates: []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}},
+		}); err != nil || !resp.Result.Success {
+			t.Fatalf("execute failed: resp=%+v err=%v", resp, err)
+		}
+		if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(source, []byte("blocker"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		undoResp, err := app.UndoLibraryOrganization()
+		if err != nil {
+			t.Fatalf("expected structured undo failure response, got %v", err)
+		}
+		if undoResp.Result.Success || !undoResp.Result.RecoveryComplete || !undoResp.CanUndo {
+			t.Fatalf("unexpected undo response: %+v", undoResp)
+		}
+		if !strings.Contains(strings.ToLower(undoResp.Result.Message), "target already exists") {
+			t.Fatalf("expected conflict cause in message, got %q", undoResp.Result.Message)
+		}
+		if strings.Contains(undoResp.Result.Message, root) || strings.Contains(undoResp.Result.Message, ".aniloom-transaction-") {
+			t.Fatalf("undo message leaked internal path: %q", undoResp.Result.Message)
+		}
+	})
+}

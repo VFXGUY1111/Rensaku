@@ -2,6 +2,7 @@ package libraryorganization
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,6 +78,9 @@ func TestUndoFailureRecoversOrganizedState(t *testing.T) {
 	}
 	if result.Success || len(result.RecoveryFailures) != 0 || len(result.ForwardRecovered) != 2 {
 		t.Fatalf("undo result = %+v", result)
+	}
+	if !strings.Contains(result.Message, "undo finalization failure") || !strings.Contains(result.Message, "restored") {
+		t.Fatalf("expected failure reason and restoration notice, got %q", result.Message)
 	}
 	for _, candidate := range candidates {
 		if _, statErr := os.Stat(candidate.TargetPath); statErr != nil {
@@ -1057,6 +1061,183 @@ func TestPR66UndoOwnershipBoundaryAndRemovedDirectories(t *testing.T) {
 		}
 		if !strings.Contains(res.Message, "incomplete") || !strings.Contains(res.Message, "inspect parent directory") {
 			t.Fatalf("expected ancestor inspection warning in message, got %q", res.Message)
+		}
+	})
+}
+
+type undoMultiUnwrapTestError struct {
+	errs []error
+}
+
+func (e undoMultiUnwrapTestError) Error() string {
+	parts := make([]string, 0, len(e.errs))
+	for _, item := range e.errs {
+		if item != nil {
+			parts = append(parts, item.Error())
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func (e undoMultiUnwrapTestError) Unwrap() []error {
+	return e.errs
+}
+
+func TestUndoSanitizesPathsAndPreservesFailureReasons(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		wantTerms []string
+		banTerms  []string
+	}{
+		{
+			name: "windows_drive_link_error",
+			err: fmt.Errorf("undo rename: %w", &os.LinkError{
+				Op:  "rename",
+				Old: `C:\Users\Alice\Show\Season 01\A.mkv`,
+				New: `C:\Users\Alice\Show\.aniloom-transaction-deadbeef-0-0.tmp`,
+				Err: errors.New("file is open in another program"),
+			}),
+			wantTerms: []string{"A.mkv", "file is open in another program", "restored"},
+			banTerms:  []string{`C:\Users\Alice`, ".aniloom-transaction-"},
+		},
+		{
+			name: "unc_and_posix_wrapped",
+			err: fmt.Errorf(
+				`cannot touch /mnt/anime/Show/.aniloom-transaction-abcd-1-0.tmp: %w`,
+				&os.PathError{Op: "lstat", Path: `\\NAS-01\Media\Show\B.mkv`, Err: os.ErrPermission},
+			),
+			wantTerms: []string{"B.mkv", os.ErrPermission.Error(), "temporary staging file", "restored"},
+			banTerms:  []string{`\\NAS-01`, "/mnt/anime", ".aniloom-transaction-"},
+		},
+		{
+			name: "undo_multi_unwrap_with_parens",
+			err: undoMultiUnwrapTestError{errs: []error{
+				errors.New(`blocked (C:\Users\Alice\Show (2024)\B.mkv). Read/write error`),
+				&os.PathError{Op: "rename", Path: `/home/alice/My Anime/A.mkv`, Err: os.ErrPermission},
+			}},
+			wantTerms: []string{
+				"blocked (B.mkv). Read/write error",
+				"A.mkv: " + os.ErrPermission.Error(),
+				"restored",
+			},
+			banTerms: []string{`C:\Users\Alice`, `Show (2024)`, `/home/alice`, `/My Anime/`, ".aniloom-transaction-"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			first := fixture(t, root, "Downloads/A.mkv", "a")
+			second := fixture(t, root, "Downloads/B.mkv", "b")
+			tx, err := Prepare(root, []Candidate{
+				{SourcePath: first, TargetPath: filepath.Join(root, "Show", "Season 01", "A.mkv")},
+				{SourcePath: second, TargetPath: filepath.Join(root, "Show", "Season 02", "B.mkv")},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if execRes, execErr := Execute(&tx, DefaultFileSystem()); execErr != nil || !execRes.Success {
+				t.Fatalf("execute=%+v err=%v", execRes, execErr)
+			}
+			fs := DefaultFileSystem()
+			realRename := fs.Rename
+			calls := 0
+			fs.Rename = func(oldPath, newPath string) error {
+				calls++
+				if calls == 4 {
+					return tc.err
+				}
+				return realRename(oldPath, newPath)
+			}
+			res, undoErr := Undo(tx, fs)
+			if undoErr == nil || res.Success || !res.RecoveryComplete {
+				t.Fatalf("unexpected undo res=%+v err=%v", res, undoErr)
+			}
+			for _, want := range tc.wantTerms {
+				if !strings.Contains(res.Message, want) {
+					t.Fatalf("undo message %q missing %q", res.Message, want)
+				}
+			}
+			for _, ban := range tc.banTerms {
+				if strings.Contains(res.Message, ban) {
+					t.Fatalf("undo message %q leaked %q", res.Message, ban)
+				}
+			}
+			if strings.Contains(res.Message, root) {
+				t.Fatalf("undo message %q leaked root %q", res.Message, root)
+			}
+		})
+	}
+}
+func TestUndoSanitizesDirectoryCleanupWarnings(t *testing.T) {
+	t.Run("undo_success_sanitizes_cleanup_warnings", func(t *testing.T) {
+		root := t.TempDir()
+		source := fixture(t, root, "Downloads/A.mkv", "a")
+		target := filepath.Join(root, "Show", "Season 01", "A.mkv")
+		tx, err := Prepare(root, []Candidate{{SourcePath: source, TargetPath: target}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if execRes, execErr := Execute(&tx, DefaultFileSystem()); execErr != nil || !execRes.Success {
+			t.Fatalf("execute=%+v err=%v", execRes, execErr)
+		}
+		fs := DefaultFileSystem()
+		fs.Remove = func(path string) error {
+			return &os.PathError{Op: "remove", Path: path, Err: errors.New("cleanup permission denied")}
+		}
+		res, undoErr := Undo(tx, fs)
+		if undoErr != nil || !res.Success || !res.RecoveryComplete {
+			t.Fatalf("expected successful Undo with warning, got res=%+v err=%v", res, undoErr)
+		}
+		for _, want := range []string{"Organization was undone successfully.", "directory cleanup warnings:", "Season 01", "cleanup permission denied"} {
+			if !strings.Contains(res.Message, want) {
+				t.Fatalf("undo message %q missing %q", res.Message, want)
+			}
+		}
+		if strings.Contains(res.Message, root) || strings.Contains(res.Message, ".aniloom-transaction-") {
+			t.Fatalf("undo message %q leaked internal path", res.Message)
+		}
+	})
+
+	t.Run("undo_failure_sanitizes_cleanup_warnings", func(t *testing.T) {
+		root := t.TempDir()
+		first := fixture(t, root, "Downloads/A.mkv", "a")
+		second := fixture(t, root, "Downloads/B.mkv", "b")
+		tx, err := Prepare(root, []Candidate{
+			{SourcePath: first, TargetPath: filepath.Join(root, "Show", "Season 01", "A.mkv")},
+			{SourcePath: second, TargetPath: filepath.Join(root, "Show", "Season 02", "B.mkv")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if execRes, execErr := Execute(&tx, DefaultFileSystem()); execErr != nil || !execRes.Success {
+			t.Fatalf("execute=%+v err=%v", execRes, execErr)
+		}
+		fs := DefaultFileSystem()
+		realRename := fs.Rename
+		calls := 0
+		fs.Rename = func(oldPath, newPath string) error {
+			calls++
+			if calls == 4 {
+				return &os.LinkError{Op: "rename", Old: oldPath, New: newPath, Err: errors.New("undo finalization blocked")}
+			}
+			return realRename(oldPath, newPath)
+		}
+		fs.Remove = func(path string) error {
+			return &os.PathError{Op: "remove", Path: path, Err: errors.New("recreated dir cleanup denied")}
+		}
+		res, undoErr := Undo(tx, fs)
+		if undoErr == nil || res.Success || res.RecoveryComplete {
+			t.Fatalf("expected failed Undo with incomplete dir cleanup recovery and warning, got res=%+v err=%v", res, undoErr)
+		}
+		for _, want := range []string{"recreated directory cleanup was incomplete", "directory cleanup warnings:", "Downloads", "recreated dir cleanup denied", "undo finalization blocked", "B.mkv"} {
+			if !strings.Contains(res.Message, want) {
+				t.Fatalf("undo message %q missing %q", res.Message, want)
+			}
+		}
+		if strings.Contains(res.Message, root) || strings.Contains(res.Message, ".aniloom-transaction-") {
+			t.Fatalf("undo message %q leaked internal path", res.Message)
 		}
 	})
 }

@@ -24,6 +24,13 @@ import {
   shouldApplyEpisodeRangeValidation,
   shouldShowRowSourceContext,
   selectedLibrarySourceFolders,
+  buildLibraryOrganizationDiagnosticEntry,
+  formatLibraryOrganizationFailureMessage,
+  formatLibraryOrganizationRecoveryWarning,
+  formatLibraryOrganizationUndoFailureMessage,
+  formatLibraryOrganizationUndoRecoveryWarning,
+  formatLibraryOrganizationUndoSuccessMessage,
+  sanitizeLibraryOrganizationError,
   sourceFolderCount,
   subtitleStateAfterLibraryRefresh,
 } from "./libraryPreview.js";
@@ -1236,5 +1243,256 @@ test("fresh manual library selection keeps subtitles independently of prior igno
       selected.scanResult.subtitleMatched,
     ),
     "pending",
+  );
+});
+test("sanitizes Windows, UNC, POSIX, and temp paths while preserving OS error reasons", () => {
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "Error: lstat D:\\Users\\Alice\\My Hero Academia\\Ep 01.mkv: Access is denied.",
+    ),
+    "lstat Ep 01.mkv: Access is denied.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "rename \\\\NAS\\Anime Share\\Show\\Ep 01.mkv \\\\NAS\\Anime Share\\Show\\.aniloom-transaction-deadbeef-0-0.tmp: permission denied",
+    ),
+    "rename Ep 01.mkv temporary staging file: permission denied",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "open /home/alice/My Anime/Ep 02.mkv: no such file or directory",
+    ),
+    "open Ep 02.mkv: no such file or directory",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "remove .aniloom-transaction-a1b2c3-0-0.tmp: resource busy",
+    ),
+    "remove temporary staging file: resource busy",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "https://example.com/a/b and read/write failed",
+    ),
+    "https://example.com/a/b and read/write failed",
+  );
+});
+
+test("formats Fix B execution failures without duplicate restoration text or bad punctuation", () => {
+  assert.equal(
+    formatLibraryOrganizationFailureMessage({
+      rollbackComplete: true,
+      rolledBack: ["C:\\Show\\Ep 01.mkv"],
+      message:
+        "Could not apply file changes (Ep 01.mkv: Access is denied). All original files were restored.",
+    }),
+    "Could not apply file changes (Ep 01.mkv: Access is denied). All original files were restored.",
+  );
+  assert.equal(
+    formatLibraryOrganizationFailureMessage({
+      rollbackComplete: true,
+      rolledBack: ["C:\\Show\\Ep 01.mkv"],
+      message: "Ep 01.mkv is locked by another process",
+    }),
+    "Ep 01.mkv is locked by another process. All original files were restored.",
+  );
+  assert.equal(
+    formatLibraryOrganizationFailureMessage({
+      rollbackComplete: true,
+      rolledBack: [],
+      message: "source is unavailable: Ep 01.mkv",
+    }),
+    "source is unavailable: Ep 01.mkv. No files were changed.",
+  );
+  assert.equal(
+    formatLibraryOrganizationFailureMessage(
+      null,
+      new Error(
+        "lstat C:\\Users\\Alice\\Show\\Ep 01.mkv: The system cannot find the file specified.",
+      ),
+    ),
+    "Could not apply file changes: lstat Ep 01.mkv: The system cannot find the file specified.",
+  );
+  assert.equal(
+    formatLibraryOrganizationRecoveryWarning({
+      rollbackComplete: false,
+      rollbackFailures: [{ sourcePath: "C:\\Show\\Ep 01.mkv" }],
+      leftoverTemporaryPaths: ["C:\\Show\\.aniloom-transaction-1-0-0.tmp"],
+    }),
+    "Automatic recovery did not finish (1 file could not be restored, 1 temporary recovery file remains). Do not start another organization operation.",
+  );
+});
+
+test("formats Undo failures and builds sanitized diagnostic entries", () => {
+  assert.equal(
+    formatLibraryOrganizationUndoFailureMessage({
+      recoveryComplete: true,
+      message:
+        "Could not undo file changes (Ep 01.mkv: Access is denied). Your organized files were restored.",
+    }),
+    "Could not undo file changes (Ep 01.mkv: Access is denied). Your organized files were restored.",
+  );
+  assert.equal(
+    formatLibraryOrganizationUndoFailureMessage(
+      null,
+      new Error("Error: target already exists: C:\\Show\\Ep 01.mkv"),
+    ),
+    "Could not undo file changes: target already exists: Ep 01.mkv.",
+  );
+  assert.equal(
+    formatLibraryOrganizationUndoRecoveryWarning({
+      recoveryComplete: false,
+      recoveryFailures: [{ sourcePath: "C:\\Show\\Ep 01.mkv" }],
+      leftoverTemporaryPaths: [],
+    }),
+    "Automatic Undo recovery did not finish (1 file could not be recovered). Do not start another organization operation.",
+  );
+  assert.deepEqual(
+    buildLibraryOrganizationDiagnosticEntry({
+      operation: "Recover library organization",
+      conflictBehavior: "stop",
+      result: {
+        rollbackComplete: false,
+        rollbackFailures: [
+          {
+            sourcePath: "C:\\Users\\Alice\\Show\\Ep 01.mkv",
+            error: "rollback destination is occupied",
+          },
+        ],
+        message:
+          "Could not apply file changes (Ep 01.mkv: Access is denied), and automatic recovery was incomplete.",
+      },
+    }),
+    {
+      operation: "Recover library organization",
+      originalFile: "Ep 01.mkv",
+      conflictBehavior: "stop",
+      reason:
+        "Could not apply file changes (Ep 01.mkv: Access is denied), and automatic recovery was incomplete.",
+    },
+  );
+  assert.deepEqual(
+    buildLibraryOrganizationDiagnosticEntry({
+      operation: "Organize library files",
+      error: new Error(
+        "Error: lstat D:\\Users\\Alice\\Ep 02.mkv: permission denied",
+      ),
+      conflictBehavior: "skip",
+    }),
+    {
+      operation: "Organize library files",
+      conflictBehavior: "skip",
+      reason: "lstat Ep 02.mkv: permission denied",
+    },
+  );
+});
+test("Finding 1: handles parenthesized paths, prose after filenames, arbitrary extensions, spaces, and URLs", () => {
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "Could not apply file changes (C:\\Users\\Alice\\Show\\Ep 01.mkv). Read/write error.",
+    ),
+    "Could not apply file changes (Ep 01.mkv). Read/write error.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "open C:\\Users\\Alice\\Show\\Ep 01.mkv. Read/write error.",
+    ),
+    "open Ep 01.mkv. Read/write error.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "open /home/alice/Show/Ep 01.mkv Read/write error.",
+    ),
+    "open Ep 01.mkv Read/write error.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "rename C:\\Users\\Alice\\Show\\Ep 01.mkv failed (exit 1) / retry",
+    ),
+    "rename Ep 01.mkv failed (exit 1) / retry",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "rename /home/alice/Show/Ep 01.mkv failed (exit 1) / retry",
+    ),
+    "rename Ep 01.mkv failed (exit 1) / retry",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "Could not apply file changes (C:\\Users\\Alice\\Show (2024)\\Ep 01 (1080p).mkv). Read/write error.",
+    ),
+    "Could not apply file changes (Ep 01 (1080p).mkv). Read/write error.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "rename \\\\NAS-01\\My Anime Share\\Show (2024)\\Ep 01.mkv \\\\NAS-01\\My Anime Share\\Show (2024)\\.aniloom-transaction-deadbeef-0-0.tmp: Access is denied.",
+    ),
+    "rename Ep 01.mkv temporary staging file: Access is denied.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "open /home/alice/My Anime/Show (2024)/Ep 01 (1080p).mkv: permission denied",
+    ),
+    "open Ep 01 (1080p).mkv: permission denied",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "mkdir C:\\Users\\Alice\\Show\\Season 01 and /home/alice/Show/Season 02: permission denied",
+    ),
+    "mkdir Season 01 and Season 02: permission denied",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "open C:\\Users\\Alice\\Show\\custom.nfo failed (exit 1) / retry",
+    ),
+    "open custom.nfo failed (exit 1) / retry",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "Could not apply file changes (C:\\Users\\Alice\\Show\\Season 01). Read/write error.",
+    ),
+    "Could not apply file changes (Season 01). Read/write error.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "Could not apply file changes (C:\\Users\\Alice\\Show\\.aniloom-transaction-1-0-0.tmp). Read/write failed.",
+    ),
+    "Could not apply file changes (temporary staging file). Read/write failed.",
+  );
+  assert.equal(
+    sanitizeLibraryOrganizationError(
+      "outer wrapper: stage Ep 01.mkv: lstat C:\\Users\\Alice\\Dr. Stone\\Ep 01.mkv: permission denied (https://example.com/a/b)",
+    ),
+    "outer wrapper: stage Ep 01.mkv: lstat Ep 01.mkv: permission denied (https://example.com/a/b)",
+  );
+});
+
+test("Finding 2 & wording: sanitizes Undo success cleanup warnings and avoids false restoration/prefix matches", () => {
+  assert.equal(
+    formatLibraryOrganizationUndoSuccessMessage({
+      message:
+        "Organization was undone successfully. (directory cleanup warnings: remove empty directory C:\\Users\\Alice\\Show\\Season 01: Access is denied)",
+    }),
+    "Organization was undone successfully. (directory cleanup warnings: remove empty directory Season 01: Access is denied)",
+  );
+  assert.equal(
+    formatLibraryOrganizationUndoSuccessMessage(null),
+    "Organization was undone successfully.",
+  );
+  assert.equal(
+    formatLibraryOrganizationFailureMessage(
+      null,
+      new Error("organization transaction has already been executed"),
+    ),
+    "Could not apply file changes: organization transaction has already been executed.",
+  );
+  assert.equal(
+    formatLibraryOrganizationFailureMessage({
+      rollbackComplete: true,
+      rolledBack: ["C:\\Show\\The Restored Hero - 01.mkv"],
+      message:
+        "Could not apply file changes (The Restored Hero - 01.mkv: locked)",
+    }),
+    "Could not apply file changes (The Restored Hero - 01.mkv: locked). All original files were restored.",
   );
 });
