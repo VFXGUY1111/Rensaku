@@ -288,7 +288,7 @@ export function ShowDetailsHeader({
                   </Fragment>
                 ))}
                 {nextAiring ? (
-                  <span className="ml-1 inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--accent)_40%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] px-2 py-0.5 text-[11px] font-[600] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]">
+                  <span className="ml-1 inline-flex items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--accent)_40%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] px-2 py-0.5 text-[11px] font-[600] text-[var(--accent-text)]">
                     <Clock className="h-3 w-3" />
                     Ep {nextAiring.episode} in {nextAiring.countdown}
                   </span>
@@ -301,7 +301,7 @@ export function ShowDetailsHeader({
             {details ? (
               <div className="flex flex-wrap items-center gap-2 pt-1 tabular-nums">
                 {scoreBadge ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] px-2.5 py-0.5 text-[11.5px] font-[650] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_14%,var(--surface))] px-2.5 py-0.5 text-[11.5px] font-[650] text-[var(--accent-text)]">
                     <Star className="h-3.5 w-3.5" />
                     {scoreBadge}
                   </span>

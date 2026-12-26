@@ -77,7 +77,7 @@ export function EpisodeNumberInput({
           aria-label="Increase first episode"
           disabled={disabled || readOnly || value >= max}
           onClick={() => updateValue(value + 1)}
-          className="grid! h-auto! min-h-0! w-5! min-w-5! place-items-center! rounded-none! border-0! border-b! border-[var(--border)]! bg-transparent! p-0! font-sans! text-[8px]! leading-none! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]! hover:text-[var(--accent)]! disabled:cursor-default! disabled:opacity-30!"
+          className="grid! h-auto! min-h-0! w-5! min-w-5! place-items-center! rounded-none! border-0! border-b! border-[var(--border)]! bg-transparent! p-0! font-sans! text-[8px]! leading-none! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]! hover:text-[var(--accent-text)]! disabled:cursor-default! disabled:opacity-30!"
         >
           ▲
         </button>
@@ -88,7 +88,7 @@ export function EpisodeNumberInput({
           aria-label="Decrease first episode"
           disabled={disabled || readOnly || value <= min}
           onClick={() => updateValue(value - 1)}
-          className="grid! h-auto! min-h-0! w-5! min-w-5! place-items-center! rounded-none! border-0! bg-transparent! p-0! font-sans! text-[8px]! leading-none! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]! hover:text-[var(--accent)]! disabled:cursor-default! disabled:opacity-30!"
+          className="grid! h-auto! min-h-0! w-5! min-w-5! place-items-center! rounded-none! border-0! bg-transparent! p-0! font-sans! text-[8px]! leading-none! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]! hover:text-[var(--accent-text)]! disabled:cursor-default! disabled:opacity-30!"
         >
           ▼
         </button>

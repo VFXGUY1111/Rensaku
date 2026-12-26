@@ -143,7 +143,7 @@ export function ProviderInfoPopover({
               <ul className="m-0 grid list-none gap-1.5 p-0 text-[12px] leading-[17px] text-[var(--secondary)]">
                 {provider.provides.map((item) => (
                   <li key={item} className="flex items-start gap-2">
-                    <CheckCircle2 className="mt-[2px] h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                    <CheckCircle2 className="mt-[2px] h-3.5 w-3.5 shrink-0 text-[var(--accent-icon)]" />
                     <span>{item}</span>
                   </li>
                 ))}

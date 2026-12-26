@@ -333,7 +333,7 @@ export function NamingSettingsTab({
             type="button"
             className={`h-8! min-h-8! min-w-[104px]! rounded-[5px]! border! px-4! text-[12px]! font-[600]! ${
               templateSection === section
-                ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!"
+                ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent-text)]!"
                 : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
             }`}
             aria-pressed={templateSection === section}
@@ -378,7 +378,7 @@ export function NamingSettingsTab({
               <span>Custom template</span>
               <button
                 type="button"
-                className="border-0! bg-transparent! p-0! text-[11px]! font-[600]! text-[var(--muted)]! hover:text-[var(--accent)]! hover:underline!"
+                className="border-0! bg-transparent! p-0! text-[11px]! font-[600]! text-[var(--muted)]! hover:text-[var(--accent-text)]! hover:underline!"
                 onClick={
                   editingMovies
                     ? onResetMovieCustomNaming

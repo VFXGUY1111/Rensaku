@@ -42,7 +42,7 @@ export function ShowDetailsRelatedTab({ details, onNavigateAnime }: Props) {
                   className="h-[80px]! w-[56px]!"
                 />
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="text-[10px] font-[650] tracking-[0.06em] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))] uppercase">
+                  <span className="text-[10px] font-[650] tracking-[0.06em] text-[var(--accent-text)] uppercase">
                     {formatShowEnumLabel(item.relation)}
                   </span>
                   <strong className="line-clamp-2 text-[13px] leading-[1.3] font-[600] text-[var(--text)]">

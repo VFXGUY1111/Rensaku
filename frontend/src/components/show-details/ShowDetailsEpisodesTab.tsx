@@ -306,7 +306,7 @@ export function ShowDetailsEpisodesTab({
         {nextAiring ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--accent)_42%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] px-4 py-3">
             <div className="flex items-center gap-2.5">
-              <Clock className="h-4 w-4 shrink-0 text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]" />
+              <Clock className="h-4 w-4 shrink-0 text-[var(--accent-icon)]" />
               <div className="flex flex-col gap-0.5">
                 <strong className="text-[12.5px] font-[650] text-[var(--text)]">
                   Next Airing: Episode {nextAiring.episode} in{" "}
@@ -327,7 +327,7 @@ export function ShowDetailsEpisodesTab({
             <span className="inline-flex items-center gap-2 text-[11.5px] font-[600] text-[var(--secondary)]">
               <span>Season order</span>
               {episodeGroupLoading ? (
-                <LoaderCircle className="h-3.5 w-3.5 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
               ) : null}
             </span>
             <div className="relative max-w-full min-w-[220px]">
@@ -751,7 +751,7 @@ export function ShowDetailsEpisodesTab({
                 className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]"
                 role="status"
               >
-                <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+                <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
                 Loading more episodes…
               </div>
             ) : null}
@@ -832,7 +832,7 @@ export function ShowDetailsEpisodesTab({
             className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--muted)]"
             role="status"
           >
-            <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
             Loading {seasonTitle} episodes from {details.provider}…
           </div>
         ) : showEmptyEpisodes ? (
@@ -859,7 +859,7 @@ export function ShowDetailsEpisodesTab({
       {nextAiring ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--accent)_42%,var(--border))] bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <Clock className="h-4 w-4 shrink-0 text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]" />
+            <Clock className="h-4 w-4 shrink-0 text-[var(--accent-icon)]" />
             <div className="flex flex-col gap-0.5">
               <strong className="text-[12.5px] font-[650] text-[var(--text)]">
                 Next Airing: Episode {nextAiring.episode} in{" "}

@@ -3,216 +3,261 @@
    Dark and Pure black use the dark colors by default.
    ========================================================= */
 
+/*
+ * Shared derived accent tokens. Defined BEFORE individual accent rules
+ * (equal specificity (0,1,0)) so per-accent --accent-shift overrides win
+ * cleanly without duplicating hover/pressed formulas or causing source-order
+ * resets. Direction-aware --accent-shift keeps interactive states shifting
+ * away from --on-accent so contrast never drops on hover or press.
+ */
+[data-accent] {
+  --accent-shift: white;
+  --accent-hover: color-mix(in oklch, var(--accent) 88%, var(--accent-shift));
+  --accent-pressed: color-mix(in oklch, var(--accent) 78%, var(--accent-shift));
+  --accent-text: color-mix(in srgb, var(--accent) 42%, var(--text));
+  --accent-icon: color-mix(in srgb, var(--accent) 50%, var(--text));
+}
+
 /* Amber */
 [data-accent="amber"] {
   --accent: oklch(0.77 0.16 70);
-  --on-accent: oklch(0.28 0.07 46);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Blue */
 [data-accent="blue"] {
   --accent: oklch(0.42 0.18 266);
-  --on-accent: oklch(0.97 0.014 254.604);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 /* Cyan */
 [data-accent="cyan"] {
   --accent: oklch(0.71 0.13 215);
-  --on-accent: oklch(0.3 0.05 230);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Emerald */
 [data-accent="emerald"] {
   --accent: oklch(0.7 0.15 162);
-  --on-accent: oklch(0.26 0.05 173);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Fuchsia */
 [data-accent="fuchsia"] {
   --accent: oklch(0.67 0.26 322);
-  --on-accent: oklch(0.98 0.02 320);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Green */
 [data-accent="green"] {
   --accent: oklch(0.648 0.2 131.684);
-  --on-accent: oklch(0.986 0.031 120.757);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Indigo */
 [data-accent="indigo"] {
   --accent: oklch(0.59 0.2 277);
-  --on-accent: oklch(0.96 0.02 272);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Lime */
 [data-accent="lime"] {
   --accent: oklch(0.77 0.2 131);
-  --on-accent: oklch(0.27 0.07 132);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Neutral */
 [data-accent="neutral"] {
   --accent: oklch(0.922 0 0);
-  --on-accent: oklch(0.205 0 0);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Orange */
 [data-accent="orange"] {
   --accent: oklch(0.705 0.213 47.604);
-  --on-accent: oklch(0.98 0.016 73.684);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Pink */
 [data-accent="pink"] {
   --accent: oklch(0.66 0.21 354);
-  --on-accent: oklch(0.97 0.01 343);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Purple */
 [data-accent="purple"] {
   --accent: oklch(0.63 0.23 304);
-  --on-accent: oklch(0.98 0.01 308);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Red */
 [data-accent="red"] {
   --accent: oklch(0.637 0.237 25.331);
-  --on-accent: oklch(0.971 0.013 17.38);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Rose */
 [data-accent="rose"] {
   --accent: oklch(0.645 0.246 16.439);
-  --on-accent: oklch(0.969 0.015 12.422);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Sky */
 [data-accent="sky"] {
   --accent: oklch(0.68 0.15 237);
-  --on-accent: oklch(0.29 0.06 243);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Teal */
 [data-accent="teal"] {
   --accent: oklch(0.7 0.12 183);
-  --on-accent: oklch(0.28 0.04 193);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Violet */
 [data-accent="violet"] {
   --accent: oklch(0.606 0.25 292.717);
-  --on-accent: oklch(0.969 0.016 293.756);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* Yellow */
 [data-accent="yellow"] {
   --accent: oklch(0.795 0.184 86.047);
-  --on-accent: oklch(0.421 0.095 57.708);
-}
-
-/*
- * Derive interactive states consistently from the selected accent.
- * These work for every accent without maintaining separate hover values.
- */
-[data-accent] {
-  --accent-hover: color-mix(in oklch, var(--accent) 88%, white);
-
-  --accent-pressed: color-mix(in oklch, var(--accent) 88%, black);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* =========================================================
    SpotiFLAC light-mode accent values
+   Note: Light rose uses #ffffff + black shift so it passes >=4.5:1
+   under naive sRGB clip (4.51:1), CSS Color 4 deltaEOK<0.02 (4.70:1),
+   and pure OKLCH chroma reduction (4.73:1); #000000 drops to 4.44-4.47:1
+   under gamut mapping.
    ========================================================= */
 
 [data-theme="light"][data-accent="amber"] {
   --accent: oklch(0.67 0.16 58);
-  --on-accent: oklch(0.99 0.02 95);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="blue"] {
   --accent: oklch(0.488 0.243 264.376);
-  --on-accent: oklch(0.97 0.014 254.604);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="cyan"] {
   --accent: oklch(0.61 0.11 222);
-  --on-accent: oklch(0.98 0.02 201);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="emerald"] {
   --accent: oklch(0.6 0.13 163);
-  --on-accent: oklch(0.98 0.02 166);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="fuchsia"] {
   --accent: oklch(0.59 0.26 323);
-  --on-accent: oklch(0.98 0.02 320);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="green"] {
   --accent: oklch(0.648 0.2 131.684);
-  --on-accent: oklch(0.986 0.031 120.757);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="indigo"] {
   --accent: oklch(0.51 0.23 277);
-  --on-accent: oklch(0.96 0.02 272);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="lime"] {
   --accent: oklch(0.65 0.18 132);
-  --on-accent: oklch(0.99 0.03 121);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="neutral"] {
   --accent: oklch(0.205 0 0);
-  --on-accent: oklch(0.985 0 0);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="orange"] {
   --accent: oklch(0.646 0.222 41.116);
-  --on-accent: oklch(0.98 0.016 73.684);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="pink"] {
   --accent: oklch(0.59 0.22 1);
-  --on-accent: oklch(0.97 0.01 343);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="purple"] {
   --accent: oklch(0.56 0.25 302);
-  --on-accent: oklch(0.98 0.01 308);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="red"] {
   --accent: oklch(0.577 0.245 27.325);
-  --on-accent: oklch(0.971 0.013 17.38);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="rose"] {
   --accent: oklch(0.586 0.253 17.585);
-  --on-accent: oklch(0.969 0.015 12.422);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="sky"] {
   --accent: oklch(0.59 0.14 242);
-  --on-accent: oklch(0.98 0.01 237);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="teal"] {
   --accent: oklch(0.6 0.1 185);
-  --on-accent: oklch(0.98 0.01 181);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 [data-theme="light"][data-accent="violet"] {
   --accent: oklch(0.541 0.281 293.009);
-  --on-accent: oklch(0.969 0.016 293.756);
+  --on-accent: #ffffff;
+  --accent-shift: black;
 }
 
 [data-theme="light"][data-accent="yellow"] {
   --accent: oklch(0.852 0.199 91.936);
-  --on-accent: oklch(0.421 0.095 57.708);
+  --on-accent: #000000;
+  --accent-shift: white;
 }
 
 /* =========================================================
@@ -222,91 +267,109 @@
 @media (prefers-color-scheme: light) {
   [data-theme="system"][data-accent="amber"] {
     --accent: oklch(0.67 0.16 58);
-    --on-accent: oklch(0.99 0.02 95);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="blue"] {
     --accent: oklch(0.488 0.243 264.376);
-    --on-accent: oklch(0.97 0.014 254.604);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="cyan"] {
     --accent: oklch(0.61 0.11 222);
-    --on-accent: oklch(0.98 0.02 201);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="emerald"] {
     --accent: oklch(0.6 0.13 163);
-    --on-accent: oklch(0.98 0.02 166);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="fuchsia"] {
     --accent: oklch(0.59 0.26 323);
-    --on-accent: oklch(0.98 0.02 320);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="green"] {
     --accent: oklch(0.648 0.2 131.684);
-    --on-accent: oklch(0.986 0.031 120.757);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="indigo"] {
     --accent: oklch(0.51 0.23 277);
-    --on-accent: oklch(0.96 0.02 272);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="lime"] {
     --accent: oklch(0.65 0.18 132);
-    --on-accent: oklch(0.99 0.03 121);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="neutral"] {
     --accent: oklch(0.205 0 0);
-    --on-accent: oklch(0.985 0 0);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="orange"] {
     --accent: oklch(0.646 0.222 41.116);
-    --on-accent: oklch(0.98 0.016 73.684);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="pink"] {
     --accent: oklch(0.59 0.22 1);
-    --on-accent: oklch(0.97 0.01 343);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="purple"] {
     --accent: oklch(0.56 0.25 302);
-    --on-accent: oklch(0.98 0.01 308);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="red"] {
     --accent: oklch(0.577 0.245 27.325);
-    --on-accent: oklch(0.971 0.013 17.38);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="rose"] {
     --accent: oklch(0.586 0.253 17.585);
-    --on-accent: oklch(0.969 0.015 12.422);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="sky"] {
     --accent: oklch(0.59 0.14 242);
-    --on-accent: oklch(0.98 0.01 237);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="teal"] {
     --accent: oklch(0.6 0.1 185);
-    --on-accent: oklch(0.98 0.01 181);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 
   [data-theme="system"][data-accent="violet"] {
     --accent: oklch(0.541 0.281 293.009);
-    --on-accent: oklch(0.969 0.016 293.756);
+    --on-accent: #ffffff;
+    --accent-shift: black;
   }
 
   [data-theme="system"][data-accent="yellow"] {
     --accent: oklch(0.852 0.199 91.936);
-    --on-accent: oklch(0.421 0.095 57.708);
+    --on-accent: #000000;
+    --accent-shift: white;
   }
 }

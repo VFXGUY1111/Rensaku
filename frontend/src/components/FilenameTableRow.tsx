@@ -121,7 +121,7 @@ export function FilenameTableRow({
             className={`${stickyCellClass} left-[var(--table-select-width)]! flex! h-full! items-center! justify-center! border-r! border-[color-mix(in_srgb,var(--border)_85%,transparent)]!`}
             title="Matched external subtitle"
           >
-            <Captions className="h-[13px]! w-[13px]! text-[var(--accent)]!" />
+            <Captions className="h-[13px]! w-[13px]! text-[var(--accent-icon)]!" />
           </span>
           <span className={`${cellClass} pl-[18px]!`} title={subtitle.original}>
             ↳ {subtitle.original}

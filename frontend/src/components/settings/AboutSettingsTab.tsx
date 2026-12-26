@@ -52,7 +52,7 @@ export function AboutSettingsTab({
       : updateState === "available"
         ? "text-[var(--success)]"
         : updateState === "checking"
-          ? "text-[var(--accent)]"
+          ? "text-[var(--accent-text)]"
           : "text-[var(--muted)]";
   const StatusIcon =
     updateState === "error"

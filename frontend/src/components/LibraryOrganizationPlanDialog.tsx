@@ -86,7 +86,7 @@ function groupDividerStyle(group: PlanRowGroup, count: number) {
     case "change":
       return {
         label: `${count} ${count === 1 ? "item with changes" : "items with changes"}`,
-        textClass: "text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]!",
+        textClass: "text-[var(--accent-text)]!",
         lineClass: "bg-[color-mix(in_srgb,var(--accent)_25%,var(--border))]!",
       };
     case "skipped":
@@ -116,7 +116,7 @@ function actionBadgeClass(action: OrganizationPlanAction) {
     case "rename-and-move":
       return "border-[#9b7de366]! bg-[#9b7de31a]! text-[color-mix(in_srgb,#9b7de3_78%,var(--text))]! font-[600]!";
     case "rename":
-      return "border-[color-mix(in_srgb,var(--accent)_50%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]! text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]! font-[600]!";
+      return "border-[color-mix(in_srgb,var(--accent)_50%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]! text-[var(--accent-text)]! font-[600]!";
   }
 }
 
@@ -156,7 +156,7 @@ function VideoActionIcon({ action }: { action: OrganizationPlanAction }) {
       );
     case "rename":
       return (
-        <PencilLine className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]!" />
+        <PencilLine className="h-4! w-4! shrink-0! text-[var(--accent-icon)]!" />
       );
     case "unchanged":
       return (

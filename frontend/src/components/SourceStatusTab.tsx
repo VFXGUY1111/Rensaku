@@ -42,7 +42,7 @@ const SUCCESS = "text-[#21ce9f]!";
 const WARNING = "text-[#e8b449]!";
 const ERROR = "text-[#ff7772]!";
 const MUTED = "text-[var(--muted)]!";
-const ACCENT = "text-[var(--accent)]!";
+const ACCENT = "text-[var(--accent-text)]!";
 
 function statusLabel(status: SourceStatusItem["status"]) {
   switch (status) {

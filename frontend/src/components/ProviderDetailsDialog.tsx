@@ -106,7 +106,7 @@ export function ProviderDetailsDialog({
                         key={item}
                         className="flex items-start gap-2 text-[12px] leading-[18px] text-[var(--secondary)]"
                       >
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-icon)]" />
                         {item}
                       </span>
                     ))}

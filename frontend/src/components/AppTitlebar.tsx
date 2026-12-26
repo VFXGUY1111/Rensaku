@@ -32,7 +32,7 @@ export function AppTitlebar({
         <button
           type="button"
           onClick={onVersionClick}
-          className="relative! inline-flex! h-[20px]! min-h-[20px]! items-center! rounded-full! border! border-[color-mix(in_srgb,var(--accent)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]! px-2! text-[10px]! font-[650]! text-[var(--accent)]! hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]!"
+          className="relative! inline-flex! h-[20px]! min-h-[20px]! items-center! rounded-full! border! border-[color-mix(in_srgb,var(--accent)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]! px-2! text-[10px]! font-[650]! text-[var(--accent-text)]! hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]!"
           title={
             hasUpdate
               ? "A newer Rensaku release is available"
