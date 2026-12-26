@@ -285,7 +285,7 @@ export function ShowDetailsSourcesTab({ details }: Props) {
                 onClick={() => BrowserOpenURL("https://www.themoviedb.org")}
                 title="Open TheMovieDB"
                 aria-label="Open TheMovieDB"
-                className="inline-flex shrink-0 items-center rounded border border-transparent bg-transparent p-0.5 opacity-90 hover:opacity-100"
+                className="sd-logo-btn"
               >
                 <img
                   src="/provider-logos/tmdb_short.svg"

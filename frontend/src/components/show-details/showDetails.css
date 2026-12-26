@@ -214,6 +214,52 @@
   transform: none;
 }
 
+.rensaku-sd .sd-tab:focus-visible {
+  --sd-focus-ring: color-mix(in srgb, var(--accent) 50%, var(--text));
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--sd-focus-ring);
+}
+
+.rensaku-sd .sd-logo-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: 0;
+  padding: 2px;
+  border: 0 !important;
+  border-radius: 4px;
+  background: transparent !important;
+  line-height: 0;
+  opacity: 0.9;
+  box-shadow: none;
+}
+
+.rensaku-sd .sd-logo-btn:hover:not(:disabled) {
+  background: transparent !important;
+  border-color: transparent !important;
+  opacity: 1;
+}
+
+.rensaku-sd .sd-logo-btn:active:not(:disabled) {
+  background: transparent !important;
+  border-color: transparent !important;
+  opacity: 0.8;
+  transform: scale(0.97);
+}
+
+.rensaku-sd .sd-logo-btn:focus-visible {
+  --sd-focus-ring: color-mix(in srgb, var(--accent) 50%, var(--text));
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  background: transparent !important;
+  border-color: transparent !important;
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--sd-focus-ring);
+}
+
 .rensaku-sd .sd-episode-badge {
   display: inline-flex;
   align-items: center;
