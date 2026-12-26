@@ -566,3 +566,188 @@ test("PR A source contracts: LibraryHeader, migrated accent text/icon sites, and
     );
   }
 });
+
+test("themes.css semantic status tokens (--success, --warning, --danger, --move) meet >=4.5:1 across all 15 theme+base surfaces", () => {
+  const sysDarkStart = themesCss.indexOf("@media (prefers-color-scheme: dark)");
+  const sysLightStart = themesCss.indexOf(
+    "@media (prefers-color-scheme: light)",
+  );
+  const darkDecls = parseThemeBlock(
+    themesCss,
+    /:root,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/,
+  );
+  const blackDecls = parseThemeBlock(
+    themesCss,
+    /\[data-theme="black"\]\s*\{([^}]*)\}/,
+  );
+  const lightDecls = parseThemeBlock(
+    themesCss,
+    /\[data-theme="light"\]\s*\{([^}]*)\}/,
+  );
+  const sysDarkDecls = parseThemeBlock(
+    themesCss.slice(sysDarkStart, sysLightStart),
+    /\[data-theme="system"\]\s*\{([^}]*)\}/,
+  );
+  const sysLightDecls = parseThemeBlock(
+    themesCss.slice(sysLightStart),
+    /\[data-theme="system"\]\s*\{([^}]*)\}/,
+  );
+
+  const semanticKeys = ["--success", "--warning", "--danger", "--move"];
+  for (const key of semanticKeys) {
+    assert.ok(darkDecls[key], `dark missing ${key}`);
+    assert.equal(
+      blackDecls[key],
+      darkDecls[key],
+      `black ${key} != dark ${key}`,
+    );
+    assert.equal(
+      sysDarkDecls[key],
+      darkDecls[key],
+      `system-dark ${key} != dark ${key}`,
+    );
+    assert.ok(lightDecls[key], `light missing ${key}`);
+    assert.equal(
+      sysLightDecls[key],
+      lightDecls[key],
+      `system-light ${key} != light ${key}`,
+    );
+  }
+
+  const baseFamilies = {
+    stone: [56.043, 0.007],
+    zinc: [285.885, 0.009],
+    mauve: [322.12, 0.02],
+    olive: [107.4, 0.016],
+    mist: [223.9, 0.012],
+    taupe: [43.1, 0.013],
+  };
+
+  const surfaces = [
+    [
+      "dark-neutral",
+      darkDecls["--panel"],
+      darkDecls["--surface"],
+      darkDecls["--surface-hover"],
+      darkDecls,
+    ],
+    [
+      "black-neutral",
+      blackDecls["--panel"],
+      blackDecls["--surface"],
+      blackDecls["--surface-hover"],
+      blackDecls,
+    ],
+    [
+      "light-neutral",
+      lightDecls["--panel"],
+      lightDecls["--surface"],
+      lightDecls["--surface-hover"],
+      lightDecls,
+    ],
+  ];
+
+  for (const [name, [h, c]] of Object.entries(baseFamilies)) {
+    surfaces.push([
+      `dark-${name}`,
+      `oklch(0.205 ${c} ${h})`,
+      `oklch(0.255 ${c} ${h})`,
+      `oklch(0.32 ${c} ${h})`,
+      darkDecls,
+    ]);
+    const bm = themesCss.match(
+      new RegExp(
+        `\\[data-theme="black"\\]\\[data-base-color="${name}"\\]\\s*\\{([^}]*)\\}`,
+      ),
+    );
+    assert.ok(bm, `missing black-${name} base block`);
+    const bd = parseDecls(bm[1]);
+    surfaces.push([
+      `black-${name}`,
+      bd["--panel"],
+      bd["--surface"],
+      bd["--surface-hover"],
+      blackDecls,
+    ]);
+  }
+
+  for (const [sName, panelRaw, surfRaw, hovRaw, decls] of surfaces) {
+    const panel = parseColorValue(panelRaw);
+    const surf = parseColorValue(surfRaw);
+    const hov = parseColorValue(hovRaw);
+    for (const key of semanticKeys) {
+      const fg = parseColorValue(decls[key]);
+      const checks = [
+        ["panel", panel],
+        ["surface", surf],
+        ["14%-tint", mixSrgb(fg, 0.14, surf)],
+        ["15%-tint", mixSrgb(fg, 0.15, surf)],
+        ["hover", hov],
+      ];
+      for (const [bLabel, bg] of checks) {
+        const ratio = contrastRatio(fg, bg);
+        assert.ok(
+          ratio >= 4.5,
+          `${sName}/${key}/${bLabel} contrast ${ratio.toFixed(2)}:1 < 4.5:1`,
+        );
+      }
+    }
+  }
+});
+
+test("PR B source contracts: hardcoded status colors removed, dark-only surfaces themed, and PR #69 contracts preserved", () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  const banned = [
+    "#21ce9f",
+    "#e8b449",
+    "#d39a43",
+    "#c58a32",
+    "#ff7772",
+    "#df5757",
+    "#f59e0b",
+    "#9b7de3",
+    "text-red-400",
+    "text-amber-400",
+  ];
+  const migrated = [
+    "../components/AppFooter.tsx",
+    "../components/SidebarActions.tsx",
+    "../components/SourceStatusTab.tsx",
+    "../components/ProviderDetailsDialog.tsx",
+    "../components/ProviderInfoPopover.tsx",
+    "../components/ProviderErrorDialog.tsx",
+    "../components/SeasonOverrideDetailsDialog.tsx",
+    "../components/settings/ProviderSettingsTab.tsx",
+    "../components/FilenameTableRow.tsx",
+    "../components/LibraryScanSummary.tsx",
+    "../components/RenameConfirmDialog.tsx",
+    "../components/LibraryOrganizationPlanDialog.tsx",
+    "../components/ShowDetailsDialog.tsx",
+    "../components/show-details/ShowDetailsOverviewTab.tsx",
+    "../components/show-details/ShowDetailsEpisodesTab.tsx",
+    "../components/show-details/ShowDetailsPeopleTabs.tsx",
+  ];
+
+  for (const rel of migrated) {
+    const src = read(rel);
+    for (const token of banned) {
+      assert.ok(
+        !src.toLowerCase().includes(token),
+        `${rel} still contains hardcoded semantic status token ${token}`,
+      );
+    }
+  }
+
+  const providerDetails = read("../components/ProviderDetailsDialog.tsx");
+  assert.ok(!providerDetails.includes("border-white/10"));
+  assert.ok(!providerDetails.includes("bg-black/20"));
+  assert.ok(!providerDetails.includes("bg-black/10"));
+
+  const providerError = read("../components/ProviderErrorDialog.tsx");
+  assert.ok(!providerError.includes("bg-black/20"));
+  assert.ok(!providerError.includes("border-red-500/20"));
+  assert.ok(!providerError.includes("bg-red-500/12"));
+
+  const seasonOverride = read("../components/SeasonOverrideDetailsDialog.tsx");
+  assert.ok(!seasonOverride.includes("bg-amber-500/12"));
+});

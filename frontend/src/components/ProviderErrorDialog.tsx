@@ -95,7 +95,7 @@ export function ProviderErrorDialog({
         <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[52000]! bg-black/50!" />
         <Dialog.Content className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[52001]! w-[min(560px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-0! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
           <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">
-            <span className="grid! h-9! w-9! shrink-0! place-items-center! rounded-full! bg-red-500/12! text-red-400! [&_svg]:h-[18px]! [&_svg]:w-[18px]!">
+            <span className="grid! h-9! w-9! shrink-0! place-items-center! rounded-full! bg-[color-mix(in_srgb,var(--danger)_14%,var(--panel))]! text-[var(--danger)]! [&_svg]:h-[18px]! [&_svg]:w-[18px]!">
               <AlertTriangle />
             </span>
             <div className="min-w-0! flex-1!">
@@ -158,7 +158,7 @@ export function ProviderErrorDialog({
                         <span className="text-[var(--muted)]!">
                           Response code
                         </span>
-                        <strong className="text-red-400!">
+                        <strong className="text-[var(--danger)]!">
                           {failure.responseCode}
                         </strong>
                       </>
@@ -174,7 +174,7 @@ export function ProviderErrorDialog({
                     </span>
                     <strong>{failure.requestsStopped ? "Yes" : "No"}</strong>
                   </div>
-                  <pre className="mt-3! max-h-[130px]! overflow-auto! whitespace-pre-wrap! break-words! rounded-md! border! border-red-500/20! bg-black/20! p-2.5! text-[10.5px]! leading-[16px]! text-[var(--secondary)]!">
+                  <pre className="mt-3! max-h-[130px]! overflow-auto! whitespace-pre-wrap! break-words! rounded-md! border! border-[color-mix(in_srgb,var(--danger)_28%,var(--border))]! bg-[var(--panel)]! p-2.5! text-[10.5px]! leading-[16px]! text-[var(--secondary)]!">
                     {failure.technicalMessage}
                   </pre>
                   <button

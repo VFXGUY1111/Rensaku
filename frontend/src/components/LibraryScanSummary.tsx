@@ -50,7 +50,7 @@ export function LibraryScanSummary({
       ))}
       {summary.warnings?.length ? (
         <span
-          className="ml-auto inline-flex items-center gap-1 text-[#e8b449]"
+          className="ml-auto inline-flex items-center gap-1 text-[var(--warning)]"
           title={summary.warnings.join(" • ")}
         >
           <AlertTriangle className="h-[13px]! w-[13px]!" />

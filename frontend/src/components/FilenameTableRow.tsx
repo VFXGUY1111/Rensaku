@@ -62,7 +62,7 @@ export function FilenameTableRow({
           <span className="flex min-w-0 items-center gap-1.5">
             {row.scanWarning ? (
               <AlertTriangle
-                className="h-[13px]! w-[13px]! shrink-0 text-[#e8b449]!"
+                className="h-[13px]! w-[13px]! shrink-0 text-[var(--warning)]!"
                 aria-label={row.scanWarning}
               />
             ) : showSourceContext && row.relativeDirectory ? (

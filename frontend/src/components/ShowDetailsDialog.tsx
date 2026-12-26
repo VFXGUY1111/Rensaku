@@ -1592,7 +1592,7 @@ export function ShowDetailsDialog({
             >
               {details && detailsError ? (
                 <div
-                  className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-2.5 text-[12px]"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--panel))] px-4 py-2.5 text-[12px]"
                   role="alert"
                 >
                   <span>
@@ -1624,7 +1624,7 @@ export function ShowDetailsDialog({
                       className={`flex h-11 w-11 items-center justify-center rounded-full border ${
                         errorPresentation.kind === "missing-credentials" ||
                         errorPresentation.kind === "rate-limited"
-                          ? "border-[color-mix(in_srgb,#f59e0b_42%,var(--border))] bg-[color-mix(in_srgb,#f59e0b_12%,var(--panel))] text-[color-mix(in_srgb,#f59e0b_82%,var(--text))]"
+                          ? "border-[color-mix(in_srgb,var(--warning)_42%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_12%,var(--panel))] text-[var(--warning)]"
                           : "border-[color-mix(in_srgb,var(--danger)_38%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--panel))] text-[var(--danger)]"
                       }`}
                     >

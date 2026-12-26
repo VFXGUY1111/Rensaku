@@ -80,8 +80,8 @@ function groupDividerStyle(group: PlanRowGroup, count: number) {
     case "blocked":
       return {
         label: `${count} blocked`,
-        textClass: "text-[color-mix(in_srgb,#df5757_80%,var(--text))]!",
-        lineClass: "bg-[#df575740]!",
+        textClass: "text-[var(--danger)]!",
+        lineClass: "bg-[color-mix(in_srgb,var(--danger)_25%,var(--border))]!",
       };
     case "change":
       return {
@@ -92,8 +92,8 @@ function groupDividerStyle(group: PlanRowGroup, count: number) {
     case "skipped":
       return {
         label: `${count} skipped`,
-        textClass: "text-[color-mix(in_srgb,#d39a43_80%,var(--text))]!",
-        lineClass: "bg-[#d39a4340]!",
+        textClass: "text-[var(--warning)]!",
+        lineClass: "bg-[color-mix(in_srgb,var(--warning)_25%,var(--border))]!",
       };
     case "unchanged":
       return {
@@ -109,12 +109,12 @@ function actionBadgeClass(action: OrganizationPlanAction) {
     case "unchanged":
       return "border-[var(--border)]! bg-transparent! text-[var(--muted)]!";
     case "blocked":
-      return "border-[#df575766]! bg-[#df57571a]! text-[color-mix(in_srgb,#df5757_80%,var(--text))]! font-[600]!";
+      return "border-[color-mix(in_srgb,var(--danger)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--danger)_12%,var(--surface))]! text-[var(--danger)]! font-[600]!";
     case "skipped":
-      return "border-[#d39a4366]! bg-[#d39a431a]! text-[color-mix(in_srgb,#d39a43_80%,var(--text))]! font-[600]!";
+      return "border-[color-mix(in_srgb,var(--warning)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--warning)_12%,var(--surface))]! text-[var(--warning)]! font-[600]!";
     case "move":
     case "rename-and-move":
-      return "border-[#9b7de366]! bg-[#9b7de31a]! text-[color-mix(in_srgb,#9b7de3_78%,var(--text))]! font-[600]!";
+      return "border-[color-mix(in_srgb,var(--move)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--move)_12%,var(--surface))]! text-[var(--move)]! font-[600]!";
     case "rename":
       return "border-[color-mix(in_srgb,var(--accent)_50%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]! text-[var(--accent-text)]! font-[600]!";
   }
@@ -125,12 +125,12 @@ function videoCardClass(action: OrganizationPlanAction) {
     case "unchanged":
       return "border-[var(--border)]! bg-[color-mix(in_srgb,var(--surface)_55%,var(--bg))]!";
     case "blocked":
-      return "border-[#df575773]! bg-[color-mix(in_srgb,#df5757_7%,var(--surface))]!";
+      return "border-[color-mix(in_srgb,var(--danger)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--danger)_7%,var(--surface))]!";
     case "skipped":
-      return "border-[#d39a4373]! bg-[color-mix(in_srgb,#d39a43_7%,var(--surface))]!";
+      return "border-[color-mix(in_srgb,var(--warning)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--warning)_7%,var(--surface))]!";
     case "move":
     case "rename-and-move":
-      return "border-[#9b7de366]! bg-[color-mix(in_srgb,#9b7de3_8%,var(--surface))]!";
+      return "border-[color-mix(in_srgb,var(--move)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--move)_8%,var(--surface))]!";
     case "rename":
       return "border-[color-mix(in_srgb,var(--accent)_48%,var(--border))]! bg-[color-mix(in_srgb,var(--accent)_7%,var(--surface))]!";
   }
@@ -140,19 +140,19 @@ function VideoActionIcon({ action }: { action: OrganizationPlanAction }) {
   switch (action) {
     case "blocked":
       return (
-        <AlertTriangle className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#df5757_80%,var(--text))]!" />
+        <AlertTriangle className="h-4! w-4! shrink-0! text-[var(--danger)]!" />
       );
     case "skipped":
       return (
-        <CircleSlash2 className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#d39a43_80%,var(--text))]!" />
+        <CircleSlash2 className="h-4! w-4! shrink-0! text-[var(--warning)]!" />
       );
     case "move":
       return (
-        <FolderInput className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#9b7de3_78%,var(--text))]!" />
+        <FolderInput className="h-4! w-4! shrink-0! text-[var(--move)]!" />
       );
     case "rename-and-move":
       return (
-        <ArrowRightLeft className="h-4! w-4! shrink-0! text-[color-mix(in_srgb,#9b7de3_78%,var(--text))]!" />
+        <ArrowRightLeft className="h-4! w-4! shrink-0! text-[var(--move)]!" />
       );
     case "rename":
       return (
@@ -410,13 +410,13 @@ export function LibraryOrganizationPlanDialog({
                                   subtitle.action === "unchanged"
                                     ? "border-transparent! bg-[var(--bg)]!"
                                     : subtitle.action === "blocked"
-                                      ? "border-[#df575759]! bg-[#df57570f]!"
+                                      ? "border-[color-mix(in_srgb,var(--danger)_35%,var(--border))]! bg-[color-mix(in_srgb,var(--danger)_6%,var(--bg))]!"
                                       : subtitle.action === "skipped"
-                                        ? "border-[#d39a4359]! bg-[#d39a430f]!"
+                                        ? "border-[color-mix(in_srgb,var(--warning)_35%,var(--border))]! bg-[color-mix(in_srgb,var(--warning)_6%,var(--bg))]!"
                                         : subtitle.action === "move" ||
                                             subtitle.action ===
                                               "rename-and-move"
-                                          ? "border-[#9b7de359]! bg-[#9b7de30f]!"
+                                          ? "border-[color-mix(in_srgb,var(--move)_35%,var(--border))]! bg-[color-mix(in_srgb,var(--move)_6%,var(--bg))]!"
                                           : "border-[color-mix(in_srgb,var(--accent)_40%,transparent)]! bg-[color-mix(in_srgb,var(--accent)_7%,var(--bg))]!"
                                 }`}
                               >
@@ -465,8 +465,8 @@ export function LibraryOrganizationPlanDialog({
                         <ul
                           className={`m-0! grid! gap-1! pl-5! text-[11px]! ${
                             row.action === "blocked"
-                              ? "text-[color-mix(in_srgb,#df5757_80%,var(--text))]!"
-                              : "text-[color-mix(in_srgb,#d39a43_80%,var(--text))]!"
+                              ? "text-[var(--danger)]!"
+                              : "text-[var(--warning)]!"
                           }`}
                         >
                           {row.conflicts.map((conflict) => (
@@ -483,12 +483,12 @@ export function LibraryOrganizationPlanDialog({
 
           <footer className="grid! gap-3! border-t! border-[var(--border)]! px-5! py-3.5!">
             {recoveryWarning ? (
-              <p className="m-0! text-[11.5px]! text-[#d39a43]!">
+              <p className="m-0! text-[11.5px]! text-[var(--warning)]!">
                 {recoveryWarning}
               </p>
             ) : null}
             {watcherWarning ? (
-              <p className="m-0! text-[11.5px]! text-[#d39a43]!">
+              <p className="m-0! text-[11.5px]! text-[var(--warning)]!">
                 Watcher warning: {watcherWarning}
               </p>
             ) : null}

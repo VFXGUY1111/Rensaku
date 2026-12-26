@@ -38,9 +38,9 @@ type SourceStatusTabProps = {
   onCheckAll: () => void;
 };
 
-const SUCCESS = "text-[#21ce9f]!";
-const WARNING = "text-[#e8b449]!";
-const ERROR = "text-[#ff7772]!";
+const SUCCESS = "text-[var(--success)]!";
+const WARNING = "text-[var(--warning)]!";
+const ERROR = "text-[var(--danger)]!";
 const MUTED = "text-[var(--muted)]!";
 const ACCENT = "text-[var(--accent-text)]!";
 
