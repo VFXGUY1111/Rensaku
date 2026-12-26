@@ -99,8 +99,8 @@ export function RenameConfirmDialog({
           </div>
 
           {duplicateTargets.length ? (
-            <div className="mb-4! grid! gap-3! rounded-lg! border! border-[var(--border)]! border-l-[3px]! border-l-[#c58a32]! bg-[color-mix(in_srgb,#c58a32_6%,var(--surface))]! px-4! py-3! shadow-[0_1px_2px_rgb(0_0_0/12%)]!">
-              <strong className="text-[12.5px]! text-[#d39a43]!">
+            <div className="mb-4! grid! gap-3! rounded-lg! border! border-[var(--border)]! border-l-[3px]! border-l-[var(--warning)]! bg-[color-mix(in_srgb,var(--warning)_6%,var(--surface))]! px-4! py-3! shadow-[0_1px_2px_rgb(0_0_0/12%)]!">
+              <strong className="text-[12.5px]! text-[var(--warning)]!">
                 {duplicateTargets.length} duplicate target
                 {duplicateTargets.length === 1 ? "" : "s"} detected
               </strong>

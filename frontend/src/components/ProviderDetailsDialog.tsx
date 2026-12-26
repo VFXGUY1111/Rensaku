@@ -39,7 +39,7 @@ export function ProviderDetailsDialog({
             }}
           >
             <div className="relative z-10 flex items-center gap-4">
-              <div className="grid h-[76px] w-[88px] shrink-0 place-items-center rounded-[12px] border border-white/10 bg-black/20 p-2 shadow-[inset_0_1px_rgb(255_255_255/8%)]">
+              <div className="grid h-[76px] w-[88px] shrink-0 place-items-center rounded-[12px] border border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] p-2">
                 <SelectOptionLogo
                   src={provider.logo}
                   name={provider.label}
@@ -48,11 +48,11 @@ export function ProviderDetailsDialog({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--secondary)]">
+                  <span className="rounded-full border border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--secondary)]">
                     {provider.category}
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${!provider.credential || provider.configured ? "bg-emerald-500/15 text-[#21ce9f]" : "bg-amber-500/15 text-[#e8b449]"}`}
+                    className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${!provider.credential || provider.configured ? "bg-[color-mix(in_srgb,var(--success)_15%,var(--surface))] text-[var(--success)]" : "bg-[color-mix(in_srgb,var(--warning)_15%,var(--surface))] text-[var(--warning)]"}`}
                   >
                     {configuredText}
                   </span>
@@ -68,7 +68,7 @@ export function ProviderDetailsDialog({
               <Dialog.Close asChild>
                 <button
                   type="button"
-                  className="absolute top-0 right-0 inline-grid! h-9! w-9! place-items-center! rounded-[7px]! border! border-transparent! bg-black/10! p-0! text-[var(--muted)]! hover:border-[var(--border)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]! [&_svg]:h-4! [&_svg]:w-4!"
+                  className="absolute top-0 right-0 inline-grid! h-9! w-9! place-items-center! rounded-[7px]! border! border-transparent! bg-[color-mix(in_srgb,var(--surface)_72%,transparent)]! p-0! text-[var(--muted)]! hover:border-[var(--border)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]! [&_svg]:h-4! [&_svg]:w-4!"
                   aria-label="Close provider details"
                 >
                   <X />
@@ -128,7 +128,7 @@ export function ProviderDetailsDialog({
                         {capability.label}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1.5 font-semibold ${capability.supported ? "text-[#21ce9f]" : "text-[#e8b449]"}`}
+                        className={`inline-flex items-center gap-1.5 font-semibold ${capability.supported ? "text-[var(--success)]" : "text-[var(--warning)]"}`}
                       >
                         {capability.supported ? (
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -179,7 +179,7 @@ export function ProviderDetailsDialog({
             </div>
 
             {provider.limitation ? (
-              <section className="mt-3 rounded-[9px] border border-[color-mix(in_srgb,#e8b449_35%,var(--border))] bg-[color-mix(in_srgb,#e8b449_6%,var(--surface))] px-3.5 py-3">
+              <section className="mt-3 rounded-[9px] border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_6%,var(--surface))] px-3.5 py-3">
                 <strong className="text-[12px]">Important limitation</strong>
                 <p className="mt-1.5 mb-0 text-[11.5px] leading-[18px] text-[var(--muted)]">
                   {provider.limitation}

@@ -26,7 +26,9 @@
   --accent-icon: color-mix(in srgb, var(--accent) 50%, var(--text));
 
   --success: #5fd6a4;
-  --danger: #ff7770;
+  --warning: #f2b94b;
+  --danger: #ff7d75;
+  --move: #b79ff2;
 
   --overlay: rgb(0 0 0 / 68%);
   --shadow: rgb(0 0 0 / 45%);
@@ -65,7 +67,9 @@
   --accent-icon: color-mix(in srgb, var(--accent) 50%, var(--text));
 
   --success: #5fd6a4;
-  --danger: #ff7770;
+  --warning: #f2b94b;
+  --danger: #ff7d75;
+  --move: #b79ff2;
 
   --overlay: rgb(0 0 0 / 82%);
   --shadow: rgb(0 0 0 / 70%);
@@ -103,8 +107,10 @@
   --accent-text: color-mix(in srgb, var(--accent) 42%, var(--text));
   --accent-icon: color-mix(in srgb, var(--accent) 50%, var(--text));
 
-  --success: #168b62;
+  --success: #127553;
+  --warning: #8f5300;
   --danger: #b42318;
+  --move: #6344b5;
 
   --overlay: rgb(0 0 0 / 34%);
   --shadow: rgb(0 0 0 / 18%);
@@ -146,7 +152,9 @@
     --accent-icon: color-mix(in srgb, var(--accent) 50%, var(--text));
 
     --success: #5fd6a4;
-    --danger: #ff7770;
+    --warning: #f2b94b;
+    --danger: #ff7d75;
+    --move: #b79ff2;
 
     --overlay: rgb(0 0 0 / 68%);
     --shadow: rgb(0 0 0 / 45%);
@@ -186,8 +194,10 @@
     --accent-text: color-mix(in srgb, var(--accent) 42%, var(--text));
     --accent-icon: color-mix(in srgb, var(--accent) 50%, var(--text));
 
-    --success: #168b62;
+    --success: #127553;
+    --warning: #8f5300;
     --danger: #b42318;
+    --move: #6344b5;
 
     --overlay: rgb(0 0 0 / 34%);
     --shadow: rgb(0 0 0 / 18%);

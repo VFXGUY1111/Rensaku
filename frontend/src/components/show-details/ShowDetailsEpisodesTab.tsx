@@ -597,7 +597,7 @@ export function ShowDetailsEpisodesTab({
           <>
             {hasEpisodesError && !isPaginatedEpisodes ? (
               <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
                 role="alert"
               >
                 <span>
@@ -757,7 +757,7 @@ export function ShowDetailsEpisodesTab({
             ) : null}
             {isPaginatedEpisodes && hasEpisodesError ? (
               <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
                 role="alert"
               >
                 <span>
@@ -812,7 +812,7 @@ export function ShowDetailsEpisodesTab({
           </>
         ) : hasEpisodesError ? (
           <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
             role="alert"
           >
             <span>{episodesState?.error || "Failed to load episodes."}</span>

@@ -59,7 +59,7 @@ export function ShowDetailsCharactersTab({
     <div className="flex flex-col gap-4">
       {state.status === "error" && state.error ? (
         <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
           role="alert"
         >
           <span>{state.error}</span>
@@ -206,7 +206,7 @@ export function ShowDetailsStaffTab({
     <div className="flex flex-col gap-4">
       {state.status === "error" && state.error ? (
         <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#df575766] bg-[#df575714] px-4 py-3 text-[12.5px]"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
           role="alert"
         >
           <span>{state.error}</span>

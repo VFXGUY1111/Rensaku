@@ -56,9 +56,9 @@ function footerStatusTone(message: string): FooterStatusTone {
 
 const toneClasses: Record<FooterStatusTone, string> = {
   info: "text-[var(--muted)]",
-  success: "text-[#21ce9f]",
-  warning: "text-[#e8b449]",
-  error: "text-[#ff7772]",
+  success: "text-[var(--success)]",
+  warning: "text-[var(--warning)]",
+  error: "text-[var(--danger)]",
 };
 
 export function AppFooter({ status, onDetails }: AppFooterProps) {

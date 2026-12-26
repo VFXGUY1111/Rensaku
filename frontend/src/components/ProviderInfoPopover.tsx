@@ -176,8 +176,8 @@ export function ProviderInfoPopover({
               <span
                 className={`inline-flex items-center gap-1.5 text-[11.5px] ${
                   !requiresConfiguration || provider.configured
-                    ? "text-[#21ce9f]"
-                    : "text-[#e8b449]"
+                    ? "text-[var(--success)]"
+                    : "text-[var(--warning)]"
                 }`}
               >
                 {!requiresConfiguration || provider.configured ? (

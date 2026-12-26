@@ -344,7 +344,7 @@ export function ShowDetailsOverviewTab({
                       }
                       className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] ${
                         tag.isSpoiler
-                          ? "border-[#df575766] bg-[#df575714] text-[color-mix(in_srgb,#df5757_80%,var(--text))]"
+                          ? "border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] text-[var(--danger)]"
                           : "border-[var(--border)] bg-[var(--surface)] text-[var(--secondary)]"
                       }`}
                     >

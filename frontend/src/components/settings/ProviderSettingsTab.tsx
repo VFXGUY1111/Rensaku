@@ -237,7 +237,9 @@ export function ProviderSettingsTab({
                   </span>
                   <span
                     className={
-                      aniDBUDPReady ? "text-[var(--success)]" : "text-amber-400"
+                      aniDBUDPReady
+                        ? "text-[var(--success)]"
+                        : "text-[var(--warning)]"
                     }
                   >
                     UDP episode titles:{" "}

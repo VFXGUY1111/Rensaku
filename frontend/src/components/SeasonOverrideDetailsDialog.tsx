@@ -41,7 +41,7 @@ export function SeasonOverrideDetailsDialog({
           <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[52000]! bg-black/50!" />
           <Dialog.Content className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[52001]! flex! max-h-[min(76vh,560px)]! w-[min(640px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! flex-col! overflow-hidden! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-0! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
             <header className="flex! shrink-0! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-3.5!">
-              <span className="grid! h-8! w-8! shrink-0! place-items-center! rounded-full! bg-amber-500/12! text-amber-400! [&_svg]:h-4! [&_svg]:w-4!">
+              <span className="grid! h-8! w-8! shrink-0! place-items-center! rounded-full! bg-[color-mix(in_srgb,var(--warning)_14%,var(--panel))]! text-[var(--warning)]! [&_svg]:h-4! [&_svg]:w-4!">
                 <AlertTriangle />
               </span>
               <div className="min-w-0! flex-1!">
@@ -99,7 +99,7 @@ export function SeasonOverrideDetailsDialog({
                         {warningDetails.overflows.map((item) => (
                           <li
                             key={item.season}
-                            className="list-none! font-[600]! text-amber-400!"
+                            className="list-none! font-[600]! text-[var(--warning)]!"
                           >
                             {item.text}
                           </li>
@@ -171,7 +171,7 @@ export function SeasonOverrideDetailsDialog({
         <Dialog.Overlay className="rensaku-dialog-overlay fixed! inset-0! z-[52000]! bg-black/50!" />
         <Dialog.Content className="rensaku-dialog-content base-color-dialog-canvas fixed! top-1/2! left-1/2! z-[52001]! w-[min(520px,calc(100vw-32px))]! -translate-x-1/2! -translate-y-1/2! rounded-xl! border! border-[var(--border)]! bg-[var(--bg)]! p-0! text-[var(--text)]! shadow-[0_28px_90px_#000a]! focus:outline-none!">
           <header className="flex! items-start! gap-3! border-b! border-[var(--border)]! px-5! py-4!">
-            <span className="grid! h-9! w-9! shrink-0! place-items-center! rounded-full! bg-amber-500/12! text-amber-400! [&_svg]:h-[18px]! [&_svg]:w-[18px]!">
+            <span className="grid! h-9! w-9! shrink-0! place-items-center! rounded-full! bg-[color-mix(in_srgb,var(--warning)_14%,var(--panel))]! text-[var(--warning)]! [&_svg]:h-[18px]! [&_svg]:w-[18px]!">
               <AlertTriangle />
             </span>
             <div className="min-w-0! flex-1!">
@@ -206,7 +206,7 @@ export function SeasonOverrideDetailsDialog({
               <span className="text-[var(--muted)]!">Available range</span>
               <strong>Episodes 1–{details.episodeCount}</strong>
               <span className="text-[var(--muted)]!">Unavailable</span>
-              <strong className="text-amber-400!">
+              <strong className="text-[var(--warning)]!">
                 {episodeRange(
                   details.unavailableFirstEpisode,
                   details.unavailableLastEpisode,
