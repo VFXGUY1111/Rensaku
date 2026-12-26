@@ -59,7 +59,7 @@ export function SidebarNamingControls({
               </span>
               <button
                 type="button"
-                className="border-0! bg-transparent! p-0! text-[11px]! font-[600]! text-[var(--muted)]! hover:text-[var(--accent)]! hover:underline!"
+                className="border-0! bg-transparent! p-0! text-[11px]! font-[600]! text-[var(--muted)]! hover:text-[var(--accent-text)]! hover:underline!"
                 onClick={onResetCustomNaming}
               >
                 Reset

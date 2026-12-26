@@ -221,7 +221,7 @@
   align-items: center !important;
   justify-content: center !important;
   transform: translateY(-50%) !important;
-  color: var(--accent) !important;
+  color: var(--accent-icon) !important;
 }
 
 .polished-select-indicator svg {

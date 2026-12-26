@@ -229,7 +229,7 @@ export function SelectedMetadataPreview({
                   <small className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-[14px] text-[var(--muted)]">
                     {applyingHit ? (
                       <span className="flex! min-w-0! items-center! gap-1.5!">
-                        <LoaderCircle className="h-3! w-3! shrink-0! animate-spin! text-[var(--accent)]! motion-reduce:animate-none!" />
+                        <LoaderCircle className="h-3! w-3! shrink-0! animate-spin! text-[var(--accent-icon)]! motion-reduce:animate-none!" />
                         <span
                           className="min-w-0! overflow-hidden! text-ellipsis! whitespace-nowrap!"
                           title={`Applying ${applyingHit.title}`}
@@ -291,7 +291,7 @@ export function SelectedMetadataPreview({
         {selectedHit && (
           <button
             type="button"
-            className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
+            className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent-icon)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent-icon)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
             disabled={disabled || Boolean(applyingHit)}
             aria-label={`Quick preview for ${selectedHit.title}`}
             aria-pressed={previewPinned}
@@ -318,7 +318,7 @@ export function SelectedMetadataPreview({
             aria-label={`Open full details for ${selectedHit.title}`}
             className="inline-flex! h-[28px]! min-h-[28px]! w-full! items-center! justify-center! gap-1.5! rounded-[6px]! border! border-[var(--border)]! bg-[var(--surface)]! px-2.5! py-0! text-[11.5px]! font-[550]! text-[var(--secondary)]! hover:border-[color-mix(in_srgb,var(--accent)_55%,var(--border))]! hover:text-[var(--text)]!"
           >
-            <BookOpen className="h-3.5! w-3.5! text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]!" />
+            <BookOpen className="h-3.5! w-3.5! text-[var(--accent-icon)]!" />
             <span>Open full Show Details</span>
           </button>
           <ShowDetailsDialog
@@ -404,7 +404,7 @@ export function SelectedMetadataPreview({
                   <button
                     type="button"
                     onClick={openFullShowDetails}
-                    className="h-auto! min-h-0! shrink-0! border-0! bg-transparent! p-0! text-[10.5px]! font-[600]! text-[color-mix(in_srgb,var(--accent)_78%,var(--text))]! hover:underline [&&]:hover:bg-transparent! [&&]:hover:border-transparent! [&&]:active:bg-transparent! [&&]:active:transform-none!"
+                    className="h-auto! min-h-0! shrink-0! border-0! bg-transparent! p-0! text-[10.5px]! font-[600]! text-[var(--accent-text)]! hover:underline [&&]:hover:bg-transparent! [&&]:hover:border-transparent! [&&]:active:bg-transparent! [&&]:active:transform-none!"
                   >
                     Full details
                   </button>

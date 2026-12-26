@@ -28,7 +28,7 @@ export function SidebarActions({
   onUndo,
 }: SidebarActionsProps) {
   const messageClass = hasPendingRenames
-    ? "text-[var(--accent)]!"
+    ? "text-[var(--accent-text)]!"
     : canUndo
       ? "text-[#21ce9f]!"
       : "text-[var(--muted)]!";

@@ -167,7 +167,7 @@ export function ShowDetailsCharactersTab({
           className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]"
           role="status"
         >
-          <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+          <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
           Loading {sectionNoun}…
         </div>
       ) : null}
@@ -267,7 +267,7 @@ export function ShowDetailsStaffTab({
           className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]"
           role="status"
         >
-          <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent)] motion-reduce:animate-none" />
+          <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
           Loading {sectionNoun}…
         </div>
       ) : null}

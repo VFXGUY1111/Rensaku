@@ -117,7 +117,7 @@ export function LibraryHeader({
         <div ref={addMenuRef} className="relative flex shrink-0">
           <button
             type="button"
-            className="group h-[31px]! min-h-[31px]! rounded-r-none! border-[var(--accent)]! bg-[var(--accent)]! px-[10px]! text-[var(--surface)]! hover:bg-[color-mix(in_srgb,var(--accent)_88%,white)]!"
+            className="group h-[31px]! min-h-[31px]! rounded-r-none! border-[var(--accent)]! bg-[var(--accent)]! px-[10px]! text-[var(--on-accent)]! hover:border-[var(--accent-hover)]! hover:bg-[var(--accent-hover)]! active:border-[var(--accent-pressed)]! active:bg-[var(--accent-pressed)]!"
             onClick={() => {
               setAddMenuOpen(false);
               void onAddFolder();
@@ -129,7 +129,7 @@ export function LibraryHeader({
           <button
             ref={menuTriggerRef}
             type="button"
-            className="h-[31px]! min-h-[31px]! w-[30px]! rounded-l-none! border-[var(--accent)]! border-l-[color-mix(in_srgb,var(--on-accent)_28%,transparent)]! bg-[var(--accent)]! p-0! text-[var(--surface)]! hover:bg-[color-mix(in_srgb,var(--accent)_88%,white)]!"
+            className="h-[31px]! min-h-[31px]! w-[30px]! rounded-l-none! border-[var(--accent)]! border-l-[color-mix(in_srgb,var(--on-accent)_28%,transparent)]! bg-[var(--accent)]! p-0! text-[var(--on-accent)]! hover:border-[var(--accent-hover)]! hover:bg-[var(--accent-hover)]! active:border-[var(--accent-pressed)]! active:bg-[var(--accent-pressed)]!"
             aria-label="Choose how to add media"
             aria-haspopup="menu"
             aria-expanded={addMenuOpen}

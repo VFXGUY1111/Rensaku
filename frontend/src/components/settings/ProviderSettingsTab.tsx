@@ -107,7 +107,7 @@ export function ProviderSettingsTab({
           const validationChecking = validationMessage.startsWith("Checking");
           const validationSucceeded = validationMessage.startsWith("✓");
           const validationColorClass = validationChecking
-            ? "text-[var(--accent)]"
+            ? "text-[var(--accent-text)]"
             : validationSucceeded
               ? "text-[var(--success)]"
               : validationMessage

@@ -286,7 +286,7 @@ export function ShowDetailsOverviewTab({
                     {s.season > 0 &&
                     s.name &&
                     !/^season\s+0*\d+\b/i.test(s.name.trim()) ? (
-                      <span className="text-[10px] font-[650] tracking-[0.06em] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))] uppercase">
+                      <span className="text-[10px] font-[650] tracking-[0.06em] text-[var(--accent-text)] uppercase">
                         Season {s.season}
                       </span>
                     ) : null}
@@ -418,7 +418,7 @@ export function ShowDetailsOverviewTab({
                     className="h-[60px]! w-[42px]!"
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-[10px] font-[650] tracking-[0.06em] text-[color-mix(in_srgb,var(--accent)_78%,var(--text))] uppercase">
+                    <span className="text-[10px] font-[650] tracking-[0.06em] text-[var(--accent-text)] uppercase">
                       {formatShowEnumLabel(item.relation)}
                     </span>
                     <strong className="truncate text-[12.5px] font-[600] text-[var(--text)]">

@@ -270,7 +270,7 @@ export function MetadataSearchDialog({
                 >
                   <button
                     type="button"
-                    className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${!gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
+                    className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${!gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent-icon)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
                     aria-label="List view"
                     title="List view"
                     aria-pressed={!gridLayout}
@@ -281,7 +281,7 @@ export function MetadataSearchDialog({
                   </button>
                   <button
                     type="button"
-                    className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
+                    className={`inline-grid! h-7! w-[30px]! place-items-center! rounded-[4px]! border! p-0! focus-visible:border-[var(--accent)]! focus-visible:outline-none! [&_svg]:h-[15px]! [&_svg]:w-[15px]! ${gridLayout ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))]! text-[var(--accent-icon)]!" : "border-transparent! bg-transparent! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"}`}
                     aria-label="Two-column view"
                     title="Two-column view"
                     aria-pressed={gridLayout}
@@ -456,7 +456,7 @@ export function MetadataSearchDialog({
                           </small>
                         </div>
 
-                        <span className="grid! h-6! w-6! place-items-center! self-start! text-[var(--accent)]! [&_svg]:h-[18px]! [&_svg]:w-[18px]! [&_svg]:stroke-[2.5]!">
+                        <span className="grid! h-6! w-6! place-items-center! self-start! text-[var(--accent-icon)]! [&_svg]:h-[18px]! [&_svg]:w-[18px]! [&_svg]:stroke-[2.5]!">
                           {previewing ? (
                             <LoaderCircle className="animate-spin! motion-reduce:animate-none!" />
                           ) : selected ? (
