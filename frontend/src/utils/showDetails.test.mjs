@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   beginPeopleRequest,
   cancelPendingPeopleRequest,
@@ -3051,4 +3052,87 @@ test("AniDB Show Details eligibility, anime labels, sections, score badge, pagin
     "anilist:42",
     "omdb:tt12343534",
   ]);
+});
+
+test("Fix A: Show Details main-tab focus-visible and TMDB logo button styling contracts", () => {
+  const cssSrc = readFileSync(
+    new URL("../components/show-details/showDetails.css", import.meta.url),
+    "utf8",
+  );
+  const sourcesSrc = readFileSync(
+    new URL(
+      "../components/show-details/ShowDetailsSourcesTab.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+
+  // Finding A: Main tabs keep active-tab accent underline styling and get an
+  // unclipped, high-contrast inset :focus-visible ring plus transparent
+  // outline fallback for Windows forced-colors mode.
+  assert.match(
+    cssSrc,
+    /\.rensaku-sd \.sd-tab\[data-state="active"\]\s*\{[^}]*border-bottom-color:\s*var\(--accent\)\s*!important;/,
+  );
+  const tabFocusMatch = cssSrc.match(
+    /\.rensaku-sd \.sd-tab:focus-visible\s*\{([^}]*)\}/,
+  );
+  assert.ok(tabFocusMatch, "missing .rensaku-sd .sd-tab:focus-visible rule");
+  assert.match(
+    tabFocusMatch[1],
+    /--sd-focus-ring:\s*color-mix\(in srgb,\s*var\(--accent\) 50%,\s*var\(--text\)\);/,
+  );
+  assert.match(tabFocusMatch[1], /outline:\s*2px solid transparent;/);
+  assert.match(tabFocusMatch[1], /outline-offset:\s*-2px;/);
+  assert.match(
+    tabFocusMatch[1],
+    /box-shadow:\s*inset 0 0 0 2px var\(--sd-focus-ring\);/,
+  );
+
+  // Finding B: TMDB attribution logo button uses scoped .sd-logo-btn to
+  // neutralize unlayered controls.css button chrome while keeping accessible
+  // labeling, attribution link, hover/active feedback, and focus ring.
+  const logoBaseMatch = cssSrc.match(
+    /\.rensaku-sd \.sd-logo-btn\s*\{([^}]*)\}/,
+  );
+  assert.ok(logoBaseMatch, "missing .rensaku-sd .sd-logo-btn base rule");
+  assert.match(logoBaseMatch[1], /height:\s*auto;/);
+  assert.match(logoBaseMatch[1], /min-height:\s*0;/);
+  assert.match(logoBaseMatch[1], /padding:\s*2px;/);
+  assert.match(logoBaseMatch[1], /border:\s*0\s*!important;/);
+  assert.match(logoBaseMatch[1], /background:\s*transparent\s*!important;/);
+
+  const logoHoverMatch = cssSrc.match(
+    /\.rensaku-sd \.sd-logo-btn:hover:not\(:disabled\)\s*\{([^}]*)\}/,
+  );
+  assert.ok(logoHoverMatch, "missing .sd-logo-btn hover rule");
+  assert.match(logoHoverMatch[1], /background:\s*transparent\s*!important;/);
+  assert.match(logoHoverMatch[1], /border-color:\s*transparent\s*!important;/);
+  assert.match(logoHoverMatch[1], /opacity:\s*1;/);
+
+  const logoActiveMatch = cssSrc.match(
+    /\.rensaku-sd \.sd-logo-btn:active:not\(:disabled\)\s*\{([^}]*)\}/,
+  );
+  assert.ok(logoActiveMatch, "missing .sd-logo-btn active rule");
+  assert.match(logoActiveMatch[1], /background:\s*transparent\s*!important;/);
+  assert.match(logoActiveMatch[1], /transform:\s*scale\(0\.97\);/);
+
+  const logoFocusMatch = cssSrc.match(
+    /\.rensaku-sd \.sd-logo-btn:focus-visible\s*\{([^}]*)\}/,
+  );
+  assert.ok(logoFocusMatch, "missing .sd-logo-btn :focus-visible rule");
+  assert.match(
+    logoFocusMatch[1],
+    /--sd-focus-ring:\s*color-mix\(in srgb,\s*var\(--accent\) 50%,\s*var\(--text\)\);/,
+  );
+  assert.match(logoFocusMatch[1], /outline:\s*2px solid transparent;/);
+  assert.match(
+    logoFocusMatch[1],
+    /box-shadow:\s*0 0 0 2px var\(--sd-focus-ring\);/,
+  );
+
+  assert.match(
+    sourcesSrc,
+    /onClick=\{\(\) => BrowserOpenURL\("https:\/\/www\.themoviedb\.org"\)\}(?:(?!<\/button>)[\s\S])*?title="Open TheMovieDB"(?:(?!<\/button>)[\s\S])*?aria-label="Open TheMovieDB"(?:(?!<\/button>)[\s\S])*?className="sd-logo-btn"(?:(?!<\/button>)[\s\S])*?src="\/provider-logos\/tmdb_short\.svg"(?:(?!<\/button>)[\s\S])*?alt="TMDB"/,
+  );
 });
