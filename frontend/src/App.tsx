@@ -150,6 +150,12 @@ import {
   subtitleStateAfterLibraryRefresh,
   recursivePreviewCanvasClass,
   shouldApplyEpisodeRangeValidation,
+  buildLibraryOrganizationDiagnosticEntry,
+  formatLibraryOrganizationFailureMessage,
+  formatLibraryOrganizationRecoveryWarning,
+  formatLibraryOrganizationUndoFailureMessage,
+  formatLibraryOrganizationUndoRecoveryWarning,
+  formatLibraryOrganizationUndoSuccessMessage,
   shouldShowRowSourceContext,
   sourceFolderCount,
 } from "./utils/libraryPreview.js";
@@ -2969,21 +2975,23 @@ export default function App() {
       }
       setOrganizationWatcherWarning(watcherWarningParts.join("; "));
       if (!result?.success) {
-        const leftovers = Array.isArray(result?.leftoverTemporaryPaths)
-          ? result.leftoverTemporaryPaths.length
-          : 0;
-        if (result?.rollbackComplete) {
-          setOrganizationResultMessage(
-            `${result?.message || "Organization did not complete."} All staged files were restored.`,
-          );
-        } else {
-          setOrganizationResultMessage(
-            result?.message || "Organization did not complete.",
-          );
+        setOrganizationResultMessage(
+          formatLibraryOrganizationFailureMessage(result),
+        );
+        if (!result?.rollbackComplete) {
           setOrganizationRecoveryWarning(
-            `Recovery is incomplete${leftovers ? `; ${leftovers} transaction artifact${leftovers === 1 ? "" : "s"} remain` : ""}. Do not start another organization operation.`,
+            formatLibraryOrganizationRecoveryWarning(result),
           );
         }
+        recordDiagnostic(
+          buildLibraryOrganizationDiagnosticEntry({
+            operation: result?.rollbackComplete
+              ? "Organize library files"
+              : "Recover library organization",
+            result,
+            conflictBehavior: settings.renameConflictBehavior,
+          }),
+        );
         playErrorSound();
         return;
       }
@@ -3048,8 +3056,15 @@ export default function App() {
           `Automatic folder monitoring could not be restored: ${cleanStatusError(reconcileOutcome.error)}`,
         );
       }
+      recordDiagnostic(
+        buildLibraryOrganizationDiagnosticEntry({
+          operation: "Organize library files",
+          error,
+          conflictBehavior: settings.renameConflictBehavior,
+        }),
+      );
       setOrganizationResultMessage(
-        `Organization failed: ${cleanStatusError(error)}`,
+        formatLibraryOrganizationFailureMessage(null, error),
       );
       playErrorSound();
     } finally {
@@ -3085,16 +3100,29 @@ export default function App() {
         );
       }
       setOrganizationWatcherWarning(watcherWarningParts.join("; "));
-      setOrganizationResultMessage(result?.message || "Undo did not complete.");
       if (!result?.success) {
+        setOrganizationResultMessage(
+          formatLibraryOrganizationUndoFailureMessage(result),
+        );
         if (!result?.recoveryComplete) {
           setOrganizationRecoveryWarning(
-            "Undo recovery is incomplete. Do not start another organization operation.",
+            formatLibraryOrganizationUndoRecoveryWarning(result),
           );
         }
+        recordDiagnostic(
+          buildLibraryOrganizationDiagnosticEntry({
+            operation: result?.recoveryComplete
+              ? "Undo library organization"
+              : "Recover library undo",
+            result,
+          }),
+        );
         playErrorSound();
         return;
       }
+      setOrganizationResultMessage(
+        formatLibraryOrganizationUndoSuccessMessage(result),
+      );
       libraryRefreshPendingRef.current = false;
       if (
         session !== workspaceSessionRef.current ||
@@ -3165,7 +3193,15 @@ export default function App() {
           `Automatic folder monitoring could not be restored: ${cleanStatusError(reconcileOutcome.error)}`,
         );
       }
-      setOrganizationResultMessage(`Undo failed: ${cleanStatusError(error)}`);
+      recordDiagnostic(
+        buildLibraryOrganizationDiagnosticEntry({
+          operation: "Undo library organization",
+          error,
+        }),
+      );
+      setOrganizationResultMessage(
+        formatLibraryOrganizationUndoFailureMessage(null, error),
+      );
       playErrorSound();
     } finally {
       setOrganizationExecuting(false);

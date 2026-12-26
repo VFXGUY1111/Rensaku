@@ -111,6 +111,10 @@ func PrepareUndoWithFileSystem(completed Transaction, fs FileSystem) (Transactio
 func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 	reverse, err := PrepareUndoWithFileSystem(completed, fs)
 	if err != nil {
+		reason := trimTrailingSentenceDot(sanitizeOrganizationError(err))
+		if reason == "" {
+			reason = "undo could not be prepared"
+		}
 		return UndoResult{
 			Restored:               []MoveResult{},
 			ForwardRecovered:       []MoveResult{},
@@ -118,7 +122,7 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 			LeftoverTemporaryPaths: []string{},
 			RecoveryComplete:       true,
 			Success:                false,
-			Message:                err.Error(),
+			Message:                fmt.Sprintf("Could not undo file changes (%s). Your organized files remain unchanged.", reason),
 		}, err
 	}
 	recreatedRecords, err := recreateRemovedSourceDirectories(completed, fs)
@@ -133,13 +137,17 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 			RecoveryComplete:       len(failedRecreated) == 0,
 			Success:                false,
 		}
+		reason := trimTrailingSentenceDot(sanitizeOrganizationError(err))
+		if reason == "" {
+			reason = "source folders could not be recreated"
+		}
 		if result.RecoveryComplete {
-			result.Message = err.Error()
+			result.Message = fmt.Sprintf("Could not undo file changes (%s). No files were moved.", reason)
 		} else {
-			result.Message = fmt.Sprintf("%s; recreated directory cleanup was incomplete", err.Error())
+			result.Message = fmt.Sprintf("Could not undo file changes (%s); recreated directory cleanup was incomplete.", reason)
 		}
 		if len(cleanupWarnings) > 0 {
-			result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
+			result.Message = fmt.Sprintf("%s (%s)", result.Message, sanitizeDirectoryCleanupWarnings(cleanupWarnings))
 		}
 		return result, err
 	}
@@ -171,19 +179,24 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 			}
 		}
 		result.Success = false
+		reason := trimTrailingSentenceDot(sanitizeOrganizationError(executeErr))
+		if reason == "" {
+			reason = "file changes could not be undone"
+		}
 		if result.RecoveryComplete {
 			if len(result.ForwardRecovered) > 0 || len(execution.CreatedDirectories) > 0 {
-				result.Message = "undo failed; original organized state was restored"
+				result.Message = fmt.Sprintf("Could not undo file changes (%s). Your organized files were restored.", reason)
 			} else {
-				result.Message = executeErr.Error()
+				result.Message = fmt.Sprintf("Could not undo file changes (%s). Your organized files remain unchanged.", reason)
 			}
 		} else if len(leftoverRecreated) > 0 && len(result.RecoveryFailures) == 0 && len(result.LeftoverTemporaryPaths) == 0 {
-			result.Message = "undo failed; recreated directory cleanup was incomplete"
+			result.Message = fmt.Sprintf("Could not undo file changes (%s); recreated directory cleanup was incomplete.", reason)
 		} else {
-			result.Message = "undo failed and forward recovery was incomplete"
+			detail := formatIncompleteRecoveryDetail(result.RecoveryFailures, result.LeftoverTemporaryPaths)
+			result.Message = fmt.Sprintf("Could not undo file changes (%s), and recovery was incomplete%s.", reason, detail)
 		}
 		if len(cleanupWarnings) > 0 {
-			result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
+			result.Message = fmt.Sprintf("%s (%s)", result.Message, sanitizeDirectoryCleanupWarnings(cleanupWarnings))
 		}
 		return result, executeErr
 	}
@@ -194,7 +207,7 @@ func Undo(completed Transaction, fs FileSystem) (UndoResult, error) {
 	result.RecoveryComplete = true
 	result.Message = "Organization was undone successfully."
 	if len(cleanupWarnings) > 0 {
-		result.Message = fmt.Sprintf("%s (%s)", result.Message, formatDirectoryCleanupWarnings(cleanupWarnings))
+		result.Message = fmt.Sprintf("%s (%s)", result.Message, sanitizeDirectoryCleanupWarnings(cleanupWarnings))
 	}
 	return result, nil
 }
