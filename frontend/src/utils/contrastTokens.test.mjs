@@ -756,7 +756,8 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
   const { sharedDecls, dark, light, sysLight } =
     parseAccentSections(accentsCss);
   assert.equal(sharedDecls["--switch-thumb-on"], "var(--on-accent)");
-  assert.equal((accentsCss.match(/--switch-thumb-on:/g) || []).length, 3);
+  // 1 shared + 3 Option 2 + 7 tinted dark (:is) rules + 1 Light + 1 System-Light = 13
+  assert.equal((accentsCss.match(/--switch-thumb-on:/g) || []).length, 13);
   assert.equal(Object.keys(dark).length, 18);
   assert.equal(Object.keys(light).length, 18);
   assert.equal(Object.keys(sysLight).length, 18);
@@ -771,8 +772,86 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
   const sharedIdx = darkPart.indexOf("[data-accent] {");
   const firstAccentIdx = darkPart.indexOf('[data-accent="amber"]');
   assert.ok(sharedIdx >= 0 && firstAccentIdx > sharedIdx);
-  assert.equal((darkPart.match(/--switch-thumb-on:/g) || []).length, 1);
+  assert.equal((darkPart.match(/--switch-thumb-on:/g) || []).length, 11);
 
+  const darkYellowIdx = darkPart.indexOf('[data-accent="yellow"]');
+  assert.ok(darkYellowIdx >= 0);
+
+  const darkWhiteMatch = darkPart.match(
+    /\[data-accent\]:is\(([\s\S]*?)\)\s*\{([^}]*)\}/,
+  );
+  assert.ok(darkWhiteMatch, "missing Option 2 Dark white-thumb :is(...) rule");
+  assert.ok(darkWhiteMatch.index > darkYellowIdx);
+  const darkWhiteAccents = [
+    ...darkWhiteMatch[1].matchAll(/\[data-accent="([a-z]+)"\]/g),
+  ]
+    .map((m) => m[1])
+    .sort();
+  const expectedDarkWhite = [
+    "blue",
+    "fuchsia",
+    "green",
+    "indigo",
+    "pink",
+    "purple",
+    "red",
+    "rose",
+    "violet",
+  ];
+  assert.deepEqual(darkWhiteAccents, expectedDarkWhite);
+  assert.equal(parseDecls(darkWhiteMatch[2])["--switch-thumb-on"], "#ffffff");
+
+  const darkLimeMatch = darkPart.match(
+    /\[data-accent\]:is\(\s*\[data-accent="lime"\]\s*\)\s*\{([^}]*)\}/,
+  );
+  assert.ok(darkLimeMatch, "missing Option 2 Dark lime-thumb :is(...) rule");
+  assert.ok(darkLimeMatch.index > darkYellowIdx);
+  assert.equal(
+    parseDecls(darkLimeMatch[1])["--switch-thumb-on"],
+    "oklch(0.405 0.101 131.063)",
+  );
+
+  const yellowThumbMatch = darkPart.match(
+    /\[data-accent\]:is\(\s*\[data-accent="yellow"\]\s*\)\s*\{([^}]*)\}/,
+  );
+  assert.ok(
+    yellowThumbMatch,
+    "missing Option 2 warm yellow-thumb :is(...) rule",
+  );
+  assert.ok(yellowThumbMatch.index > darkYellowIdx);
+  assert.equal(
+    parseDecls(yellowThumbMatch[1])["--switch-thumb-on"],
+    "oklch(0.421 0.095 57.708)",
+  );
+
+  const expectedDarkTinted = {
+    amber: "oklch(0.4 0.1 55)",
+    cyan: "oklch(0.35 0.08 220)",
+    emerald: "oklch(0.35 0.08 162)",
+    lime: "oklch(0.405 0.101 131.063)",
+    neutral: "oklch(0.36 0 0)",
+    orange: "oklch(0.37 0.11 38)",
+    sky: "oklch(0.34 0.09 240)",
+    teal: "oklch(0.35 0.07 185)",
+    yellow: "oklch(0.421 0.095 57.708)",
+  };
+  const tintedMatches = {};
+  for (const [accent, expectedVal] of Object.entries(expectedDarkTinted)) {
+    const m = darkPart.match(
+      new RegExp(
+        `\\[data-accent\\]:is\\(\\s*\\[data-accent="${accent}"\\]\\s*\\)\\s*\\{([^}]*)\\}`,
+      ),
+    );
+    assert.ok(m, `missing Option 2 tinted :is(...) rule for ${accent}`);
+    assert.ok(
+      m.index > darkYellowIdx,
+      `${accent} rule must follow dark yellow`,
+    );
+    assert.equal(parseDecls(m[1])["--switch-thumb-on"], expectedVal);
+    tintedMatches[accent] = expectedVal;
+  }
+
+  // Confirm existing Light & System-Light PR #71 rules stay intact (specificity 0,3,0)
   const lightThumbMatch = lightPart.match(
     /\[data-theme="light"\]\[data-accent\]:not\(\s*\[data-accent=""\]\s*\):not\(\s*\[data-accent="yellow"\]\s*\)\s*\{([^}]*)\}/,
   );
@@ -780,8 +859,7 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
     lightThumbMatch,
     'missing Light --switch-thumb-on rule with :not([data-accent=""]):not([data-accent="yellow"])',
   );
-  const lightThumbDecls = parseDecls(lightThumbMatch[1]);
-  assert.equal(lightThumbDecls["--switch-thumb-on"], "#ffffff");
+  assert.equal(parseDecls(lightThumbMatch[1])["--switch-thumb-on"], "#ffffff");
   assert.ok(
     lightThumbMatch.index >
       lightPart.indexOf('[data-theme="light"][data-accent="yellow"]'),
@@ -800,8 +878,7 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
     sysThumbMatch,
     'missing System-Light --switch-thumb-on rule with :not([data-accent=""]):not([data-accent="yellow"])',
   );
-  const sysThumbDecls = parseDecls(sysThumbMatch[1]);
-  assert.equal(sysThumbDecls["--switch-thumb-on"], "#ffffff");
+  assert.equal(parseDecls(sysThumbMatch[1])["--switch-thumb-on"], "#ffffff");
   assert.ok(
     sysThumbMatch.index > mediaStart &&
       sysThumbMatch.index >
@@ -810,8 +887,89 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
     "System-Light thumb rule must sit inside @media (prefers-color-scheme: light) after system yellow",
   );
 
-  assert.equal(light.yellow["--on-accent"], "#000000");
-  assert.equal(sysLight.yellow["--on-accent"], "#000000");
+  // Confirm button --on-accent polarity remains completely unchanged on all 18 accents
+  assert.equal(dark.blue["--on-accent"], "#ffffff");
+  for (const [name, decls] of Object.entries(dark)) {
+    assert.equal(
+      decls["--on-accent"],
+      name === "blue" ? "#ffffff" : "#000000",
+      `dark ${name} --on-accent changed unexpectedly`,
+    );
+  }
+  const lightWhiteBtns = new Set([
+    "blue",
+    "fuchsia",
+    "indigo",
+    "neutral",
+    "pink",
+    "purple",
+    "red",
+    "rose",
+    "violet",
+  ]);
+  for (const [mode, map] of [
+    ["light", light],
+    ["system-light", sysLight],
+  ]) {
+    for (const [name, decls] of Object.entries(map)) {
+      assert.equal(
+        decls["--on-accent"],
+        lightWhiteBtns.has(name) ? "#ffffff" : "#000000",
+        `${mode} ${name} --on-accent changed unexpectedly`,
+      );
+    }
+  }
+
+  // Simulate CSS cascade specificity resolution for every theme + accent (incl. empty/absent)
+  const resolveThumbColor = (theme, accentAttr, accentDecls) => {
+    const candidates = [];
+    // [data-accent] (0,1,0)
+    if (accentAttr !== null) {
+      candidates.push([1, 0, sharedDecls["--switch-thumb-on"]]);
+    }
+    // [data-accent]:is(...) (0,2,0)
+    if (expectedDarkWhite.includes(accentAttr)) {
+      candidates.push([
+        2,
+        1,
+        parseDecls(darkWhiteMatch[2])["--switch-thumb-on"],
+      ]);
+    }
+    if (accentAttr && Object.hasOwn(tintedMatches, accentAttr)) {
+      candidates.push([2, 2, tintedMatches[accentAttr]]);
+    }
+    // [data-theme="light|system"][data-accent]:not([data-accent=""]):not([data-accent="yellow"]) (0,3,0)
+    if (
+      theme === "light" &&
+      accentAttr !== null &&
+      accentAttr !== "" &&
+      accentAttr !== "yellow"
+    ) {
+      candidates.push([
+        3,
+        4,
+        parseDecls(lightThumbMatch[1])["--switch-thumb-on"],
+      ]);
+    }
+    if (
+      theme === "system-light" &&
+      accentAttr !== null &&
+      accentAttr !== "" &&
+      accentAttr !== "yellow"
+    ) {
+      candidates.push([
+        3,
+        5,
+        parseDecls(sysThumbMatch[1])["--switch-thumb-on"],
+      ]);
+    }
+    if (candidates.length === 0) {
+      return accentDecls["--on-accent"];
+    }
+    candidates.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const raw = candidates[candidates.length - 1][2];
+    return raw === "var(--on-accent)" ? accentDecls["--on-accent"] : raw;
+  };
 
   const mappers = [
     ["css4-deltaEOK", oklchToLinearCss4],
@@ -819,41 +977,83 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
     ["naive-clip", oklchToLinearClip],
   ];
 
-  // Dark / Pure Black / System-Dark preserve var(--on-accent) for all 18 accents
-  for (const [name, decls] of Object.entries(dark)) {
-    const ok = parseOklchTuple(decls["--accent"]);
-    const ink = parseColorValue(decls["--on-accent"]);
-    for (const [mName, mapper] of mappers) {
-      const ratio = contrastRatio(ink, mapper(...ok));
-      assert.ok(
-        ratio >= 3.0,
-        `dark/black ${name} switch thumb (${mName}) ${ratio.toFixed(2)}:1 < 3.0:1`,
-      );
-    }
-  }
-
-  // Light and System-Light: white for 17 accents, black for yellow
-  for (const [mode, map] of [
-    ["light", light],
-    ["system-light", sysLight],
-  ]) {
-    for (const [name, decls] of Object.entries(map)) {
-      const expectedHex = name === "yellow" ? "#000000" : "#ffffff";
-      const ink = parseColorValue(expectedHex);
+  // Dark / Pure Black / System-Dark: 9 #ffffff + 9 tinted dark thumbs (no #000000 hole on Pure Black)
+  const darkWhiteSet = new Set(expectedDarkWhite);
+  const pureBlackBg = [0, 0, 0];
+  const darkPanelBg = hexToLinear("#202020");
+  for (const theme of ["dark", "black", "system-dark"]) {
+    for (const [name, decls] of Object.entries(dark)) {
+      const resolved = resolveThumbColor(theme, name, decls);
+      const expected = darkWhiteSet.has(name)
+        ? "#ffffff"
+        : expectedDarkTinted[name];
+      assert.ok(expected, `unclassified dark accent ${name}`);
+      assert.equal(resolved, expected, `${theme} ${name} resolved=${resolved}`);
       const ok = parseOklchTuple(decls["--accent"]);
       for (const [mName, mapper] of mappers) {
+        const ink = parseColorValue(resolved, mapper);
         const ratio = contrastRatio(ink, mapper(...ok));
         assert.ok(
           ratio >= 3.0,
-          `${mode} ${name} switch thumb ${expectedHex} (${mName}) ${ratio.toFixed(2)}:1 < 3.0:1`,
+          `${theme} ${name} switch thumb ${resolved} (${mName}) ${ratio.toFixed(2)}:1 < 3.0:1`,
         );
+        if (name === "yellow") {
+          assert.ok(
+            ratio >= 4.52,
+            `${theme} yellow switch thumb (${mName}) ${ratio.toFixed(2)}:1 < 4.52:1`,
+          );
+        }
+        if (name === "lime") {
+          assert.ok(
+            ratio >= 4.44,
+            `${theme} lime switch thumb (${mName}) ${ratio.toFixed(2)}:1 < 4.44:1`,
+          );
+        }
+        if (!darkWhiteSet.has(name)) {
+          const vsBlack = contrastRatio(ink, pureBlackBg);
+          const vsDark = contrastRatio(ink, darkPanelBg);
+          assert.ok(
+            vsBlack >= 1.75,
+            `${theme} ${name} thumb vs Pure Black ${vsBlack.toFixed(2)}:1 < 1.75:1`,
+          );
+          assert.ok(
+            vsDark >= 1.38,
+            `${theme} ${name} thumb vs Dark panel ${vsDark.toFixed(2)}:1 < 1.38:1`,
+          );
+        }
       }
     }
   }
 
-  // Absent or empty data-accent fallback: var(--switch-thumb-on, var(--on-accent))
-  // resolves to var(--on-accent) on all 5 theme blocks (empty matches [data-accent]
-  // with --switch-thumb-on: var(--on-accent) and is excluded by :not([data-accent=""]))
+  // Light and System-Light: 17 #ffffff (incl. lime!), yellow oklch(0.421 0.095 57.708)
+  for (const [theme, map] of [
+    ["light", light],
+    ["system-light", sysLight],
+  ]) {
+    for (const [name, decls] of Object.entries(map)) {
+      const resolved = resolveThumbColor(theme, name, decls);
+      const expected =
+        name === "yellow" ? "oklch(0.421 0.095 57.708)" : "#ffffff";
+      assert.equal(resolved, expected, `${theme} ${name} resolved=${resolved}`);
+      const ok = parseOklchTuple(decls["--accent"]);
+      for (const [mName, mapper] of mappers) {
+        const ink = parseColorValue(resolved, mapper);
+        const ratio = contrastRatio(ink, mapper(...ok));
+        assert.ok(
+          ratio >= 3.0,
+          `${theme} ${name} switch thumb ${resolved} (${mName}) ${ratio.toFixed(2)}:1 < 3.0:1`,
+        );
+        if (name === "yellow") {
+          assert.ok(
+            ratio >= 5.51,
+            `${theme} yellow switch thumb (${mName}) ${ratio.toFixed(2)}:1 < 5.51:1`,
+          );
+        }
+      }
+    }
+  }
+
+  // Absent or empty data-accent fallback resolves to themes.css --on-accent on all 5 theme blocks
   const sysDarkStart = themesCss.indexOf("@media (prefers-color-scheme: dark)");
   const sysLightStart = themesCss.indexOf(
     "@media (prefers-color-scheme: light)",
@@ -886,14 +1086,18 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
     ["system-dark", sysDarkDecls],
     ["system-light", sysLightDecls],
   ]) {
-    const ratio = contrastRatio(
-      parseColorValue(decls["--on-accent"]),
-      parseColorValue(decls["--accent"]),
-    );
-    assert.ok(
-      ratio >= 3.0,
-      `${mode} empty/absent data-accent fallback switch thumb ${ratio.toFixed(2)}:1 < 3.0:1`,
-    );
+    for (const attr of [null, ""]) {
+      const resolved = resolveThumbColor(mode, attr, decls);
+      assert.equal(resolved, decls["--on-accent"], `${mode} attr=${attr}`);
+      const ratio = contrastRatio(
+        parseColorValue(resolved),
+        parseColorValue(decls["--accent"]),
+      );
+      assert.ok(
+        ratio >= 3.0,
+        `${mode} fallback (${attr === null ? "absent" : "empty"}) ${ratio.toFixed(2)}:1 < 3.0:1`,
+      );
+    }
   }
 
   // Unchecked switch thumb (var(--muted) on var(--surface-2)) across all themes + base colors

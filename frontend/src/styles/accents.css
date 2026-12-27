@@ -145,6 +145,66 @@
   --accent-shift: white;
 }
 
+/* Option 2: SpotiFLAC-inspired checked toggle thumbs (non-text >= 3.0:1).
+ * Uses :is(...) so specificity is (0,2,0): beats base [data-accent] (0,1,0)
+ * across Dark, Pure Black, and System-Dark, while losing cleanly to existing
+ * (0,3,0) Light/System-Light white-thumb rules (keeping Light Lime #ffffff).
+ * Yellow is excluded from the Light/System-Light white rules, so oklch(0.421 0.095 57.708) (#733e0a)
+ * applies to Yellow in all themes. The 7 bright/neutral Dark accents also use
+ * deep tinted thumbs (0,2,0) to avoid a #000000 hole on Pure Black. Button
+ * --on-accent values stay unchanged.
+ */
+[data-accent]:is(
+  [data-accent="blue"],
+  [data-accent="indigo"],
+  [data-accent="violet"],
+  [data-accent="purple"],
+  [data-accent="red"],
+  [data-accent="rose"],
+  [data-accent="pink"],
+  [data-accent="fuchsia"],
+  [data-accent="green"]
+) {
+  --switch-thumb-on: #ffffff;
+}
+
+[data-accent]:is([data-accent="lime"]) {
+  --switch-thumb-on: oklch(0.405 0.101 131.063); /* #35530e */
+}
+
+[data-accent]:is([data-accent="yellow"]) {
+  --switch-thumb-on: oklch(0.421 0.095 57.708); /* #733e0a */
+}
+
+[data-accent]:is([data-accent="sky"]) {
+  --switch-thumb-on: oklch(0.34 0.09 240); /* ~#003c5c */
+}
+
+[data-accent]:is([data-accent="amber"]) {
+  --switch-thumb-on: oklch(0.4 0.1 55); /* ~#6f3600 */
+}
+
+[data-accent]:is([data-accent="cyan"]) {
+  --switch-thumb-on: oklch(0.35 0.08 220); /* ~#004254 */
+}
+
+[data-accent]:is([data-accent="emerald"]) {
+  --switch-thumb-on: oklch(0.35 0.08 162); /* ~#00472e */
+}
+
+[data-accent]:is([data-accent="orange"]) {
+  --switch-thumb-on: oklch(0.37 0.11 38); /* #6e240b */
+}
+
+[data-accent]:is([data-accent="teal"]) {
+  --switch-thumb-on: oklch(0.35 0.07 185); /* ~#00453f */
+}
+
+/* #3d3d3d: lighter than 0.205 to avoid a dark hole on Pure Black. */
+[data-accent]:is([data-accent="neutral"]) {
+  --switch-thumb-on: oklch(0.36 0 0); /* #3d3d3d */
+}
+
 /* =========================================================
    SpotiFLAC light-mode accent values
    Note: Light rose uses #ffffff + black shift so it passes >=4.5:1
