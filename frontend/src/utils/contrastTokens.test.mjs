@@ -1191,12 +1191,59 @@ test("GeneralSettingsTab Switch.Thumb source contracts preserve tracks, dimensio
     ).length,
     2,
   );
+  assert.equal((src.match(/\brensaku-switch(?!-thumb)\b/g) || []).length, 2);
   assert.equal(
     (
       src.match(
-        /h-\[18px\]! w-\[18px\]! rounded-full! bg-\[var\(--muted\)\]! transition-transform! duration-150! data-\[state=checked\]:translate-x-4!/g,
+        /rensaku-switch-thumb absolute! top-\[1px\]! left-\[1px\]! block! h-\[18px\]! rounded-full! bg-\[var\(--muted\)\]!/g,
       ) || []
     ).length,
     2,
+  );
+  // Ensure Tailwind !important width/translate utilities cannot block behaviors.css squish motion
+  assert.equal((src.match(/\bw-\[18px\]!/g) || []).length, 0);
+  assert.equal(
+    (src.match(/data-\[state=checked\]:translate-x-4!/g) || []).length,
+    0,
+  );
+
+  const behaviorsCss = readFileSync(
+    new URL("../styles/behaviors.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(behaviorsCss, /\.rensaku-switch-thumb\s*\{[^}]*width:\s*18px;/);
+  assert.match(
+    behaviorsCss,
+    /\.rensaku-switch:active:not\(:disabled\)\s+\.rensaku-switch-thumb\s*\{[^}]*width:\s*24px;/,
+  );
+  assert.match(
+    behaviorsCss,
+    /\.rensaku-switch\[data-state="checked"\]\s+\.rensaku-switch-thumb\s*\{[^}]*transform:\s*translateX\(16px\);/,
+  );
+  assert.match(
+    behaviorsCss,
+    /\.rensaku-switch\[data-state="checked"\]:active:not\(:disabled\)\s+\.rensaku-switch-thumb\s*\{[^}]*transform:\s*translateX\(10px\);/,
+  );
+  assert.match(behaviorsCss, /cubic-bezier\(0\.34,\s*1\.38,\s*0\.64,\s*1\)/);
+  const reducedMotionMatch = behaviorsCss.match(
+    /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*)\}\s*$/,
+  );
+  assert.ok(
+    reducedMotionMatch,
+    "missing @media (prefers-reduced-motion: reduce) block in behaviors.css",
+  );
+  const reducedMotionCss = reducedMotionMatch[1];
+  assert.match(
+    reducedMotionCss,
+    /\.rensaku-switch-thumb\s*\{[^}]*transition:\s*none\s*!important;/,
+  );
+  // Match :not(:active) specificity ((0,5,0) and (0,6,0)) so reduced-motion beats normal hover stretch
+  assert.match(
+    reducedMotionCss,
+    /\.rensaku-switch:hover:not\(:disabled\):not\(:active\)\s+\.rensaku-switch-thumb\s*,\s*\.rensaku-switch:active:not\(:disabled\)\s+\.rensaku-switch-thumb\s*\{[^}]*width:\s*18px;/,
+  );
+  assert.match(
+    reducedMotionCss,
+    /\.rensaku-switch\[data-state="checked"\]:hover:not\(:disabled\):not\(:active\)\s+\.rensaku-switch-thumb\s*,\s*\.rensaku-switch\[data-state="checked"\]:active:not\(:disabled\)\s+\.rensaku-switch-thumb\s*\{[^}]*transform:\s*translateX\(16px\);/,
   );
 });

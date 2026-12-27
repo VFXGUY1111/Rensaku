@@ -12,3 +12,71 @@ body.resizing-sidebar * {
   cursor: col-resize !important;
   user-select: none !important;
 }
+
+/* Scoped fluid elastic-pill switch motion (keeps 38x22 track & 18x18 thumb). */
+.rensaku-switch {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 120ms ease;
+}
+
+.rensaku-switch:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.rensaku-switch-thumb {
+  width: 18px;
+  transform: translateX(0);
+  will-change: transform, width;
+  transition:
+    transform 280ms cubic-bezier(0.34, 1.38, 0.64, 1),
+    width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease;
+}
+
+.rensaku-switch:hover:not(:disabled):not(:active) .rensaku-switch-thumb {
+  width: 20px;
+}
+
+.rensaku-switch:active:not(:disabled) .rensaku-switch-thumb {
+  width: 24px;
+}
+
+.rensaku-switch[data-state="checked"] .rensaku-switch-thumb {
+  transform: translateX(16px);
+}
+
+.rensaku-switch[data-state="checked"]:hover:not(:disabled):not(:active)
+  .rensaku-switch-thumb {
+  transform: translateX(14px);
+}
+
+.rensaku-switch[data-state="checked"]:active:not(:disabled)
+  .rensaku-switch-thumb {
+  transform: translateX(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rensaku-switch,
+  .rensaku-switch-thumb {
+    transition: none !important;
+  }
+
+  .rensaku-switch:active:not(:disabled) {
+    transform: none;
+  }
+
+  .rensaku-switch:hover:not(:disabled):not(:active) .rensaku-switch-thumb,
+  .rensaku-switch:active:not(:disabled) .rensaku-switch-thumb {
+    width: 18px;
+  }
+
+  .rensaku-switch[data-state="checked"]:hover:not(:disabled):not(:active)
+    .rensaku-switch-thumb,
+  .rensaku-switch[data-state="checked"]:active:not(:disabled)
+    .rensaku-switch-thumb {
+    transform: translateX(16px);
+  }
+}

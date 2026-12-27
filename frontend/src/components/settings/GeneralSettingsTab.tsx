@@ -149,25 +149,25 @@ export function GeneralSettingsTab({
           <div className="mt-1 grid gap-3 border-t border-[var(--border)] pt-3">
             <div className="flex items-center gap-2.5">
               <Switch.Root
-                className="relative! block! h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
+                className="rensaku-switch relative! block! h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
                 checked={draft.soundEffects}
                 onCheckedChange={(soundEffects) =>
                   onChange({ ...draft, soundEffects })
                 }
               >
-                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--switch-thumb-on,var(--on-accent))]!" />
+                <Switch.Thumb className="rensaku-switch-thumb absolute! top-[1px]! left-[1px]! block! h-[18px]! rounded-full! bg-[var(--muted)]! data-[state=checked]:bg-[var(--switch-thumb-on,var(--on-accent))]!" />
               </Switch.Root>
               <span className="text-xs">Sound Effects</span>
             </div>
             <div className="flex items-center gap-2.5">
               <Switch.Root
-                className="relative! block! h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
+                className="rensaku-switch relative! block! h-[22px]! min-h-[22px]! w-[38px]! min-w-[38px]! shrink-0! overflow-hidden! rounded-full! border! border-[var(--border)]! bg-[var(--surface-2)]! p-0! data-[state=checked]:border-[var(--accent)]! data-[state=checked]:bg-[var(--accent)]!"
                 checked={draft.updateNotifications}
                 onCheckedChange={(updateNotifications) =>
                   onChange({ ...draft, updateNotifications })
                 }
               >
-                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--switch-thumb-on,var(--on-accent))]!" />
+                <Switch.Thumb className="rensaku-switch-thumb absolute! top-[1px]! left-[1px]! block! h-[18px]! rounded-full! bg-[var(--muted)]! data-[state=checked]:bg-[var(--switch-thumb-on,var(--on-accent))]!" />
               </Switch.Root>
               <span className="text-xs">Update notifications</span>
             </div>
