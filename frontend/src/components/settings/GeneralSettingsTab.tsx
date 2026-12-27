@@ -155,7 +155,7 @@ export function GeneralSettingsTab({
                   onChange({ ...draft, soundEffects })
                 }
               >
-                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--on-accent)]!" />
+                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--switch-thumb-on,var(--on-accent))]!" />
               </Switch.Root>
               <span className="text-xs">Sound Effects</span>
             </div>
@@ -167,7 +167,7 @@ export function GeneralSettingsTab({
                   onChange({ ...draft, updateNotifications })
                 }
               >
-                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--on-accent)]!" />
+                <Switch.Thumb className="absolute! top-[1px]! left-[1px]! block! h-[18px]! w-[18px]! rounded-full! bg-[var(--muted)]! transition-transform! duration-150! data-[state=checked]:translate-x-4! data-[state=checked]:bg-[var(--switch-thumb-on,var(--on-accent))]!" />
               </Switch.Root>
               <span className="text-xs">Update notifications</span>
             </div>
