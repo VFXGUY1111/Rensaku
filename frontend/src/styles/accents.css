@@ -16,6 +16,7 @@
   --accent-pressed: color-mix(in oklch, var(--accent) 78%, var(--accent-shift));
   --accent-text: color-mix(in srgb, var(--accent) 42%, var(--text));
   --accent-icon: color-mix(in srgb, var(--accent) 50%, var(--text));
+  --switch-thumb-on: var(--on-accent);
 }
 
 /* Amber */
@@ -260,6 +261,12 @@
   --accent-shift: white;
 }
 
+[data-theme="light"][data-accent]:not([data-accent=""]):not(
+    [data-accent="yellow"]
+  ) {
+  --switch-thumb-on: #ffffff;
+}
+
 /* =========================================================
    System mode: use light accents when Windows prefers light
    ========================================================= */
@@ -371,5 +378,11 @@
     --accent: oklch(0.852 0.199 91.936);
     --on-accent: #000000;
     --accent-shift: white;
+  }
+
+  [data-theme="system"][data-accent]:not([data-accent=""]):not(
+      [data-accent="yellow"]
+    ) {
+    --switch-thumb-on: #ffffff;
   }
 }

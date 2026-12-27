@@ -179,7 +179,7 @@ function parseOklchTuple(raw) {
 
 function parseDecls(blockBody) {
   const decls = {};
-  for (const m of blockBody.matchAll(/(--[a-z-]+)\s*:\s*([^;]+);/g)) {
+  for (const m of blockBody.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
     decls[m[1]] = m[2].trim();
   }
   return decls;
@@ -750,4 +750,249 @@ test("PR B source contracts: hardcoded status colors removed, dark-only surfaces
 
   const seasonOverride = read("../components/SeasonOverrideDetailsDialog.tsx");
   assert.ok(!seasonOverride.includes("bg-amber-500/12"));
+});
+
+test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accents, themes, fallbacks, and unchecked surfaces", () => {
+  const { sharedDecls, dark, light, sysLight } =
+    parseAccentSections(accentsCss);
+  assert.equal(sharedDecls["--switch-thumb-on"], "var(--on-accent)");
+  assert.equal((accentsCss.match(/--switch-thumb-on:/g) || []).length, 3);
+  assert.equal(Object.keys(dark).length, 18);
+  assert.equal(Object.keys(light).length, 18);
+  assert.equal(Object.keys(sysLight).length, 18);
+
+  const [darkPart, afterDark] = accentsCss.split(
+    "SpotiFLAC light-mode accent values",
+  );
+  assert.ok(afterDark);
+  const [lightPart, sysPart] = afterDark.split("System mode:");
+  assert.ok(sysPart);
+
+  const sharedIdx = darkPart.indexOf("[data-accent] {");
+  const firstAccentIdx = darkPart.indexOf('[data-accent="amber"]');
+  assert.ok(sharedIdx >= 0 && firstAccentIdx > sharedIdx);
+  assert.equal((darkPart.match(/--switch-thumb-on:/g) || []).length, 1);
+
+  const lightThumbMatch = lightPart.match(
+    /\[data-theme="light"\]\[data-accent\]:not\(\s*\[data-accent=""\]\s*\):not\(\s*\[data-accent="yellow"\]\s*\)\s*\{([^}]*)\}/,
+  );
+  assert.ok(
+    lightThumbMatch,
+    'missing Light --switch-thumb-on rule with :not([data-accent=""]):not([data-accent="yellow"])',
+  );
+  const lightThumbDecls = parseDecls(lightThumbMatch[1]);
+  assert.equal(lightThumbDecls["--switch-thumb-on"], "#ffffff");
+  assert.ok(
+    lightThumbMatch.index >
+      lightPart.indexOf('[data-theme="light"][data-accent="yellow"]'),
+    "Light thumb rule must follow [data-accent] and light yellow override",
+  );
+
+  const mediaStart = sysPart.indexOf("@media (prefers-color-scheme: light)");
+  assert.ok(
+    mediaStart >= 0,
+    "missing System prefers-color-scheme: light media block",
+  );
+  const sysThumbMatch = sysPart.match(
+    /\[data-theme="system"\]\[data-accent\]:not\(\s*\[data-accent=""\]\s*\):not\(\s*\[data-accent="yellow"\]\s*\)\s*\{([^}]*)\}/,
+  );
+  assert.ok(
+    sysThumbMatch,
+    'missing System-Light --switch-thumb-on rule with :not([data-accent=""]):not([data-accent="yellow"])',
+  );
+  const sysThumbDecls = parseDecls(sysThumbMatch[1]);
+  assert.equal(sysThumbDecls["--switch-thumb-on"], "#ffffff");
+  assert.ok(
+    sysThumbMatch.index > mediaStart &&
+      sysThumbMatch.index >
+        sysPart.indexOf('[data-theme="system"][data-accent="yellow"]') &&
+      sysThumbMatch.index < sysPart.lastIndexOf("}"),
+    "System-Light thumb rule must sit inside @media (prefers-color-scheme: light) after system yellow",
+  );
+
+  assert.equal(light.yellow["--on-accent"], "#000000");
+  assert.equal(sysLight.yellow["--on-accent"], "#000000");
+
+  const mappers = [
+    ["css4-deltaEOK", oklchToLinearCss4],
+    ["pure-chroma", oklchToLinearChromaMap],
+    ["naive-clip", oklchToLinearClip],
+  ];
+
+  // Dark / Pure Black / System-Dark preserve var(--on-accent) for all 18 accents
+  for (const [name, decls] of Object.entries(dark)) {
+    const ok = parseOklchTuple(decls["--accent"]);
+    const ink = parseColorValue(decls["--on-accent"]);
+    for (const [mName, mapper] of mappers) {
+      const ratio = contrastRatio(ink, mapper(...ok));
+      assert.ok(
+        ratio >= 3.0,
+        `dark/black ${name} switch thumb (${mName}) ${ratio.toFixed(2)}:1 < 3.0:1`,
+      );
+    }
+  }
+
+  // Light and System-Light: white for 17 accents, black for yellow
+  for (const [mode, map] of [
+    ["light", light],
+    ["system-light", sysLight],
+  ]) {
+    for (const [name, decls] of Object.entries(map)) {
+      const expectedHex = name === "yellow" ? "#000000" : "#ffffff";
+      const ink = parseColorValue(expectedHex);
+      const ok = parseOklchTuple(decls["--accent"]);
+      for (const [mName, mapper] of mappers) {
+        const ratio = contrastRatio(ink, mapper(...ok));
+        assert.ok(
+          ratio >= 3.0,
+          `${mode} ${name} switch thumb ${expectedHex} (${mName}) ${ratio.toFixed(2)}:1 < 3.0:1`,
+        );
+      }
+    }
+  }
+
+  // Absent or empty data-accent fallback: var(--switch-thumb-on, var(--on-accent))
+  // resolves to var(--on-accent) on all 5 theme blocks (empty matches [data-accent]
+  // with --switch-thumb-on: var(--on-accent) and is excluded by :not([data-accent=""]))
+  const sysDarkStart = themesCss.indexOf("@media (prefers-color-scheme: dark)");
+  const sysLightStart = themesCss.indexOf(
+    "@media (prefers-color-scheme: light)",
+  );
+  const darkDecls = parseThemeBlock(
+    themesCss,
+    /:root,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/,
+  );
+  const blackDecls = parseThemeBlock(
+    themesCss,
+    /\[data-theme="black"\]\s*\{([^}]*)\}/,
+  );
+  const lightDecls = parseThemeBlock(
+    themesCss,
+    /\[data-theme="light"\]\s*\{([^}]*)\}/,
+  );
+  const sysDarkDecls = parseThemeBlock(
+    themesCss.slice(sysDarkStart, sysLightStart),
+    /\[data-theme="system"\]\s*\{([^}]*)\}/,
+  );
+  const sysLightDecls = parseThemeBlock(
+    themesCss.slice(sysLightStart),
+    /\[data-theme="system"\]\s*\{([^}]*)\}/,
+  );
+
+  for (const [mode, decls] of [
+    ["dark", darkDecls],
+    ["black", blackDecls],
+    ["light", lightDecls],
+    ["system-dark", sysDarkDecls],
+    ["system-light", sysLightDecls],
+  ]) {
+    const ratio = contrastRatio(
+      parseColorValue(decls["--on-accent"]),
+      parseColorValue(decls["--accent"]),
+    );
+    assert.ok(
+      ratio >= 3.0,
+      `${mode} empty/absent data-accent fallback switch thumb ${ratio.toFixed(2)}:1 < 3.0:1`,
+    );
+  }
+
+  // Unchecked switch thumb (var(--muted) on var(--surface-2)) across all themes + base colors
+  const baseFamilies = {
+    stone: [56.043, 0.007],
+    zinc: [285.885, 0.009],
+    mauve: [322.12, 0.02],
+    olive: [107.4, 0.016],
+    mist: [223.9, 0.012],
+    taupe: [43.1, 0.013],
+  };
+  const uncheckedSurfaces = [
+    ["dark-neutral", darkDecls["--muted"], darkDecls["--surface-2"]],
+    ["black-neutral", blackDecls["--muted"], blackDecls["--surface-2"]],
+    ["light-neutral", lightDecls["--muted"], lightDecls["--surface-2"]],
+    [
+      "system-dark-neutral",
+      sysDarkDecls["--muted"],
+      sysDarkDecls["--surface-2"],
+    ],
+    [
+      "system-light-neutral",
+      sysLightDecls["--muted"],
+      sysLightDecls["--surface-2"],
+    ],
+  ];
+  for (const [name, [h, c]] of Object.entries(baseFamilies)) {
+    uncheckedSurfaces.push([
+      `dark-${name}`,
+      `oklch(0.71 ${c} ${h})`,
+      `oklch(0.285 ${c} ${h})`,
+    ]);
+    const bm = themesCss.match(
+      new RegExp(
+        `\\[data-theme="black"\\]\\[data-base-color="${name}"\\]\\s*\\{([^}]*)\\}`,
+      ),
+    );
+    assert.ok(bm, `missing black-${name} base block`);
+    const bd = parseDecls(bm[1]);
+    assert.ok(bd["--surface-2"], `missing --surface-2 in black-${name}`);
+    uncheckedSurfaces.push([`black-${name}`, bd["--muted"], bd["--surface-2"]]);
+  }
+  for (const [sName, mutedRaw, surf2Raw] of uncheckedSurfaces) {
+    assert.ok(mutedRaw && surf2Raw, `missing unchecked tokens for ${sName}`);
+    const ratio = contrastRatio(
+      parseColorValue(mutedRaw),
+      parseColorValue(surf2Raw),
+    );
+    assert.ok(
+      ratio >= 3.0,
+      `${sName} unchecked switch thumb (--muted vs --surface-2) ${ratio.toFixed(2)}:1 < 3.0:1`,
+    );
+  }
+});
+
+test("GeneralSettingsTab Switch.Thumb source contracts preserve tracks, dimensions, and --switch-thumb-on", () => {
+  const src = readFileSync(
+    new URL("../components/settings/GeneralSettingsTab.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.equal((src.match(/<Switch\.Root\b/g) || []).length, 2);
+  assert.equal((src.match(/<Switch\.Thumb\b/g) || []).length, 2);
+  assert.equal(
+    (src.match(/data-\[state=checked\]:bg-\[var\(--on-accent\)\]!/g) || [])
+      .length,
+    0,
+  );
+  assert.equal(
+    (
+      src.match(
+        /data-\[state=checked\]:bg-\[var\(--switch-thumb-on,var\(--on-accent\)\)\]!/g,
+      ) || []
+    ).length,
+    2,
+  );
+  assert.equal((src.match(/bg-\[var\(--surface-2\)\]!/g) || []).length, 2);
+  assert.equal((src.match(/border-\[var\(--border\)\]!/g) || []).length, 2);
+  assert.equal(
+    (src.match(/data-\[state=checked\]:bg-\[var\(--accent\)\]!/g) || []).length,
+    2,
+  );
+  assert.equal(
+    (src.match(/data-\[state=checked\]:border-\[var\(--accent\)\]!/g) || [])
+      .length,
+    2,
+  );
+  assert.equal(
+    (
+      src.match(/h-\[22px\]! min-h-\[22px\]! w-\[38px\]! min-w-\[38px\]!/g) ||
+      []
+    ).length,
+    2,
+  );
+  assert.equal(
+    (
+      src.match(
+        /h-\[18px\]! w-\[18px\]! rounded-full! bg-\[var\(--muted\)\]! transition-transform! duration-150! data-\[state=checked\]:translate-x-4!/g,
+      ) || []
+    ).length,
+    2,
+  );
 });
