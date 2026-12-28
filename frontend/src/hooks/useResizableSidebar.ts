@@ -27,9 +27,12 @@ export function useResizableSidebar() {
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const savedWidth = Number(localStorage.getItem(STORAGE_KEY));
 
-    return Number.isFinite(savedWidth) && savedWidth > 0
-      ? savedWidth
-      : DEFAULT_SIDEBAR_WIDTH;
+    const initialWidth =
+      Number.isFinite(savedWidth) && savedWidth > 0
+        ? savedWidth
+        : DEFAULT_SIDEBAR_WIDTH;
+
+    return clampSidebarWidth(initialWidth);
   });
 
   const widthRef = useRef(sidebarWidth);

@@ -9,6 +9,7 @@ import {
   formatSeasonSecondaryLine,
   type SeasonPartLabelMode,
 } from "../utils/tmdbEpisodeGroups.js";
+import { formatSidebarSeasonUnit } from "../utils/seasonSelector.js";
 
 type Props = {
   disabled?: boolean;
@@ -25,6 +26,22 @@ type Props = {
 
 const OPEN_DELAY = 300;
 const CLOSE_DELAY = 180;
+const PREVIEW_WIDTH = 365;
+const PREVIEW_HEIGHT_ESTIMATE = 320;
+const PREVIEW_NARROW_BREAKPOINT = 900;
+
+function hasSeasonMetadata(show: Hit | null, item: SeasonDetail | null) {
+  return Boolean(
+    show &&
+    item &&
+    (item.poster ||
+      item.year ||
+      item.premiered ||
+      item.ended ||
+      item.summary ||
+      item.episodes > 0),
+  );
+}
 
 function compactSeasonName(
   name: string | undefined,
@@ -52,6 +69,8 @@ export function SeasonSelect({
   disabled = false,
 }: Props) {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const infoButtonRef = useRef<HTMLButtonElement>(null);
+  const previewPortalRef = useRef<HTMLDivElement>(null);
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -70,7 +89,7 @@ export function SeasonSelect({
       ? Boolean(mappedSeasonHasFiles[targetSeason])
       : (importedSeasonTotals[targetSeason] ?? 0) > 0;
   const importedFileCount = hasFilesForSeason(value) ? 1 : 0;
-  const unitLabel = partLabelMode === "part" ? "Part" : "Season";
+  const unitLabel = formatSidebarSeasonUnit(partLabelMode);
   const isSplitReleaseSegment = (label: string) =>
     /(?:\b(?:season\s+\d+|final\s+season)\b.*\bpart\s+\d+\b|\bthe\s+final\s+chapters\b)/i.test(
       label,
@@ -106,20 +125,17 @@ export function SeasonSelect({
       ? `${selected} file${selected === 1 ? "" : "s"} selected`
       : `${selected} of ${total} files selected`;
   };
-  const hasRealMetadata = Boolean(
-    show &&
-    selected &&
-    (selected.poster ||
-      selected.year ||
-      selected.premiered ||
-      selected.ended ||
-      selected.summary ||
-      selected.episodes > 0),
-  );
+  const hasRealMetadata = hasSeasonMetadata(show, selected);
 
   const clearTimers = () => {
-    if (openTimer.current) window.clearTimeout(openTimer.current);
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
   };
 
   useEffect(() => {
@@ -138,24 +154,10 @@ export function SeasonSelect({
     }
   }, [disabled]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setPreviewOpen(false);
-        setPreviewPinned(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      clearTimers();
-      window.removeEventListener("keydown", onKey);
-    };
-  }, []);
-
   const positionPreview = () => {
     const rect = wrapperRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = 410;
+    const width = PREVIEW_WIDTH;
     const sidebar = wrapperRef.current
       ?.closest(".sidebar")
       ?.getBoundingClientRect();
@@ -164,12 +166,85 @@ export function SeasonSelect({
       anchorRight + 14 + width <= window.innerWidth
         ? anchorRight + 14
         : Math.max(12, window.innerWidth - width - 12);
-    const top = Math.min(Math.max(12, rect.top - 24), window.innerHeight - 320);
+    const top = Math.max(
+      12,
+      Math.min(rect.top - 24, window.innerHeight - PREVIEW_HEIGHT_ESTIMATE),
+    );
     setPreviewStyle({ left, top, width });
   };
 
+  useEffect(() => {
+    return () => {
+      clearTimers();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!previewOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !selectOpen) {
+        const wasPinned = previewPinned;
+        setPreviewOpen(false);
+        setPreviewPinned(false);
+        if (wasPinned) {
+          infoButtonRef.current?.focus();
+        }
+      }
+    };
+    const onResize = () => {
+      if (window.innerWidth <= PREVIEW_NARROW_BREAKPOINT) {
+        setPreviewOpen(false);
+        setPreviewPinned(false);
+        return;
+      }
+      positionPreview();
+    };
+    const sidebarEl = wrapperRef.current?.closest(".sidebar") ?? null;
+    let sidebarObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && sidebarEl) {
+      sidebarObserver = new ResizeObserver(onResize);
+      sidebarObserver.observe(sidebarEl);
+    }
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", positionPreview, true);
+    return () => {
+      sidebarObserver?.disconnect();
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", positionPreview, true);
+    };
+  }, [previewOpen, previewPinned, selectOpen]);
+
+  useEffect(() => {
+    if (!previewOpen || !previewPinned) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        wrapperRef.current?.contains(target) ||
+        previewPortalRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setPreviewOpen(false);
+      setPreviewPinned(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [previewOpen, previewPinned]);
+
   const showPreview = (pinned = false) => {
-    if (!show || !selected || !hasRealMetadata || selectOpen) return;
+    if (
+      !show ||
+      !selected ||
+      !hasRealMetadata ||
+      selectOpen ||
+      window.innerWidth <= PREVIEW_NARROW_BREAKPOINT
+    ) {
+      return;
+    }
     clearTimers();
     positionPreview();
     setPreviewOpen(true);
@@ -197,11 +272,6 @@ export function SeasonSelect({
       className="relative block min-w-0"
       onMouseEnter={scheduleOpen}
       onMouseLeave={scheduleClose}
-      onFocusCapture={scheduleOpen}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          scheduleClose();
-      }}
     >
       <Select.Root
         open={selectOpen}
@@ -224,10 +294,10 @@ export function SeasonSelect({
         <Select.Trigger
           className={`season-select-trigger relative grid w-full! min-w-0! box-border! items-center rounded-[8px]! border! border-[var(--border)]! bg-[var(--surface)]! text-left! text-[var(--text)]! hover:border-[var(--border-strong)]! focus:border-[var(--accent)]! focus:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_16%,transparent)]! disabled:cursor-default! disabled:opacity-[0.58]! ${
             hasRealMetadata
-              ? "h-auto! min-h-[62px]! grid-cols-[27px_minmax(0,1fr)_14px]! gap-[6px]! py-[5px]! pr-[46px]! pl-[5px]!"
-              : "h-auto! min-h-[62px]! grid-cols-[minmax(0,1fr)_auto]! px-[10px]! py-[7px]!"
+              ? "h-auto! min-h-[62px]! grid-cols-[27px_minmax(0,1fr)]! gap-[6px]! py-[5px]! pr-[46px]! pl-[5px]!"
+              : "h-auto! min-h-[62px]! grid-cols-[minmax(0,1fr)]! px-[10px]! py-[7px]!"
           }`}
-          aria-label="Season"
+          aria-label={unitLabel}
         >
           {hasRealMetadata && selected ? (
             <>
@@ -310,25 +380,23 @@ export function SeasonSelect({
           >
             <Select.Viewport className="polished-select-viewport max-h-[min(272px,calc(100vh-36px))]! overflow-x-hidden! overflow-y-auto!">
               {seasons.map((item) => {
-                const richItem = Boolean(
-                  show &&
-                  (item.poster ||
-                    item.year ||
-                    item.premiered ||
-                    item.ended ||
-                    item.summary ||
-                    item.episodes > 0),
-                );
+                const richItem = hasSeasonMetadata(show, item);
                 const imported = hasFilesForSeason(item.season);
+                const compactName = compactSeasonName(
+                  item.name,
+                  show?.title,
+                  item.season,
+                );
                 return (
                   <Select.Item
                     key={item.season}
                     value={String(item.season)}
+                    textValue={compactName}
                     data-imported={imported ? "true" : "false"}
                     className={`polished-select-item w-full! box-border! ${
                       richItem
-                        ? "min-h-[56px]! grid-cols-[30px_minmax(0,1fr)_18px]! gap-[9px]! px-2! py-[6px]!"
-                        : "min-h-[40px]! grid-cols-[minmax(0,1fr)_18px]! px-[9px]! py-[7px]!"
+                        ? "min-h-[56px]! grid! grid-cols-[28px_minmax(0,1fr)]! items-center! gap-[9px]! py-[6px]! pl-2! pr-[32px]!"
+                        : "min-h-[40px]! grid! grid-cols-[minmax(0,1fr)]! items-center! py-[7px]! pl-[9px]! pr-[32px]!"
                     }`}
                   >
                     {richItem && (
@@ -343,17 +411,9 @@ export function SeasonSelect({
                       <span className="polished-select-copy min-w-0!">
                         <strong
                           className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[12px]!"
-                          title={compactSeasonName(
-                            item.name,
-                            show?.title,
-                            item.season,
-                          )}
+                          title={compactName}
                         >
-                          {compactSeasonName(
-                            item.name,
-                            show?.title,
-                            item.season,
-                          )}
+                          {compactName}
                         </strong>
                         <small className="overflow-hidden! text-ellipsis! whitespace-nowrap! text-[11px]! leading-[14px]!">
                           {richItem
@@ -399,8 +459,9 @@ export function SeasonSelect({
 
       {hasRealMetadata && selected && show && (
         <button
+          ref={infoButtonRef}
           type="button"
-          className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent-icon)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent-icon)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
+          className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent-icon)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent-icon)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]! max-[900px]:hidden!"
           disabled={disabled}
           aria-label={`Show details for ${unitLabel.toLowerCase()} ${selected.season}`}
           aria-pressed={previewPinned}
@@ -425,6 +486,7 @@ export function SeasonSelect({
         show &&
         createPortal(
           <div
+            ref={previewPortalRef}
             className="pointer-events-auto fixed z-[45000] max-[900px]:hidden"
             style={previewStyle}
             onMouseEnter={clearTimers}
