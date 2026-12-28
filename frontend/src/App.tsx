@@ -6431,6 +6431,7 @@ export default function App() {
                   activeTemplateKind !== "movie" ? Math.max(1, season || 1) : 0
                 }
                 focusedEpisodeGroupId={activeEpisodeGroupId}
+                tmdbCredentialEpoch={tmdbCredentialEpoch}
                 malCredentialEpoch={malCredentialEpoch}
                 tvdbCredentialEpoch={tvdbCredentialEpoch}
                 omdbCredentialEpoch={omdbCredentialEpoch}

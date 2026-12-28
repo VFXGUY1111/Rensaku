@@ -17,6 +17,7 @@ type Props = {
   supportsShowDetails?: boolean;
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
+  tmdbCredentialEpoch?: number;
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
   omdbCredentialEpoch?: number;
@@ -68,6 +69,7 @@ export function SelectedMetadataPreview({
   supportsShowDetails: supportsShowDetailsProp,
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
+  tmdbCredentialEpoch = 0,
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
   omdbCredentialEpoch = 0,
@@ -329,6 +331,7 @@ export function SelectedMetadataPreview({
             title={selectedHit.title}
             focusedSeason={focusedSeason}
             focusedEpisodeGroupId={focusedEpisodeGroupId}
+            tmdbCredentialEpoch={tmdbCredentialEpoch}
             malCredentialEpoch={malCredentialEpoch}
             tvdbCredentialEpoch={tvdbCredentialEpoch}
             omdbCredentialEpoch={omdbCredentialEpoch}

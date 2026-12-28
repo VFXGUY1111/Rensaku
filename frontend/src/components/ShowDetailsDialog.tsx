@@ -120,6 +120,7 @@ export function ShowDetailsDialog({
   title,
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
+  tmdbCredentialEpoch = 0,
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
   omdbCredentialEpoch = 0,
@@ -133,6 +134,7 @@ export function ShowDetailsDialog({
   title: string;
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
+  tmdbCredentialEpoch?: number;
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
   omdbCredentialEpoch?: number;
@@ -197,6 +199,9 @@ export function ShowDetailsDialog({
   episodeGroupsCacheRef.current = episodeGroupsCache;
   const openRef = useRef<boolean>(open);
   openRef.current = open;
+  const tmdbCredentialEpochRef = useRef<number>(tmdbCredentialEpoch);
+  tmdbCredentialEpochRef.current = tmdbCredentialEpoch;
+  const prevTmdbCredentialEpochRef = useRef<number>(tmdbCredentialEpoch);
   const malCredentialEpochRef = useRef<number>(malCredentialEpoch);
   malCredentialEpochRef.current = malCredentialEpoch;
   const prevMalCredentialEpochRef = useRef<number>(malCredentialEpoch);
@@ -254,6 +259,7 @@ export function ShowDetailsDialog({
       const targetLower = targetProvider.toLowerCase();
       const activeEpochFor = (pName: string) => {
         const pl = pName.toLowerCase();
+        if (pl === "themoviedb") return tmdbCredentialEpochRef.current;
         if (pl === "anidb") return anidbCredentialEpochRef.current;
         if (pl === "omdb") return omdbCredentialEpochRef.current;
         if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
@@ -307,6 +313,7 @@ export function ShowDetailsDialog({
         .then((result) => {
           if (!mountedRef.current || !openRef.current) return;
           if (
+            activeEpochFor(targetProvider) !== capturedEpoch ||
             !canAcceptShowDetailsResponse({
               open: openRef.current,
               activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
@@ -322,6 +329,7 @@ export function ShowDetailsDialog({
             const cur = prev[targetKey];
             if (
               !cur ||
+              activeEpochFor(targetProvider) !== capturedEpoch ||
               !canAcceptShowDetailsResponse({
                 open: openRef.current,
                 activeRequestId: cur.detailsRequestId,
@@ -377,6 +385,7 @@ export function ShowDetailsDialog({
             };
           });
           if (
+            activeEpochFor(targetProvider) === capturedEpoch &&
             canAcceptShowDetailsResponse({
               open: openRef.current,
               activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
@@ -399,6 +408,7 @@ export function ShowDetailsDialog({
         .catch((reason: unknown) => {
           if (!mountedRef.current || !openRef.current) return;
           if (
+            activeEpochFor(targetProvider) !== capturedEpoch ||
             !canAcceptShowDetailsResponse({
               open: openRef.current,
               activeRequestId: entriesRef.current[targetKey]?.detailsRequestId,
@@ -415,6 +425,7 @@ export function ShowDetailsDialog({
             const cur = prev[targetKey];
             if (
               !cur ||
+              activeEpochFor(targetProvider) !== capturedEpoch ||
               !canAcceptShowDetailsResponse({
                 open: openRef.current,
                 activeRequestId: cur.detailsRequestId,
@@ -453,6 +464,7 @@ export function ShowDetailsDialog({
       const reqId = ++requestCounterRef.current;
       const peopleEpochFor = (pName: string) => {
         const pl = pName.toLowerCase();
+        if (pl === "themoviedb") return tmdbCredentialEpochRef.current;
         if (pl === "anidb") return anidbCredentialEpochRef.current;
         if (pl === "omdb") return omdbCredentialEpochRef.current;
         if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
@@ -485,6 +497,12 @@ export function ShowDetailsDialog({
             return;
           }
           setEntries((prev) => {
+            if (
+              !openRef.current ||
+              peopleEpochFor(targetProvider) !== capturedPeopleEpoch
+            ) {
+              return prev;
+            }
             const cur = prev[targetKey];
             if (!cur) return prev;
             const nextPeople = completePeopleRequest(
@@ -512,6 +530,12 @@ export function ShowDetailsDialog({
           }
           const errText = messageFromError(reason);
           setEntries((prev) => {
+            if (
+              !openRef.current ||
+              peopleEpochFor(targetProvider) !== capturedPeopleEpoch
+            ) {
+              return prev;
+            }
             const cur = prev[targetKey];
             if (!cur) return prev;
             const nextPeople = failPeopleRequest(cur[kind], errText, reqId);
@@ -544,6 +568,7 @@ export function ShowDetailsDialog({
       const reqId = ++requestCounterRef.current;
       const episodesEpochFor = (pName: string) => {
         const pl = pName.toLowerCase();
+        if (pl === "themoviedb") return tmdbCredentialEpochRef.current;
         if (pl === "anidb") return anidbCredentialEpochRef.current;
         if (pl === "omdb") return omdbCredentialEpochRef.current;
         if (pl === "thetvdb") return tvdbCredentialEpochRef.current;
@@ -630,6 +655,12 @@ export function ShowDetailsDialog({
             return;
           }
           setEntries((prev) => {
+            if (
+              !openRef.current ||
+              episodesEpochFor(targetProvider) !== capturedEpisodesEpoch
+            ) {
+              return prev;
+            }
             const cur = prev[targetKey];
             const existingSeason = cur?.episodesBySeason?.[seasonKey];
             if (!cur || !existingSeason) return prev;
@@ -662,6 +693,12 @@ export function ShowDetailsDialog({
           }
           const errText = messageFromError(reason);
           setEntries((prev) => {
+            if (
+              !openRef.current ||
+              episodesEpochFor(targetProvider) !== capturedEpisodesEpoch
+            ) {
+              return prev;
+            }
             const cur = prev[targetKey];
             const existingSeason = cur?.episodesBySeason?.[seasonKey];
             if (!cur || !existingSeason) return prev;
@@ -889,6 +926,31 @@ export function ShowDetailsDialog({
   ]);
 
   useEffect(() => {
+    if (prevTmdbCredentialEpochRef.current === tmdbCredentialEpoch) return;
+    prevTmdbCredentialEpochRef.current = tmdbCredentialEpoch;
+    requestCounterRef.current += 1;
+    episodeGroupRequestRef.current += 1;
+    inFlightGroupRef.current = null;
+    const nextEntries = clearAllTMDBShowEntries(entriesRef.current);
+    entriesRef.current = nextEntries;
+    setEntries((prev) => clearAllTMDBShowEntries(prev));
+    const nextGroups = clearAllTMDBEpisodeGroupsCache(
+      episodeGroupsCacheRef.current,
+    );
+    episodeGroupsCacheRef.current = nextGroups;
+    setEpisodeGroupsCache((prev) => clearAllTMDBEpisodeGroupsCache(prev));
+    setEpisodeGroupStatus("idle");
+    setEpisodeGroupError("");
+    if (
+      openRef.current &&
+      activeProvider.toLowerCase() === "themoviedb" &&
+      activeID
+    ) {
+      loadDetailsFor(activeProvider, activeID, true);
+    }
+  }, [tmdbCredentialEpoch, activeProvider, activeID, loadDetailsFor]);
+
+  useEffect(() => {
     if (prevMalCredentialEpochRef.current === malCredentialEpoch) return;
     prevMalCredentialEpochRef.current = malCredentialEpoch;
     requestCounterRef.current += 1;
@@ -1013,6 +1075,10 @@ export function ShowDetailsDialog({
         setEpisodeGroupsCache((prev) =>
           clearEpisodeGroupsCacheForShow(prev, tKey),
         );
+      const isTMDBGroup = targetProvider.toLowerCase() === "themoviedb";
+      const capturedGroupEpoch = isTMDBGroup
+        ? tmdbCredentialEpochRef.current
+        : 0;
       const req = ++episodeGroupRequestRef.current;
       inFlightGroupRef.current = {
         reqId: req,
@@ -1027,23 +1093,43 @@ export function ShowDetailsDialog({
         .then((res) => {
           if (inFlightGroupRef.current?.reqId === req)
             inFlightGroupRef.current = null;
-          if (!mountedRef.current || req !== episodeGroupRequestRef.current)
+          if (
+            !mountedRef.current ||
+            !openRef.current ||
+            req !== episodeGroupRequestRef.current ||
+            (isTMDBGroup &&
+              tmdbCredentialEpochRef.current !== capturedGroupEpoch)
+          )
             return;
-          setEpisodeGroupsCache((prev) => ({ ...prev, [gKey]: res }));
+          setEpisodeGroupsCache((prev) =>
+            !openRef.current ||
+            req !== episodeGroupRequestRef.current ||
+            (isTMDBGroup &&
+              tmdbCredentialEpochRef.current !== capturedGroupEpoch)
+              ? prev
+              : { ...prev, [gKey]: res },
+          );
           setEntries((prev) =>
-            prev[tKey]
-              ? {
+            !openRef.current ||
+            req !== episodeGroupRequestRef.current ||
+            (isTMDBGroup &&
+              tmdbCredentialEpochRef.current !== capturedGroupEpoch) ||
+            !prev[tKey]
+              ? prev
+              : {
                   ...prev,
                   [tKey]: populateGroupEpisodesIntoEntry(
                     prev[tKey],
                     cleanGroup,
                     res,
                   ),
-                }
-              : prev,
+                },
           );
           if (
             openRef.current &&
+            req === episodeGroupRequestRef.current &&
+            (!isTMDBGroup ||
+              tmdbCredentialEpochRef.current === capturedGroupEpoch) &&
             activeKeyRef.current === tKey &&
             selectedEpisodeGroupIdRef.current === cleanGroup
           ) {
@@ -1058,6 +1144,8 @@ export function ShowDetailsDialog({
             !mountedRef.current ||
             req !== episodeGroupRequestRef.current ||
             !openRef.current ||
+            (isTMDBGroup &&
+              tmdbCredentialEpochRef.current !== capturedGroupEpoch) ||
             activeKeyRef.current !== tKey ||
             selectedEpisodeGroupIdRef.current !== cleanGroup
           )
