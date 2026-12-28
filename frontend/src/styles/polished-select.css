@@ -394,16 +394,36 @@
 
 /* Season lists expose a visible scrollbar whenever seasons overflow. */
 .season-select-content {
-  max-height: min(
-    274px,
-    var(--radix-select-content-available-height)
+  width: var(--season-select-trigger-width, 100%) !important;
+  min-width: var(--season-select-trigger-width, 100%) !important;
+  max-width: min(
+    var(--season-select-trigger-width, 100%),
+    calc(100vw - 24px)
   ) !important;
+  max-height: min(
+    380px,
+    var(--season-select-available-height, calc(100vh - 24px))
+  ) !important;
+}
+
+.season-select-content[data-side="top"] {
+  transform-origin: bottom center;
+}
+
+.season-select-content[data-side="bottom"] {
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-select-content {
+    animation: none !important;
+  }
 }
 
 .season-select-content .polished-select-viewport {
   max-height: min(
     272px,
-    var(--radix-select-content-available-height)
+    var(--season-select-available-height, calc(100vh - 36px))
   ) !important;
   overflow-y: auto !important;
   scrollbar-color: var(--border-strong) var(--surface);

@@ -228,6 +228,48 @@
   box-shadow: inset 0 0 0 2px var(--sd-focus-ring);
 }
 
+.rensaku-sd .sd-season-tablist {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.rensaku-sd .sd-season-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.rensaku-sd .sd-season-scroll-btn {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  min-width: 28px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--secondary);
+}
+
+.rensaku-sd .sd-season-scroll-btn:hover:not(:disabled) {
+  background: var(--surface-hover) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text) !important;
+}
+
+.rensaku-sd .sd-season-scroll-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.rensaku-sd .sd-season-scroll-btn:focus-visible {
+  --sd-focus-ring: color-mix(in srgb, var(--accent) 50%, var(--text));
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--sd-focus-ring);
+}
+
 .rensaku-sd .sd-logo-btn {
   display: inline-flex;
   flex-shrink: 0;
