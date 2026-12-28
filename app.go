@@ -3321,9 +3321,16 @@ func (a *App) CheckSources(
 
 	kitsuRequest, kitsuErr := makeRequest(
 		http.MethodGet,
-		"https://kitsu.io/api/edge/anime?page[limit]=1",
+		"https://kitsu.app/api/edge/anime?page[limit]=1",
 		nil,
 	)
+
+	if kitsuRequest != nil {
+		kitsuRequest.Header.Set(
+			"Accept",
+			"application/vnd.api+json",
+		)
+	}
 
 	checks := []sourceCheck{
 		{
@@ -3471,6 +3478,9 @@ func (a *App) CheckSources(
 
 				if errors.Is(
 					requestContext.Err(),
+					context.DeadlineExceeded,
+				) || errors.Is(
+					err,
 					context.DeadlineExceeded,
 				) {
 					result.Message =
