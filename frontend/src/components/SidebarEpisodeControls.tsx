@@ -8,6 +8,10 @@ import {
   normalizeEpisodeGroupSelection,
   type SeasonPartLabelMode,
 } from "../utils/tmdbEpisodeGroups.js";
+import {
+  formatSidebarSeasonUnit,
+  resolveMappedImportedCount,
+} from "../utils/seasonSelector.js";
 
 type SidebarEpisodeControlsProps = {
   season: number;
@@ -64,6 +68,12 @@ export function SidebarEpisodeControls({
     episodeGroups.length > 0 &&
     onEpisodeGroupChange,
   );
+  const unitLabel = formatSidebarSeasonUnit(seasonPartLabelMode);
+  const seasonCounts = resolveMappedImportedCount(
+    importedSeasonTotals,
+    mappedSeasonHasFiles,
+  );
+  const seasonControlDisabled = disabled || episodeGroupLoading;
   return (
     <>
       <hr className="my-[4px] w-full border-0 border-t border-[var(--border)]" />
@@ -107,8 +117,12 @@ export function SidebarEpisodeControls({
         ) : null}
         <div className={fieldClass}>
           <span className="flex min-h-[16px] items-center justify-between gap-2">
-            <span>Season</span>
-            {Object.keys(importedSeasonTotals).length > 1 ? (
+            <span>{unitLabel}</span>
+            {seasonCounts.useMappedCount ? (
+              <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] leading-none text-[var(--muted)]">
+                {seasonCounts.displayCount} {unitLabel.toLowerCase()}s mapped
+              </span>
+            ) : Object.keys(importedSeasonTotals).length > 1 ? (
               <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] leading-none text-[var(--muted)]">
                 {Object.keys(importedSeasonTotals).length} seasons imported
               </span>
@@ -116,7 +130,7 @@ export function SidebarEpisodeControls({
           </span>
           <SeasonSelect
             value={season}
-            disabled={disabled}
+            disabled={seasonControlDisabled}
             seasons={seasons}
             show={selectedShow}
             importedSeasonTotals={importedSeasonTotals}
@@ -127,27 +141,27 @@ export function SidebarEpisodeControls({
             onChange={onSeasonChange}
           />
         </div>
-        {Object.keys(importedSeasonTotals).length > 1 ? (
+        {seasonCounts.isMultiSeason ? (
           <div
             className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-[9px] text-[12px] text-[var(--secondary)]"
             title={
               focusedHasImportedFiles
-                ? `Derived from imported filenames for Season ${season}`
-                : `Season ${season} has no imported files; metadata focus only`
+                ? `Derived from imported filenames for ${unitLabel} ${season}`
+                : `${unitLabel} ${season} has no imported files; metadata focus only`
             }
           >
             {focusedHasImportedFiles ? (
               <>
                 <span className="grid min-w-0 gap-0.5 leading-4">
                   <span className="font-[540]">
-                    Season {season} starts at episode
+                    {unitLabel} {season} starts at episode
                   </span>
                   <small className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-3 text-[var(--muted)]">
                     Derived from imported filenames
                   </small>
                 </span>
                 <output
-                  aria-label={`Season ${season} starts at episode ${focusedFirstEpisode}`}
+                  aria-label={`${unitLabel} ${season} starts at episode ${focusedFirstEpisode}`}
                   className="min-w-[34px] px-1 text-right text-[15px] font-semibold text-[var(--text)] [font-variant-numeric:tabular-nums]"
                 >
                   {focusedFirstEpisode}
@@ -156,7 +170,7 @@ export function SidebarEpisodeControls({
             ) : (
               <span className="grid min-w-0 gap-0.5 leading-4">
                 <span className="font-[540]">
-                  No imported files for Season {season}
+                  No imported files for {unitLabel} {season}
                 </span>
                 <small className="overflow-hidden text-ellipsis whitespace-nowrap text-[10px] leading-3 text-[var(--muted)]">
                   Metadata focus only; imported files are unchanged
@@ -171,13 +185,15 @@ export function SidebarEpisodeControls({
               value={firstEpisode}
               min={1}
               max={maxFirstEpisode}
-              disabled={disabled}
+              disabled={seasonControlDisabled}
               compact
               ariaLabel="First episode"
               title={
                 disabled
                   ? "Add a folder to edit"
-                  : `Maximum ${maxFirstEpisode} for the current files`
+                  : episodeGroupLoading
+                    ? "Updating season order…"
+                    : `Maximum ${maxFirstEpisode} for the current files`
               }
               onChange={onFirstEpisodeChange}
             />

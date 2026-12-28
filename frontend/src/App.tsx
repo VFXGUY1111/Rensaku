@@ -67,6 +67,7 @@ import {
   type EpisodeGroupWarningDetails,
   type ImportedRowBaseline,
 } from "./utils/tmdbEpisodeGroups.js";
+import { resolveDisplayedSidebarSeason } from "./utils/seasonSelector.js";
 import { providers, type Provider } from "./data/providers";
 import { supportsEpisodeTitles } from "./types/providers";
 import {
@@ -1407,6 +1408,24 @@ export default function App() {
     activeGroupDetailsState,
   ]);
 
+  const importedSeasonTotals = useMemo(
+    () => detectedSeasonCounts(rows),
+    [rows],
+  );
+  const importedSeasonSelected = useMemo(
+    () => detectedSeasonCounts(rows, true),
+    [rows],
+  );
+  const displayedSidebarSeason = useMemo(
+    () =>
+      resolveDisplayedSidebarSeason(
+        season,
+        seasonDetails,
+        seasonPartMappingSummary,
+      ),
+    [season, seasonDetails, seasonPartMappingSummary],
+  );
+
   const mismatchKey = selectedHit
     ? `${selectedHit.provider}:${selectedHit.id}:${season}`
     : "";
@@ -2009,7 +2028,7 @@ export default function App() {
     if (absoluteTemplateRequested && !absoluteTemplateAvailable) {
       return "Absolute episode number unavailable";
     }
-    const focusedSeason = Math.max(1, season || 1);
+    const focusedSeason = displayedSidebarSeason;
     const hasExplicitSeasons = rows.some((row) => effectiveRowSeason(row) > 0);
     const focusedSeasonRows =
       activeTemplateKind !== "movie" && hasExplicitSeasons
@@ -2078,7 +2097,7 @@ export default function App() {
     activeCustomNaming,
     rows,
     title,
-    season,
+    displayedSidebarSeason,
     first,
     quotes,
     filenameTemplateContext,
@@ -6489,18 +6508,7 @@ export default function App() {
               />
               {activeTemplateKind !== "movie" ? (
                 <SidebarEpisodeControls
-                  season={(() => {
-                    const baseSeason = Math.max(1, season || 1);
-                    if (
-                      seasonPartMappingSummary.verified &&
-                      seasonPartMappingSummary.hidePhantomSeasons &&
-                      seasonDetails.length > 0 &&
-                      !seasonDetails.some((item) => item.season === baseSeason)
-                    ) {
-                      return Math.max(1, seasonDetails[0].season || 1);
-                    }
-                    return baseSeason;
-                  })()}
+                  season={displayedSidebarSeason}
                   seasons={(() => {
                     const validSeasonDetails = seasonDetails
                       .filter((item) => item.season >= 1)
@@ -6509,9 +6517,8 @@ export default function App() {
                         season: Math.max(1, item.season || 1),
                       }));
 
-                    const explicitDetectedSeasonKeys = Object.keys(
-                      detectedSeasonCounts(rows),
-                    ).map(Number);
+                    const explicitDetectedSeasonKeys =
+                      Object.keys(importedSeasonTotals).map(Number);
                     const providerSeasonNumbers = new Set(
                       validSeasonDetails.map((item) => item.season),
                     );
@@ -6557,8 +6564,8 @@ export default function App() {
                       : [{ season: 1, episodes: 0 }];
                   })()}
                   selectedShow={selectedHit}
-                  importedSeasonTotals={detectedSeasonCounts(rows)}
-                  importedSeasonSelected={detectedSeasonCounts(rows, true)}
+                  importedSeasonTotals={importedSeasonTotals}
+                  importedSeasonSelected={importedSeasonSelected}
                   mappedSeasonLabels={
                     seasonPartMappingSummary.labels ?? undefined
                   }
@@ -6567,32 +6574,21 @@ export default function App() {
                   }
                   seasonPartLabelMode={seasonPartMappingSummary.partLabelMode}
                   focusedHasImportedFiles={resolveFocusedSeasonHasFiles(
-                    (() => {
-                      const baseSeason = Math.max(1, season || 1);
-                      if (
-                        seasonPartMappingSummary.verified &&
-                        seasonPartMappingSummary.hidePhantomSeasons &&
-                        seasonDetails.length > 0 &&
-                        !seasonDetails.some(
-                          (item) => item.season === baseSeason,
-                        )
-                      ) {
-                        return Math.max(1, seasonDetails[0].season || 1);
-                      }
-                      return baseSeason;
-                    })(),
+                    displayedSidebarSeason,
                     seasonPartMappingSummary,
-                    detectedSeasonCounts(rows),
+                    importedSeasonTotals,
                   )}
                   focusedFirstEpisode={(() => {
                     const focused = rows.filter(
                       (row) =>
-                        row.included && effectiveRowSeason(row) === season,
+                        row.included &&
+                        effectiveRowSeason(row) === displayedSidebarSeason,
                     );
                     const source = focused.length
                       ? focused
                       : rows.filter(
-                          (row) => effectiveRowSeason(row) === season,
+                          (row) =>
+                            effectiveRowSeason(row) === displayedSidebarSeason,
                         );
                     const values = source
                       .map((row) => row.episode || row.detectedEpisode || 0)

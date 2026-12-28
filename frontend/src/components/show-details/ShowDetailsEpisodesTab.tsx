@@ -9,7 +9,7 @@ import {
   Star,
   Tv,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { MetadataArtwork } from "../MetadataArtwork";
 import { BrowserOpenURL } from "../../wailsjs/wailsjs/runtime/runtime";
 import type { metadata } from "../../wailsjs/wailsjs/go/models";
@@ -40,6 +40,7 @@ import {
   resolveEpisodeGroupCardBadges,
   showEpisodesSeasonCacheKey,
 } from "../../utils/tmdbEpisodeGroups.js";
+import { resolveTablistKeyNavigation } from "../../utils/seasonSelector.js";
 
 type Props = {
   details: metadata.ShowDetails;
@@ -106,6 +107,10 @@ export function ShowDetailsEpisodesTab({
     }
     return { canonical, otherGroups: Array.from(otherGroups.entries()) };
   }, [episodeGroupOptions]);
+  const tabBaseId = useId();
+  const tabPanelId = `${tabBaseId}-episodes-panel`;
+  const anidbTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const seasonTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const isAniList = details.provider.toLowerCase() === "anilist";
   const seasons = details.seasons ?? [];
   const hasActiveEpisodeGroup = Boolean(
@@ -215,7 +220,29 @@ export function ShowDetailsEpisodesTab({
       setShowDelayedSpinner(true);
     }, 350);
     return () => window.clearTimeout(timerId);
-  }, [shouldScheduleSpinner, selectedSeason, details.provider, details.id]);
+  }, [
+    shouldScheduleSpinner,
+    selectedSeason,
+    activeEpisodeGroupIdClean,
+    details.provider,
+    details.id,
+  ]);
+
+  const [showDelayedGroupSpinner, setShowDelayedGroupSpinner] = useState(false);
+
+  useEffect(() => {
+    setShowDelayedGroupSpinner(false);
+    if (!episodeGroupLoading) return;
+    const timerId = window.setTimeout(() => {
+      setShowDelayedGroupSpinner(true);
+    }, 350);
+    return () => window.clearTimeout(timerId);
+  }, [
+    episodeGroupLoading,
+    activeEpisodeGroupIdClean,
+    details.provider,
+    details.id,
+  ]);
 
   if (!isAniList) {
     const isMyAnimeList = details.provider.toLowerCase() === "myanimelist";
@@ -300,6 +327,46 @@ export function ShowDetailsEpisodesTab({
       activeSeasonSummary?.premiereDate,
       activeSeasonSummary?.endDate,
     );
+    const showAniDBTablist =
+      isAniDB &&
+      seasons.length === 0 &&
+      (details.specialsCount ?? 0) > 0 &&
+      details.attribution?.sections?.episodes?.note !== "specials-only";
+    const anidbTabs = showAniDBTablist
+      ? [
+          {
+            season: 1,
+            label: "Episodes",
+            count:
+              details.episodes && details.episodes > 0
+                ? details.episodes
+                : Number(
+                    episodesBySeason?.[showEpisodesSeasonCacheKey("", 1)]
+                      ?.total || 0,
+                  ),
+          },
+          {
+            season: 0,
+            label: "Specials",
+            count: details.specialsCount ?? 0,
+          },
+        ]
+      : [];
+    const showSeasonTablist = seasons.length > 0;
+    const hasTablist = showAniDBTablist || showSeasonTablist;
+    const anidbActiveIndex = Math.max(
+      0,
+      anidbTabs.findIndex((item) => item.season === selectedSeason),
+    );
+    const seasonActiveIndex = Math.max(
+      0,
+      seasons.findIndex((item) => item.season === selectedSeason),
+    );
+    const activeTabId = showSeasonTablist
+      ? `${tabBaseId}-season-tab-${seasons[seasonActiveIndex].season}`
+      : showAniDBTablist
+        ? `${tabBaseId}-anidb-tab-${anidbTabs[anidbActiveIndex].season}`
+        : undefined;
 
     return (
       <div className="flex flex-col gap-5">
@@ -326,7 +393,7 @@ export function ShowDetailsEpisodesTab({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
             <span className="inline-flex items-center gap-2 text-[11.5px] font-[600] text-[var(--secondary)]">
               <span>Season order</span>
-              {episodeGroupLoading ? (
+              {showDelayedGroupSpinner ? (
                 <LoaderCircle className="h-3.5 w-3.5 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
               ) : null}
             </span>
@@ -365,42 +432,38 @@ export function ShowDetailsEpisodesTab({
           </div>
         ) : null}
 
-        {isAniDB &&
-        seasons.length === 0 &&
-        (details.specialsCount ?? 0) > 0 &&
-        details.attribution?.sections?.episodes?.note !== "specials-only" ? (
+        {showAniDBTablist ? (
           <div
             className="flex flex-wrap items-center gap-1.5"
             role="tablist"
             aria-label="Select release episodes"
           >
-            {[
-              {
-                season: 1,
-                label: "Episodes",
-                count:
-                  details.episodes && details.episodes > 0
-                    ? details.episodes
-                    : Number(
-                        episodesBySeason?.[showEpisodesSeasonCacheKey("", 1)]
-                          ?.total || 0,
-                      ),
-              },
-              {
-                season: 0,
-                label: "Specials",
-                count: details.specialsCount ?? 0,
-              },
-            ].map((item) => {
+            {anidbTabs.map((item, idx) => {
               const active = item.season === selectedSeason;
               return (
                 <button
                   key={item.label}
+                  ref={(el) => {
+                    anidbTabRefs.current[idx] = el;
+                  }}
+                  id={`${tabBaseId}-anidb-tab-${item.season}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-controls={tabPanelId}
+                  tabIndex={idx === anidbActiveIndex ? 0 : -1}
+                  onKeyDown={(event) => {
+                    const nextIndex = resolveTablistKeyNavigation(
+                      event.key,
+                      idx,
+                      anidbTabs.length,
+                    );
+                    if (nextIndex === null) return;
+                    event.preventDefault();
+                    anidbTabRefs.current[nextIndex]?.focus();
+                  }}
                   onClick={() => onSelectSeason?.(item.season)}
-                  className={`inline-flex! h-[30px]! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
+                  className={`sd-season-tab inline-flex! h-[30px]! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
                     active
                       ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]! text-[var(--text)]!"
                       : "border-[var(--border)]! bg-[var(--surface)]! text-[var(--secondary)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
@@ -418,13 +481,13 @@ export function ShowDetailsEpisodesTab({
           </div>
         ) : null}
 
-        {seasons.length > 0 ? (
+        {showSeasonTablist ? (
           <div
             className="flex flex-wrap items-center gap-1.5"
             role="tablist"
             aria-label="Select season"
           >
-            {seasons.map((item) => {
+            {seasons.map((item, idx) => {
               const active = item.season === selectedSeason;
               const cachedSeason =
                 episodesBySeason?.[
@@ -450,22 +513,38 @@ export function ShowDetailsEpisodesTab({
               return (
                 <button
                   key={item.id || item.season}
+                  ref={(el) => {
+                    seasonTabRefs.current[idx] = el;
+                  }}
+                  id={`${tabBaseId}-season-tab-${item.season}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-controls={tabPanelId}
+                  tabIndex={idx === seasonActiveIndex ? 0 : -1}
                   title={
                     hasActiveEpisodeGroup && item.name?.trim()
                       ? item.name.trim()
                       : undefined
                   }
+                  onKeyDown={(event) => {
+                    const nextIndex = resolveTablistKeyNavigation(
+                      event.key,
+                      idx,
+                      seasons.length,
+                    );
+                    if (nextIndex === null) return;
+                    event.preventDefault();
+                    seasonTabRefs.current[nextIndex]?.focus();
+                  }}
                   onClick={() => onSelectSeason?.(item.season)}
-                  className={`inline-flex! h-[30px]! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
+                  className={`sd-season-tab inline-flex! h-[30px]! max-w-full! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
                     active
                       ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]! text-[var(--text)]!"
                       : "border-[var(--border)]! bg-[var(--surface)]! text-[var(--secondary)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
                   }`}
                 >
-                  <span>
+                  <span className="max-w-[240px] truncate">
                     {isTVDB && !hasActiveEpisodeGroup && item.season === 0
                       ? item.name?.trim() || "Specials"
                       : hasActiveEpisodeGroup && item.name?.trim()
@@ -473,7 +552,7 @@ export function ShowDetailsEpisodesTab({
                         : `Season ${item.season}`}
                   </span>
                   {pillBadgeLabel ? (
-                    <span className="text-[10.5px] text-[var(--muted)]">
+                    <span className="shrink-0 text-[10.5px] text-[var(--muted)]">
                       ({pillBadgeLabel})
                     </span>
                   ) : null}
@@ -483,373 +562,383 @@ export function ShowDetailsEpisodesTab({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
-                {isAniDB && selectedSeason === 0
-                  ? "Total Specials"
-                  : !episodesSupported || seasonTitle === "Episodes"
-                    ? "Total Episodes"
-                    : `${seasonTitle} Episodes`}
-              </span>
-              <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
-                {nativeEpisodeCountText}
-              </strong>
+        <div
+          id={hasTablist ? tabPanelId : undefined}
+          role={hasTablist ? "tabpanel" : undefined}
+          aria-labelledby={activeTabId}
+          className="flex flex-col gap-5"
+        >
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                  {isAniDB && selectedSeason === 0
+                    ? "Total Specials"
+                    : !episodesSupported || seasonTitle === "Episodes"
+                      ? "Total Episodes"
+                      : `${seasonTitle} Episodes`}
+                </span>
+                <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
+                  {nativeEpisodeCountText}
+                </strong>
+              </div>
+
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                  Runtime
+                </span>
+                <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
+                  {formatEpisodeDuration(
+                    details.duration,
+                    details.format,
+                    details.episodes,
+                  ) || "Unavailable"}
+                </strong>
+              </div>
+
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                  {!episodesSupported && details.schedule
+                    ? "Broadcast Schedule"
+                    : "Broadcast Window"}
+                </span>
+                <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
+                  {!episodesSupported && details.schedule
+                    ? details.schedule
+                    : seasonAired || airedRange || "Unavailable"}
+                </strong>
+              </div>
+
+              <div className="flex flex-col gap-0.5">
+                <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
+                  Episode Source
+                </span>
+                <strong className="text-[13px] font-[650] text-[var(--text)]">
+                  {details.provider}
+                </strong>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-0.5">
-              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
-                Runtime
-              </span>
-              <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
-                {formatEpisodeDuration(
-                  details.duration,
-                  details.format,
-                  details.episodes,
-                ) || "Unavailable"}
-              </strong>
-            </div>
-
-            <div className="flex flex-col gap-0.5">
-              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
-                {!episodesSupported && details.schedule
-                  ? "Broadcast Schedule"
-                  : "Broadcast Window"}
-              </span>
-              <strong className="text-[13px] font-[650] text-[var(--text)] tabular-nums">
-                {!episodesSupported && details.schedule
-                  ? details.schedule
-                  : seasonAired || airedRange || "Unavailable"}
-              </strong>
-            </div>
-
-            <div className="flex flex-col gap-0.5">
-              <span className="text-[10.5px] font-[600] tracking-[0.05em] text-[var(--muted)] uppercase">
-                Episode Source
-              </span>
-              <strong className="text-[13px] font-[650] text-[var(--text)]">
-                {details.provider}
-              </strong>
-            </div>
+            {activeSeasonSummary?.summary ? (
+              <p className="border-t border-[var(--border)] pt-2.5 text-[12px] leading-[1.5] text-[var(--secondary)]">
+                {activeSeasonSummary.summary}
+              </p>
+            ) : null}
           </div>
 
-          {activeSeasonSummary?.summary ? (
-            <p className="border-t border-[var(--border)] pt-2.5 text-[12px] leading-[1.5] text-[var(--secondary)]">
-              {activeSeasonSummary.summary}
-            </p>
-          ) : null}
-        </div>
-
-        {!episodesSupported ? (
-          <div className="flex max-w-[680px] items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <Film className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
-            <div className="flex flex-col gap-1.5">
-              <h3 className="text-[13.5px] font-[650] text-[var(--text)]">
-                {isMyAnimeList
-                  ? "Episode Titles Unavailable from MyAnimeList"
-                  : "Episode Listings Unavailable"}
-              </h3>
-              {isMyAnimeList ? (
-                <>
+          {!episodesSupported ? (
+            <div className="flex max-w-[680px] items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <Film className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
+              <div className="flex flex-col gap-1.5">
+                <h3 className="text-[13.5px] font-[650] text-[var(--text)]">
+                  {isMyAnimeList
+                    ? "Episode Titles Unavailable from MyAnimeList"
+                    : "Episode Listings Unavailable"}
+                </h3>
+                {isMyAnimeList ? (
+                  <>
+                    <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
+                      MyAnimeList&apos;s official API v2 does not provide the
+                      episode-title directory displayed on its website.
+                      {airedRange ? ` Aired ${airedRange}.` : ""}
+                    </p>
+                    <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
+                      Rensaku supports verified{" "}
+                      <strong className="text-[var(--secondary)]">
+                        TVmaze
+                      </strong>{" "}
+                      episode-title fallback for renaming through the
+                      sidebar&apos;s{" "}
+                      <strong className="text-[var(--secondary)]">
+                        Load episode titles
+                      </strong>{" "}
+                      workflow (episode numbering and season structures may
+                      differ between providers). Browsing Show Details never
+                      modifies selected metadata, season focus, imported files,
+                      or Undo state.
+                    </p>
+                    {malEntryUrl ? (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => BrowserOpenURL(malEntryUrl)}
+                          className="sd-btn"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Open on MyAnimeList
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
                   <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
-                    MyAnimeList&apos;s official API v2 does not provide the
-                    episode-title directory displayed on its website.
-                    {airedRange ? ` Aired ${airedRange}.` : ""}
-                  </p>
-                  <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
-                    Rensaku supports verified{" "}
-                    <strong className="text-[var(--secondary)]">TVmaze</strong>{" "}
-                    episode-title fallback for renaming through the
-                    sidebar&apos;s{" "}
-                    <strong className="text-[var(--secondary)]">
-                      Load episode titles
-                    </strong>{" "}
-                    workflow (episode numbering and season structures may differ
-                    between providers). Browsing Show Details never modifies
+                    {details.provider} does not provide episode entries for this
+                    title. Browsing Show Details never modifies Rensaku&apos;s
                     selected metadata, season focus, imported files, or Undo
                     state.
                   </p>
-                  {malEntryUrl ? (
-                    <div className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() => BrowserOpenURL(malEntryUrl)}
-                        className="sd-btn"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Open on MyAnimeList
-                      </button>
-                    </div>
+                )}
+              </div>
+            </div>
+          ) : nativeEpisodes.length > 0 ? (
+            <>
+              {hasEpisodesError && !isPaginatedEpisodes ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
+                  role="alert"
+                >
+                  <span>
+                    {episodesState?.error || "Failed to load episodes."}
+                  </span>
+                  {onRetryEpisodes ? (
+                    <button
+                      type="button"
+                      onClick={onRetryEpisodes}
+                      className="sd-btn"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Retry
+                    </button>
                   ) : null}
-                </>
-              ) : (
+                </div>
+              ) : null}
+              {isPaginatedEpisodes ? (
+                <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)] tabular-nums">
+                  <span>
+                    Showing {nativeEpisodes.length.toLocaleString()}
+                    {totalPaginatedEpisodes > 0
+                      ? ` of ${totalPaginatedEpisodes.toLocaleString()}`
+                      : ""}{" "}
+                    episode{nativeEpisodes.length === 1 ? "" : "s"}
+                    {nextEpisodePage !== null ? " · More available" : ""}
+                  </span>
+                </div>
+              ) : null}
+              <div className="grid gap-3 md:grid-cols-2">
+                {nativeEpisodes.map((ep, idx) => {
+                  const thumbUrl = safeShowHttpsUrl(ep.thumbnail);
+                  const epUrl = safeShowHttpsUrl(ep.url);
+                  const groupBadges = resolveEpisodeGroupCardBadges({
+                    episode: ep,
+                    selectedSeason,
+                    hasActiveEpisodeGroup,
+                    originalSeasons,
+                    canonicalDisplayMap,
+                  });
+                  const badge = isAniDB
+                    ? ep.type === "special" || ep.season === 0
+                      ? `S${ep.number}`
+                      : `EP ${ep.number}`
+                    : groupBadges.badge;
+                  const canonicalLabel = isAniDB
+                    ? ""
+                    : groupBadges.canonicalLabel;
+                  const airDateText = ep.airDate
+                    ? formatDisplayDate(ep.airDate)
+                    : ep.airingAt
+                      ? formatUnixDate(ep.airingAt)
+                      : "";
+                  const airTimestamp = ep.airingAt
+                    ? formatUnixUTCTimestamp(ep.airingAt)
+                    : undefined;
+
+                  const body = (
+                    <>
+                      <div className="relative flex aspect-video w-[142px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-[var(--border)] bg-[var(--panel)] max-[520px]:w-[112px]">
+                        <MetadataArtwork
+                          src={thumbUrl}
+                          alt=""
+                          fallbackVariant="episode"
+                          className="h-full! w-full! rounded-none! border-0! bg-transparent!"
+                        />
+                      </div>
+
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex min-w-0 items-center gap-1.5">
+                            <span className="sd-episode-badge">{badge}</span>
+                            {canonicalLabel ? (
+                              <span
+                                className="rounded border border-[var(--border)] bg-[var(--panel)] px-1.5 py-0.5 text-[10px] font-[550] text-[var(--muted)] tabular-nums"
+                                title="Canonical TMDB season and episode number"
+                              >
+                                {canonicalLabel}
+                              </span>
+                            ) : null}
+                          </span>
+                          <div className="flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
+                            {ep.score ? (
+                              <span className="inline-flex items-center gap-1 text-[var(--secondary)]">
+                                <Star className="h-3 w-3 text-[var(--muted)]" />
+                                {ep.score}
+                              </span>
+                            ) : null}
+                            {epUrl ? (
+                              <ExternalLink className="h-3 w-3 shrink-0 text-[var(--muted)]" />
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <strong
+                          className="line-clamp-2 text-[12.5px] leading-[1.35] font-[600] text-[var(--text)]"
+                          title={ep.title}
+                        >
+                          {ep.title || `Episode ${ep.number}`}
+                        </strong>
+
+                        {ep.summary ? (
+                          <p className="line-clamp-2 text-[11.5px] leading-[1.45] text-[var(--muted)]">
+                            {ep.summary}
+                          </p>
+                        ) : null}
+
+                        <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--muted)] tabular-nums">
+                          {airDateText ? (
+                            <span
+                              className="inline-flex items-center gap-1 text-[var(--secondary)]"
+                              title={airTimestamp}
+                            >
+                              <Calendar className="h-3 w-3 text-[var(--muted)]" />
+                              {airDateText}
+                            </span>
+                          ) : null}
+                          {airDateText && ep.duration ? (
+                            <span aria-hidden="true">·</span>
+                          ) : null}
+                          {ep.duration ? <span>{ep.duration} min</span> : null}
+                        </div>
+                      </div>
+                    </>
+                  );
+
+                  if (epUrl) {
+                    return (
+                      <button
+                        key={ep.id || `${badge}-${idx}`}
+                        type="button"
+                        onClick={() => BrowserOpenURL(epUrl)}
+                        className="sd-card-btn items-stretch gap-3"
+                      >
+                        {body}
+                      </button>
+                    );
+                  }
+                  return (
+                    <div
+                      key={ep.id || `${badge}-${idx}`}
+                      className="flex items-stretch gap-3 rounded-[9px] border border-[var(--border)] bg-[var(--surface)] p-2.5"
+                    >
+                      {body}
+                    </div>
+                  );
+                })}
+              </div>
+              {isPaginatedEpisodes && isEpisodesLoading ? (
+                <div
+                  className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]"
+                  role="status"
+                >
+                  <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
+                  Loading more episodes…
+                </div>
+              ) : null}
+              {isPaginatedEpisodes && hasEpisodesError ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
+                  role="alert"
+                >
+                  <span>
+                    {episodesState?.error || "Failed to load more episodes."}
+                  </span>
+                  {onRetryEpisodes ? (
+                    <button
+                      type="button"
+                      onClick={onRetryEpisodes}
+                      className="sd-btn"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Retry
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {isPaginatedEpisodes &&
+              nextEpisodePage !== null &&
+              !isEpisodesLoading &&
+              !hasEpisodesError &&
+              onLoadMoreEpisodes ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => onLoadMoreEpisodes(nextEpisodePage)}
+                    className="sd-btn"
+                  >
+                    Load more episodes
+                  </button>
+                </div>
+              ) : null}
+              {reachedPageLimit ? (
+                <div className="flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12px] text-[var(--muted)]">
+                  <span>
+                    Showing the first {nativeEpisodes.length.toLocaleString()}{" "}
+                    of {totalPaginatedEpisodes.toLocaleString()} episodes
+                    (maximum 100 pages per dialog view).
+                  </span>
+                  {providerEntryUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => BrowserOpenURL(providerEntryUrl)}
+                      className="sd-btn"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Open on {details.provider}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          ) : hasEpisodesError ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
+              role="alert"
+            >
+              <span>{episodesState?.error || "Failed to load episodes."}</span>
+              {onRetryEpisodes ? (
+                <button
+                  type="button"
+                  onClick={onRetryEpisodes}
+                  className="sd-btn"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry
+                </button>
+              ) : null}
+            </div>
+          ) : isEpisodesLoading && showDelayedSpinner ? (
+            <div
+              className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--muted)]"
+              role="status"
+            >
+              <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
+              Loading {seasonTitle} episodes from {details.provider}…
+            </div>
+          ) : showEmptyEpisodes ? (
+            <div className="flex max-w-[680px] items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <Film className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
+              <div className="flex flex-col gap-1.5">
+                <h3 className="text-[13.5px] font-[650] text-[var(--text)]">
+                  No Episodes Listed for {seasonTitle}
+                </h3>
                 <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
-                  {details.provider} does not provide episode entries for this
-                  title. Browsing Show Details never modifies Rensaku&apos;s
+                  {details.provider} did not return episode entries for this
+                  season. Browsing Show Details never modifies Rensaku&apos;s
                   selected metadata, season focus, imported files, or Undo
                   state.
                 </p>
-              )}
+              </div>
             </div>
-          </div>
-        ) : nativeEpisodes.length > 0 ? (
-          <>
-            {hasEpisodesError && !isPaginatedEpisodes ? (
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
-                role="alert"
-              >
-                <span>
-                  {episodesState?.error || "Failed to load episodes."}
-                </span>
-                {onRetryEpisodes ? (
-                  <button
-                    type="button"
-                    onClick={onRetryEpisodes}
-                    className="sd-btn"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Retry
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            {isPaginatedEpisodes ? (
-              <div className="flex items-center justify-between text-[11.5px] text-[var(--muted)] tabular-nums">
-                <span>
-                  Showing {nativeEpisodes.length.toLocaleString()}
-                  {totalPaginatedEpisodes > 0
-                    ? ` of ${totalPaginatedEpisodes.toLocaleString()}`
-                    : ""}{" "}
-                  episode{nativeEpisodes.length === 1 ? "" : "s"}
-                  {nextEpisodePage !== null ? " · More available" : ""}
-                </span>
-              </div>
-            ) : null}
-            <div className="grid gap-3 md:grid-cols-2">
-              {nativeEpisodes.map((ep, idx) => {
-                const thumbUrl = safeShowHttpsUrl(ep.thumbnail);
-                const epUrl = safeShowHttpsUrl(ep.url);
-                const groupBadges = resolveEpisodeGroupCardBadges({
-                  episode: ep,
-                  selectedSeason,
-                  hasActiveEpisodeGroup,
-                  originalSeasons,
-                  canonicalDisplayMap,
-                });
-                const badge = isAniDB
-                  ? ep.type === "special" || ep.season === 0
-                    ? `S${ep.number}`
-                    : `EP ${ep.number}`
-                  : groupBadges.badge;
-                const canonicalLabel = isAniDB
-                  ? ""
-                  : groupBadges.canonicalLabel;
-                const airDateText = ep.airDate
-                  ? formatDisplayDate(ep.airDate)
-                  : ep.airingAt
-                    ? formatUnixDate(ep.airingAt)
-                    : "";
-                const airTimestamp = ep.airingAt
-                  ? formatUnixUTCTimestamp(ep.airingAt)
-                  : undefined;
-
-                const body = (
-                  <>
-                    <div className="relative flex aspect-video w-[142px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-[var(--border)] bg-[var(--panel)] max-[520px]:w-[112px]">
-                      <MetadataArtwork
-                        src={thumbUrl}
-                        alt=""
-                        fallbackVariant="episode"
-                        className="h-full! w-full! rounded-none! border-0! bg-transparent!"
-                      />
-                    </div>
-
-                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex min-w-0 items-center gap-1.5">
-                          <span className="sd-episode-badge">{badge}</span>
-                          {canonicalLabel ? (
-                            <span
-                              className="rounded border border-[var(--border)] bg-[var(--panel)] px-1.5 py-0.5 text-[10px] font-[550] text-[var(--muted)] tabular-nums"
-                              title="Canonical TMDB season and episode number"
-                            >
-                              {canonicalLabel}
-                            </span>
-                          ) : null}
-                        </span>
-                        <div className="flex items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums">
-                          {ep.score ? (
-                            <span className="inline-flex items-center gap-1 text-[var(--secondary)]">
-                              <Star className="h-3 w-3 text-[var(--muted)]" />
-                              {ep.score}
-                            </span>
-                          ) : null}
-                          {epUrl ? (
-                            <ExternalLink className="h-3 w-3 shrink-0 text-[var(--muted)]" />
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <strong
-                        className="line-clamp-2 text-[12.5px] leading-[1.35] font-[600] text-[var(--text)]"
-                        title={ep.title}
-                      >
-                        {ep.title || `Episode ${ep.number}`}
-                      </strong>
-
-                      {ep.summary ? (
-                        <p className="line-clamp-2 text-[11.5px] leading-[1.45] text-[var(--muted)]">
-                          {ep.summary}
-                        </p>
-                      ) : null}
-
-                      <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--muted)] tabular-nums">
-                        {airDateText ? (
-                          <span
-                            className="inline-flex items-center gap-1 text-[var(--secondary)]"
-                            title={airTimestamp}
-                          >
-                            <Calendar className="h-3 w-3 text-[var(--muted)]" />
-                            {airDateText}
-                          </span>
-                        ) : null}
-                        {airDateText && ep.duration ? (
-                          <span aria-hidden="true">·</span>
-                        ) : null}
-                        {ep.duration ? <span>{ep.duration} min</span> : null}
-                      </div>
-                    </div>
-                  </>
-                );
-
-                if (epUrl) {
-                  return (
-                    <button
-                      key={ep.id || `${badge}-${idx}`}
-                      type="button"
-                      onClick={() => BrowserOpenURL(epUrl)}
-                      className="sd-card-btn items-stretch gap-3"
-                    >
-                      {body}
-                    </button>
-                  );
-                }
-                return (
-                  <div
-                    key={ep.id || `${badge}-${idx}`}
-                    className="flex items-stretch gap-3 rounded-[9px] border border-[var(--border)] bg-[var(--surface)] p-2.5"
-                  >
-                    {body}
-                  </div>
-                );
-              })}
-            </div>
-            {isPaginatedEpisodes && isEpisodesLoading ? (
-              <div
-                className="flex items-center gap-2 text-[12.5px] text-[var(--muted)]"
-                role="status"
-              >
-                <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
-                Loading more episodes…
-              </div>
-            ) : null}
-            {isPaginatedEpisodes && hasEpisodesError ? (
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
-                role="alert"
-              >
-                <span>
-                  {episodesState?.error || "Failed to load more episodes."}
-                </span>
-                {onRetryEpisodes ? (
-                  <button
-                    type="button"
-                    onClick={onRetryEpisodes}
-                    className="sd-btn"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Retry
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            {isPaginatedEpisodes &&
-            nextEpisodePage !== null &&
-            !isEpisodesLoading &&
-            !hasEpisodesError &&
-            onLoadMoreEpisodes ? (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => onLoadMoreEpisodes(nextEpisodePage)}
-                  className="sd-btn"
-                >
-                  Load more episodes
-                </button>
-              </div>
-            ) : null}
-            {reachedPageLimit ? (
-              <div className="flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12px] text-[var(--muted)]">
-                <span>
-                  Showing the first {nativeEpisodes.length.toLocaleString()} of{" "}
-                  {totalPaginatedEpisodes.toLocaleString()} episodes (maximum
-                  100 pages per dialog view).
-                </span>
-                {providerEntryUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => BrowserOpenURL(providerEntryUrl)}
-                    className="sd-btn"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Open on {details.provider}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </>
-        ) : hasEpisodesError ? (
-          <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))] px-4 py-3 text-[12.5px]"
-            role="alert"
-          >
-            <span>{episodesState?.error || "Failed to load episodes."}</span>
-            {onRetryEpisodes ? (
-              <button
-                type="button"
-                onClick={onRetryEpisodes}
-                className="sd-btn"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Retry
-              </button>
-            ) : null}
-          </div>
-        ) : isEpisodesLoading && showDelayedSpinner ? (
-          <div
-            className="flex items-center gap-2 py-4 text-[12.5px] text-[var(--muted)]"
-            role="status"
-          >
-            <LoaderCircle className="h-4 w-4 animate-spin text-[var(--accent-icon)] motion-reduce:animate-none" />
-            Loading {seasonTitle} episodes from {details.provider}…
-          </div>
-        ) : showEmptyEpisodes ? (
-          <div className="flex max-w-[680px] items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <Film className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
-            <div className="flex flex-col gap-1.5">
-              <h3 className="text-[13.5px] font-[650] text-[var(--text)]">
-                No Episodes Listed for {seasonTitle}
-              </h3>
-              <p className="text-[12px] leading-[1.55] text-[var(--muted)]">
-                {details.provider} did not return episode entries for this
-                season. Browsing Show Details never modifies Rensaku&apos;s
-                selected metadata, season focus, imported files, or Undo state.
-              </p>
-            </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     );
   }

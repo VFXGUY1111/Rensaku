@@ -394,11 +394,17 @@
 
 /* Season lists expose a visible scrollbar whenever seasons overflow. */
 .season-select-content {
-  max-height: 233px !important;
+  max-height: min(
+    274px,
+    var(--radix-select-content-available-height)
+  ) !important;
 }
 
 .season-select-content .polished-select-viewport {
-  max-height: 231px !important;
+  max-height: min(
+    272px,
+    var(--radix-select-content-available-height)
+  ) !important;
   overflow-y: auto !important;
   scrollbar-color: var(--border-strong) var(--surface);
   scrollbar-width: thin;

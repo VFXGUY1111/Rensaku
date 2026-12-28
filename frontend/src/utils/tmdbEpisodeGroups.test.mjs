@@ -2235,7 +2235,7 @@ test("buildSeasonPartMappingSummary shows accurate mapped counts for Original Se
   );
   assert.match(ssSrc, /mappedSeasonLabels\?: Record<number, string>/);
   assert.match(ssSrc, /mappedSeasonHasFiles\?: Record<number, boolean>/);
-  assert.match(ssSrc, /aria-label="Season"/);
+  assert.match(ssSrc, /aria-label=\{unitLabel\}/);
   assert.match(ssSrc, /data-imported=\{imported \? "true" : "false"\}/);
   const scSrc = readFileSync(
     new URL("../components/SidebarEpisodeControls.tsx", import.meta.url),
