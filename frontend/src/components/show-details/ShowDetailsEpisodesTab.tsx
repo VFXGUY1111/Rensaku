@@ -1,6 +1,8 @@
 import {
   Calendar,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   ExternalLink,
   Film,
@@ -40,7 +42,15 @@ import {
   resolveEpisodeGroupCardBadges,
   showEpisodesSeasonCacheKey,
 } from "../../utils/tmdbEpisodeGroups.js";
-import { resolveTablistKeyNavigation } from "../../utils/seasonSelector.js";
+import {
+  formatQuickJumpSeasonLabel,
+  resolveHorizontalScrollMetrics,
+  resolveHorizontalStepScrollLeft,
+  resolveRevealScrollPosition,
+  resolveTablistKeyNavigation,
+  resolveTablistWheelScrollLeft,
+  shouldShowSeasonQuickJump,
+} from "../../utils/seasonSelector.js";
 
 type Props = {
   details: metadata.ShowDetails;
@@ -111,8 +121,9 @@ export function ShowDetailsEpisodesTab({
   const tabPanelId = `${tabBaseId}-episodes-panel`;
   const anidbTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const seasonTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const seasonTablistRef = useRef<HTMLDivElement | null>(null);
   const isAniList = details.provider.toLowerCase() === "anilist";
-  const seasons = details.seasons ?? [];
+  const seasons = useMemo(() => details.seasons ?? [], [details.seasons]);
   const hasActiveEpisodeGroup = Boolean(
     normalizeEpisodeGroupSelection(selectedEpisodeGroupId),
   );
@@ -244,6 +255,128 @@ export function ShowDetailsEpisodesTab({
     details.id,
   ]);
 
+  const [seasonScrollMetrics, setSeasonScrollMetrics] = useState({
+    isOverflowing: false,
+    canScrollLeft: false,
+    canScrollRight: false,
+    maxScroll: 0,
+  });
+
+  const syncSeasonScrollMetrics = () => {
+    const rail = seasonTablistRef.current;
+    if (!rail) {
+      setSeasonScrollMetrics((prev) =>
+        prev.isOverflowing ||
+        prev.canScrollLeft ||
+        prev.canScrollRight ||
+        prev.maxScroll !== 0
+          ? {
+              isOverflowing: false,
+              canScrollLeft: false,
+              canScrollRight: false,
+              maxScroll: 0,
+            }
+          : prev,
+      );
+      return;
+    }
+    const next = resolveHorizontalScrollMetrics({
+      scrollLeft: rail.scrollLeft,
+      clientWidth: rail.clientWidth,
+      scrollWidth: rail.scrollWidth,
+    });
+    setSeasonScrollMetrics((prev) =>
+      prev.isOverflowing === next.isOverflowing &&
+      prev.canScrollLeft === next.canScrollLeft &&
+      prev.canScrollRight === next.canScrollRight &&
+      prev.maxScroll === next.maxScroll
+        ? prev
+        : next,
+    );
+  };
+
+  const revealSeasonTabAtIndex = (idx: number) => {
+    const rail = seasonTablistRef.current;
+    const tabEl = seasonTabRefs.current[idx];
+    if (!rail || !tabEl) return;
+    const railRect = rail.getBoundingClientRect();
+    const tabRect = tabEl.getBoundingClientRect();
+    const nextScrollLeft = resolveRevealScrollPosition({
+      scrollOffset: rail.scrollLeft,
+      viewportSize: rail.clientWidth,
+      contentSize: rail.scrollWidth,
+      itemStart: tabRect.left - railRect.left + rail.scrollLeft,
+      itemSize: tabRect.width,
+      padding: 10,
+    });
+    if (nextScrollLeft !== null) {
+      rail.scrollLeft = nextScrollLeft;
+      syncSeasonScrollMetrics();
+    }
+  };
+
+  useEffect(() => {
+    if (isAniList || seasons.length === 0) {
+      syncSeasonScrollMetrics();
+      return;
+    }
+    const rail = seasonTablistRef.current;
+    if (!rail) return;
+    syncSeasonScrollMetrics();
+    const frameId = window.requestAnimationFrame(syncSeasonScrollMetrics);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(syncSeasonScrollMetrics);
+      observer.observe(rail);
+    }
+    const onWheel = (event: WheelEvent) => {
+      const nextScroll = resolveTablistWheelScrollLeft({
+        scrollLeft: rail.scrollLeft,
+        clientWidth: rail.clientWidth,
+        scrollWidth: rail.scrollWidth,
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+      });
+      if (nextScroll === null) return;
+      event.preventDefault();
+      rail.scrollLeft = nextScroll;
+      syncSeasonScrollMetrics();
+    };
+    rail.addEventListener("scroll", syncSeasonScrollMetrics, { passive: true });
+    rail.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      observer?.disconnect();
+      rail.removeEventListener("scroll", syncSeasonScrollMetrics);
+      rail.removeEventListener("wheel", onWheel);
+    };
+  }, [
+    isAniList,
+    seasons,
+    activeEpisodeGroupIdClean,
+    details.provider,
+    details.id,
+  ]);
+
+  useEffect(() => {
+    if (isAniList || seasons.length === 0) return;
+    const activeIdx = seasons.findIndex(
+      (item) => item.season === selectedSeason,
+    );
+    if (activeIdx < 0) return;
+    const frameId = window.requestAnimationFrame(() => {
+      revealSeasonTabAtIndex(activeIdx);
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [
+    isAniList,
+    seasons,
+    selectedSeason,
+    activeEpisodeGroupIdClean,
+    details.provider,
+    details.id,
+  ]);
+
   if (!isAniList) {
     const isMyAnimeList = details.provider.toLowerCase() === "myanimelist";
     const isKitsu = details.provider.toLowerCase() === "kitsu";
@@ -367,6 +500,43 @@ export function ShowDetailsEpisodesTab({
       : showAniDBTablist
         ? `${tabBaseId}-anidb-tab-${anidbTabs[anidbActiveIndex].season}`
         : undefined;
+    seasonTabRefs.current.length = seasons.length;
+    const resolveSeasonTabBadgeLabel = (item: metadata.ShowSeasonSummary) => {
+      const cachedSeason =
+        episodesBySeason?.[
+          showEpisodesSeasonCacheKey(selectedEpisodeGroupId, item.season)
+        ];
+      const badgeInfo = resolveSeasonPillBadge(details, item, cachedSeason);
+      return (isTVDB || isOMDb) &&
+        !hasActiveEpisodeGroup &&
+        (cachedSeason?.status === "ready" ||
+          cachedSeason?.status === "loading" ||
+          cachedSeason?.status === "error") &&
+        Number(cachedSeason?.total || 0) > 0
+        ? String(cachedSeason?.total ?? 0)
+        : badgeInfo.label;
+    };
+    const scrollSeasonRail = (direction: "left" | "right") => {
+      const rail = seasonTablistRef.current;
+      if (!rail) return;
+      const nextLeft = resolveHorizontalStepScrollLeft({
+        scrollLeft: rail.scrollLeft,
+        clientWidth: rail.clientWidth,
+        scrollWidth: rail.scrollWidth,
+        direction,
+      });
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (typeof rail.scrollTo === "function") {
+        rail.scrollTo({
+          left: nextLeft,
+          behavior: prefersReduced ? "auto" : "smooth",
+        });
+      } else {
+        rail.scrollLeft = nextLeft;
+      }
+    };
 
     return (
       <div className="flex flex-col gap-5">
@@ -482,83 +652,126 @@ export function ShowDetailsEpisodesTab({
         ) : null}
 
         {showSeasonTablist ? (
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="tablist"
-            aria-label="Select season"
-          >
-            {seasons.map((item, idx) => {
-              const active = item.season === selectedSeason;
-              const cachedSeason =
-                episodesBySeason?.[
-                  showEpisodesSeasonCacheKey(
-                    selectedEpisodeGroupId,
-                    item.season,
-                  )
-                ];
-              const badgeInfo = resolveSeasonPillBadge(
-                details,
-                item,
-                cachedSeason,
-              );
-              const pillBadgeLabel =
-                (isTVDB || isOMDb) &&
-                !hasActiveEpisodeGroup &&
-                (cachedSeason?.status === "ready" ||
-                  cachedSeason?.status === "loading" ||
-                  cachedSeason?.status === "error") &&
-                Number(cachedSeason?.total || 0) > 0
-                  ? String(cachedSeason?.total ?? 0)
-                  : badgeInfo.label;
-              return (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              {seasonScrollMetrics.isOverflowing ? (
                 <button
-                  key={item.id || item.season}
-                  ref={(el) => {
-                    seasonTabRefs.current[idx] = el;
-                  }}
-                  id={`${tabBaseId}-season-tab-${item.season}`}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls={tabPanelId}
-                  tabIndex={idx === seasonActiveIndex ? 0 : -1}
-                  title={
-                    hasActiveEpisodeGroup && item.name?.trim()
-                      ? item.name.trim()
-                      : undefined
-                  }
-                  onKeyDown={(event) => {
-                    const nextIndex = resolveTablistKeyNavigation(
-                      event.key,
-                      idx,
-                      seasons.length,
-                    );
-                    if (nextIndex === null) return;
-                    event.preventDefault();
-                    seasonTabRefs.current[nextIndex]?.focus();
-                  }}
-                  onClick={() => onSelectSeason?.(item.season)}
-                  className={`sd-season-tab inline-flex! h-[30px]! max-w-full! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
-                    active
-                      ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]! text-[var(--text)]!"
-                      : "border-[var(--border)]! bg-[var(--surface)]! text-[var(--secondary)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
-                  }`}
+                  tabIndex={-1}
+                  aria-label="Scroll seasons left"
+                  disabled={!seasonScrollMetrics.canScrollLeft}
+                  onClick={() => scrollSeasonRail("left")}
+                  className="sd-season-scroll-btn"
                 >
-                  <span className="max-w-[240px] truncate">
-                    {isTVDB && !hasActiveEpisodeGroup && item.season === 0
-                      ? item.name?.trim() || "Specials"
-                      : hasActiveEpisodeGroup && item.name?.trim()
-                        ? item.name.trim()
-                        : `Season ${item.season}`}
-                  </span>
-                  {pillBadgeLabel ? (
-                    <span className="shrink-0 text-[10.5px] text-[var(--muted)]">
-                      ({pillBadgeLabel})
-                    </span>
-                  ) : null}
+                  <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
-              );
-            })}
+              ) : null}
+              <div
+                ref={seasonTablistRef}
+                className="sd-season-tablist flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto"
+                role="tablist"
+                aria-label="Select season"
+              >
+                {seasons.map((item, idx) => {
+                  const active = item.season === selectedSeason;
+                  const pillBadgeLabel = resolveSeasonTabBadgeLabel(item);
+                  return (
+                    <button
+                      key={item.id || item.season}
+                      ref={(el) => {
+                        seasonTabRefs.current[idx] = el;
+                      }}
+                      id={`${tabBaseId}-season-tab-${item.season}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-controls={tabPanelId}
+                      tabIndex={idx === seasonActiveIndex ? 0 : -1}
+                      title={
+                        hasActiveEpisodeGroup && item.name?.trim()
+                          ? item.name.trim()
+                          : undefined
+                      }
+                      onKeyDown={(event) => {
+                        const nextIndex = resolveTablistKeyNavigation(
+                          event.key,
+                          idx,
+                          seasons.length,
+                        );
+                        if (nextIndex === null) return;
+                        event.preventDefault();
+                        seasonTabRefs.current[nextIndex]?.focus({
+                          preventScroll: true,
+                        });
+                        revealSeasonTabAtIndex(nextIndex);
+                      }}
+                      onClick={() => onSelectSeason?.(item.season)}
+                      className={`sd-season-tab inline-flex! h-[30px]! max-w-full! shrink-0! items-center! gap-1.5! rounded-lg! border! px-3! text-[12px]! font-[600]! tabular-nums! ${
+                        active
+                          ? "border-[var(--accent)]! bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))]! text-[var(--text)]!"
+                          : "border-[var(--border)]! bg-[var(--surface)]! text-[var(--secondary)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
+                      }`}
+                    >
+                      <span className="max-w-[240px] truncate">
+                        {isTVDB && !hasActiveEpisodeGroup && item.season === 0
+                          ? item.name?.trim() || "Specials"
+                          : hasActiveEpisodeGroup && item.name?.trim()
+                            ? item.name.trim()
+                            : `Season ${item.season}`}
+                      </span>
+                      {pillBadgeLabel ? (
+                        <span className="shrink-0 text-[10.5px] text-[var(--muted)]">
+                          ({pillBadgeLabel})
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {seasonScrollMetrics.isOverflowing ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label="Scroll seasons right"
+                  disabled={!seasonScrollMetrics.canScrollRight}
+                  onClick={() => scrollSeasonRail("right")}
+                  className="sd-season-scroll-btn"
+                >
+                  <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+            {shouldShowSeasonQuickJump(seasons.length) ? (
+              <div className="relative max-w-full min-w-[164px] shrink-0">
+                <select
+                  aria-label="Jump to season"
+                  value={String(
+                    seasons[seasonActiveIndex]?.season ?? selectedSeason,
+                  )}
+                  onChange={(event) =>
+                    onSelectSeason?.(Number(event.target.value))
+                  }
+                  className="peer h-[30px]! w-full! appearance-none! rounded-[6px]! border! border-[var(--border)]! bg-[var(--panel)]! py-0! pr-8! pl-2.5! text-[12px]! text-[var(--text)]! focus:border-[var(--accent)]! focus:outline-none!"
+                >
+                  {seasons.map((item) => {
+                    const badgeLabel = resolveSeasonTabBadgeLabel(item);
+                    return (
+                      <option key={item.id || item.season} value={item.season}>
+                        {formatQuickJumpSeasonLabel(item, {
+                          isTVDB,
+                          hasActiveEpisodeGroup,
+                          badgeLabel,
+                        })}
+                      </option>
+                    );
+                  })}
+                </select>
+                <ChevronDown
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted)]"
+                />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
