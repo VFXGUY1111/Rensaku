@@ -546,6 +546,14 @@ func (p *TVmaze) loadShowDetailsWithCounts(
 	if raw.ID <= 0 {
 		return ShowDetails{}, nil, nil, &ProviderError{Code: ErrorNoResults, Provider: p.Name(), Operation: "show details"}
 	}
+	if raw.ID != number {
+		return ShowDetails{}, nil, nil, &ProviderError{
+			Code:      ErrorBadResponse,
+			Provider:  p.Name(),
+			Operation: "show details",
+			Err:       fmt.Errorf("TVmaze show ID mismatch: requested %d, got %d", number, raw.ID),
+		}
+	}
 
 	nowFn := p.now
 	if nowFn == nil {
