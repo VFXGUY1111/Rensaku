@@ -67,6 +67,7 @@ import {
   clearShowEntriesForProvider,
   canAcceptShowDetailsResponse,
   beginShowDetailsLoad,
+  createEmptyProviderShowEntry,
   pruneUnloadedShowErrors,
   providerCredentialKeyForShow,
   formatCleanShowDetailsError,
@@ -3135,4 +3136,247 @@ test("Fix A: Show Details main-tab focus-visible and TMDB logo button styling co
     sourcesSrc,
     /onClick=\{\(\) => BrowserOpenURL\("https:\/\/www\.themoviedb\.org"\)\}(?:(?!<\/button>)[\s\S])*?title="Open TheMovieDB"(?:(?!<\/button>)[\s\S])*?aria-label="Open TheMovieDB"(?:(?!<\/button>)[\s\S])*?className="sd-logo-btn"(?:(?!<\/button>)[\s\S])*?src="\/provider-logos\/tmdb_short\.svg"(?:(?!<\/button>)[\s\S])*?alt="TMDB"/,
   );
+});
+
+test("TMDB Show Details credential-epoch wiring and mirrored stale-response lifecycle safety", () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
+
+  // 1. Source-contract wiring across App -> SidebarMetadataControls -> SelectedMetadataPreview -> ShowDetailsDialog.
+  //    (Verifies prop forwarding and guards exist in TSX; mounted React/WebView2 rendering is NOT executed here.)
+  const appSrc = read("../App.tsx");
+  const sidebarSrc = read("../components/SidebarMetadataControls.tsx");
+  const previewSrc = read("../components/SelectedMetadataPreview.tsx");
+  const dialogSrc = read("../components/ShowDetailsDialog.tsx");
+
+  assert.match(appSrc, /tmdbCredentialEpoch=\{tmdbCredentialEpoch\}/);
+  assert.match(sidebarSrc, /tmdbCredentialEpoch\?:\s*number;/);
+  assert.match(sidebarSrc, /tmdbCredentialEpoch\s*=\s*0,/);
+  assert.match(sidebarSrc, /tmdbCredentialEpoch=\{tmdbCredentialEpoch\}/);
+  assert.match(previewSrc, /tmdbCredentialEpoch\?:\s*number;/);
+  assert.match(previewSrc, /tmdbCredentialEpoch\s*=\s*0,/);
+  assert.match(previewSrc, /tmdbCredentialEpoch=\{tmdbCredentialEpoch\}/);
+
+  assert.match(dialogSrc, /tmdbCredentialEpoch\s*=\s*0,/);
+  assert.match(dialogSrc, /tmdbCredentialEpoch\?:\s*number;/);
+  assert.match(
+    dialogSrc,
+    /const tmdbCredentialEpochRef = useRef<number>\(tmdbCredentialEpoch\);/,
+  );
+  assert.match(
+    dialogSrc,
+    /const prevTmdbCredentialEpochRef = useRef<number>\(tmdbCredentialEpoch\);/,
+  );
+  assert.equal(
+    (
+      dialogSrc.match(
+        /if \(pl === "themoviedb"\) return tmdbCredentialEpochRef\.current;/g,
+      ) || []
+    ).length,
+    3,
+    "expected activeEpochFor, peopleEpochFor, and episodesEpochFor to read tmdbCredentialEpochRef",
+  );
+  assert.match(
+    dialogSrc,
+    /if \(prevTmdbCredentialEpochRef\.current === tmdbCredentialEpoch\) return;[\s\S]*?episodeGroupRequestRef\.current \+= 1;[\s\S]*?clearAllTMDBShowEntries\(entriesRef\.current\)[\s\S]*?clearAllTMDBEpisodeGroupsCache\([\s\S]*?activeProvider\.toLowerCase\(\) === "themoviedb"[\s\S]*?loadDetailsFor\(activeProvider, activeID, true\);/,
+  );
+  assert.match(
+    dialogSrc,
+    /const capturedGroupEpoch = isTMDBGroup\s*\?\s*tmdbCredentialEpochRef\.current\s*:\s*0;/,
+  );
+  assert.match(
+    dialogSrc,
+    /activeEpochFor\(targetProvider\) !== capturedEpoch \|\|\s*!canAcceptShowDetailsResponse\(/,
+  );
+  assert.match(
+    dialogSrc,
+    /activeEpochFor\(targetProvider\) === capturedEpoch &&\s*canAcceptShowDetailsResponse\(/,
+  );
+
+  // 2. Executable behavioral simulation mirroring ShowDetailsDialog's exact TMDB epoch + cache-isolation rules.
+  const tmdbKey = showEntryKey("TheMovieDB", "95479");
+  const tmdbOtherKey = showEntryKey("TheMovieDB", "1429");
+  const anilistKey = showEntryKey("AniList", "113415");
+  const malKey = showEntryKey("MyAnimeList", "40748");
+  const createState = () => ({
+    open: true,
+    activeProvider: "TheMovieDB",
+    activeID: "95479",
+    activeGroupId: "grp1",
+    requestCounter: 0,
+    groupRequestCounter: 0,
+    tmdbEpoch: 0,
+    entries: {
+      [tmdbKey]: {
+        ...createEmptyProviderShowEntry("TheMovieDB", "95479"),
+        detailsStatus: "ready",
+        details: { provider: "TheMovieDB", id: "95479", title: "Old TMDB" },
+      },
+      [tmdbOtherKey]: {
+        ...createEmptyProviderShowEntry("TheMovieDB", "1429"),
+        detailsStatus: "ready",
+        details: { provider: "TheMovieDB", id: "1429", title: "Other TMDB" },
+      },
+      [anilistKey]: {
+        ...createEmptyProviderShowEntry("AniList", "113415"),
+        detailsStatus: "ready",
+        details: { provider: "AniList", id: "113415", title: "AniList Show" },
+      },
+      [malKey]: {
+        ...createEmptyProviderShowEntry("MyAnimeList", "40748"),
+        detailsStatus: "ready",
+        details: { provider: "MyAnimeList", id: "40748", title: "MAL Show" },
+      },
+    },
+    groupsCache: {
+      [`${tmdbKey}:eg:grp1`]: { groupId: "grp1", title: "Old Group" },
+      [`${tmdbOtherKey}:eg:grp2`]: { groupId: "grp2", title: "Other Group" },
+    },
+    groupStatus: "ready",
+    groupError: "",
+  });
+
+  const epochFor = (s, pName) =>
+    pName.toLowerCase() === "themoviedb" ? s.tmdbEpoch : 0;
+
+  const startDetails = (s, pName, id) => {
+    const key = showEntryKey(pName, id);
+    const reqId = ++s.requestCounter;
+    const capturedEpoch = epochFor(s, pName);
+    const base = s.entries[key] ?? createEmptyProviderShowEntry(pName, id);
+    s.entries = {
+      ...s.entries,
+      [key]: beginShowDetailsLoad(base, reqId, true),
+    };
+    return { key, pName, reqId, capturedEpoch };
+  };
+  const resolveDetails = (s, tok, details) => {
+    if (
+      epochFor(s, tok.pName) !== tok.capturedEpoch ||
+      !canAcceptShowDetailsResponse({
+        open: s.open,
+        activeRequestId: s.entries[tok.key]?.detailsRequestId,
+        responseRequestId: tok.reqId,
+        provider: tok.pName,
+        activeCredentialEpoch: epochFor(s, tok.pName),
+        responseCredentialEpoch: tok.capturedEpoch,
+      })
+    ) {
+      return false;
+    }
+    s.entries = {
+      ...s.entries,
+      [tok.key]: {
+        ...s.entries[tok.key],
+        detailsStatus: "ready",
+        details,
+        detailsError: "",
+      },
+    };
+    return true;
+  };
+  const rejectDetails = (s, tok, err) => {
+    if (
+      epochFor(s, tok.pName) !== tok.capturedEpoch ||
+      !canAcceptShowDetailsResponse({
+        open: s.open,
+        activeRequestId: s.entries[tok.key]?.detailsRequestId,
+        responseRequestId: tok.reqId,
+        provider: tok.pName,
+        activeCredentialEpoch: epochFor(s, tok.pName),
+        responseCredentialEpoch: tok.capturedEpoch,
+      })
+    ) {
+      return false;
+    }
+    s.entries = {
+      ...s.entries,
+      [tok.key]: {
+        ...s.entries[tok.key],
+        detailsStatus: "error",
+        detailsError: err,
+      },
+    };
+    return true;
+  };
+  const rotateTMDB = (s) => {
+    s.tmdbEpoch += 1;
+    s.requestCounter += 1;
+    s.groupRequestCounter += 1;
+    s.entries = clearShowEntriesForProvider(s.entries, "themoviedb");
+    s.groupsCache = {};
+    s.groupStatus = "idle";
+    s.groupError = "";
+    if (
+      s.open &&
+      s.activeProvider.toLowerCase() === "themoviedb" &&
+      s.activeID
+    ) {
+      return startDetails(s, s.activeProvider, s.activeID);
+    }
+    return null;
+  };
+
+  // Scenario A: old resolve & reject after rotation are dropped; new request succeeds; unrelated providers untouched.
+  const s = createState();
+  const oldReq = startDetails(s, "TheMovieDB", "95479");
+  const oldPeopleReqId = ++s.requestCounter;
+  const oldPeopleEpoch = epochFor(s, "TheMovieDB");
+  const oldGroupReqId = ++s.groupRequestCounter;
+  const oldGroupEpoch = epochFor(s, "TheMovieDB");
+  s.entries[tmdbKey] = {
+    ...s.entries[tmdbKey],
+    characters: beginPeopleRequest(
+      s.entries[tmdbKey].characters,
+      1,
+      oldPeopleReqId,
+    ),
+  };
+
+  const newReq1 = rotateTMDB(s);
+  assert.ok(newReq1);
+  assert.equal(Object.hasOwn(s.entries, tmdbOtherKey), false);
+  assert.equal(s.entries[anilistKey].details.title, "AniList Show");
+  assert.equal(s.entries[malKey].details.title, "MAL Show");
+  assert.deepEqual(s.groupsCache, {});
+  assert.equal(s.groupStatus, "idle");
+
+  // Old details resolve & reject rejected.
+  assert.equal(resolveDetails(s, oldReq, { title: "STALE_0" }), false);
+  assert.equal(rejectDetails(s, oldReq, "HTTP 401 stale"), false);
+  // Old people & group responses rejected by epoch & groupRequestCounter.
+  assert.equal(epochFor(s, "TheMovieDB") === oldPeopleEpoch, false);
+  assert.equal(
+    oldGroupReqId === s.groupRequestCounter && oldGroupEpoch === s.tmdbEpoch,
+    false,
+  );
+  // Even without reloading, repeated rotation (epoch 1 -> 2) rejects epoch 1 and accepts only epoch 2.
+  const newReq2 = rotateTMDB(s);
+  assert.ok(newReq2);
+  assert.equal(resolveDetails(s, newReq1, { title: "STALE_1" }), false);
+  assert.equal(rejectDetails(s, newReq1, "HTTP 401 stale 1"), false);
+  assert.equal(resolveDetails(s, newReq2, { title: "FRESH_2" }), true);
+  assert.equal(s.entries[tmdbKey].details.title, "FRESH_2");
+  assert.equal(s.entries[anilistKey].details.title, "AniList Show");
+  assert.equal(s.entries[malKey].details.title, "MAL Show");
+
+  // Scenario B: rotation while viewing AniList does NOT reload AniList and clears TMDB only.
+  const sOther = createState();
+  sOther.activeProvider = "AniList";
+  sOther.activeID = "113415";
+  const reloadToken = rotateTMDB(sOther);
+  assert.equal(reloadToken, null);
+  assert.equal(sOther.entries[anilistKey].details.title, "AniList Show");
+  assert.equal(Object.hasOwn(sOther.entries, tmdbKey), false);
+
+  // Scenario C: closing the dialog invalidates obsolete in-flight TMDB requests.
+  const sClosed = createState();
+  const inFlight = startDetails(sClosed, "TheMovieDB", "95479");
+  sClosed.open = false;
+  sClosed.requestCounter += 1;
+  sClosed.groupRequestCounter += 1;
+  assert.equal(
+    resolveDetails(sClosed, inFlight, { title: "AFTER_CLOSE" }),
+    false,
+  );
+  assert.equal(rejectDetails(sClosed, inFlight, "ERR_AFTER_CLOSE"), false);
 });

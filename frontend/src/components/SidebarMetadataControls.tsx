@@ -22,6 +22,7 @@ type SidebarMetadataControlsProps = {
   selectedHit: Hit | null;
   focusedSeason?: number;
   focusedEpisodeGroupId?: string;
+  tmdbCredentialEpoch?: number;
   malCredentialEpoch?: number;
   tvdbCredentialEpoch?: number;
   omdbCredentialEpoch?: number;
@@ -57,6 +58,7 @@ export function SidebarMetadataControls({
   selectedHit,
   focusedSeason = 0,
   focusedEpisodeGroupId = "",
+  tmdbCredentialEpoch = 0,
   malCredentialEpoch = 0,
   tvdbCredentialEpoch = 0,
   omdbCredentialEpoch = 0,
@@ -147,6 +149,7 @@ export function SidebarMetadataControls({
         )}
         focusedSeason={focusedSeason}
         focusedEpisodeGroupId={focusedEpisodeGroupId}
+        tmdbCredentialEpoch={tmdbCredentialEpoch}
         malCredentialEpoch={malCredentialEpoch}
         tvdbCredentialEpoch={tvdbCredentialEpoch}
         omdbCredentialEpoch={omdbCredentialEpoch}
