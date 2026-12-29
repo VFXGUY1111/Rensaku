@@ -4,134 +4,212 @@ package main
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-const (
-	cryptProtectUIForbidden = 0x1
-	aniDBSecretFilename     = "anidb-password.dpapi"
-)
-
-type dataBlob struct {
-	size uint32
-	data *byte
-}
-
-var (
-	crypt32                = windows.NewLazySystemDLL("crypt32.dll")
-	kernel32               = windows.NewLazySystemDLL("kernel32.dll")
-	procCryptProtectData   = crypt32.NewProc("CryptProtectData")
-	procCryptUnprotectData = crypt32.NewProc("CryptUnprotectData")
-	procLocalFree          = kernel32.NewProc("LocalFree")
-)
+const aniDBSecretFilename = "anidb-password.dpapi"
 
 func aniDBSecretPath() string {
 	return filepath.Join(appDir(), aniDBSecretFilename)
 }
 
-func bytesBlob(value []byte) dataBlob {
-	if len(value) == 0 {
-		return dataBlob{}
-	}
-	return dataBlob{
-		size: uint32(len(value)),
-		data: &value[0],
-	}
+func zeroSecretBytes(b []byte) {
+	clear(b)
 }
 
-func blobBytes(blob dataBlob) []byte {
-	if blob.size == 0 || blob.data == nil {
+func extractNonEmptySecret(plain []byte) (string, error) {
+	if len(plain) == 0 {
+		return "", errors.New("decrypted AniDB secret is empty")
+	}
+	return string(plain), nil
+}
+
+func bytesBlob(value []byte) (windows.DataBlob, error) {
+	if uint64(len(value)) > math.MaxUint32 {
+		return windows.DataBlob{}, errors.New("AniDB secret exceeds maximum DPAPI size")
+	}
+	if len(value) == 0 {
+		return windows.DataBlob{}, nil
+	}
+	return windows.DataBlob{
+		Size: uint32(len(value)),
+		Data: &value[0],
+	}, nil
+}
+
+func blobBytes(blob windows.DataBlob) []byte {
+	if blob.Size == 0 || blob.Data == nil {
 		return nil
 	}
-	source := unsafe.Slice(blob.data, blob.size)
+	source := unsafe.Slice(blob.Data, blob.Size)
 	result := make([]byte, len(source))
 	copy(result, source)
 	return result
 }
 
 func protectCurrentUser(value []byte) ([]byte, error) {
-	input := bytesBlob(value)
-	var output dataBlob
-
-	result, _, callErr := procCryptProtectData.Call(
-		uintptr(unsafe.Pointer(&input)),
-		0,
-		0,
-		0,
-		0,
-		cryptProtectUIForbidden,
-		uintptr(unsafe.Pointer(&output)),
-	)
-	if result == 0 {
-		return nil, callErr
+	if len(value) == 0 {
+		return nil, errors.New("AniDB secret is empty")
 	}
-	defer procLocalFree.Call(uintptr(unsafe.Pointer(output.data)))
+	input, err := bytesBlob(value)
+	if err != nil {
+		return nil, err
+	}
+	var output windows.DataBlob
+
+	err = windows.CryptProtectData(
+		&input,
+		nil,
+		nil,
+		0,
+		nil,
+		windows.CRYPTPROTECT_UI_FORBIDDEN,
+		&output,
+	)
+	runtime.KeepAlive(value)
+	if err != nil {
+		return nil, err
+	}
+	if output.Data != nil {
+		defer func() {
+			_, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(output.Data)))
+		}()
+	}
 
 	return blobBytes(output), nil
 }
 
 func unprotectCurrentUser(value []byte) ([]byte, error) {
-	input := bytesBlob(value)
-	var output dataBlob
-
-	result, _, callErr := procCryptUnprotectData.Call(
-		uintptr(unsafe.Pointer(&input)),
-		0,
-		0,
-		0,
-		0,
-		cryptProtectUIForbidden,
-		uintptr(unsafe.Pointer(&output)),
-	)
-	if result == 0 {
-		return nil, callErr
+	if len(value) == 0 {
+		return nil, errors.New("encrypted AniDB secret is empty")
 	}
-	defer procLocalFree.Call(uintptr(unsafe.Pointer(output.data)))
+	input, err := bytesBlob(value)
+	if err != nil {
+		return nil, err
+	}
+	var output windows.DataBlob
+
+	err = windows.CryptUnprotectData(
+		&input,
+		nil,
+		nil,
+		0,
+		nil,
+		windows.CRYPTPROTECT_UI_FORBIDDEN,
+		&output,
+	)
+	runtime.KeepAlive(value)
+	if err != nil {
+		return nil, err
+	}
+	if output.Data != nil {
+		defer func() {
+			if output.Size > 0 {
+				clear(unsafe.Slice(output.Data, output.Size))
+				runtime.KeepAlive(output.Data)
+			}
+			_, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(output.Data)))
+		}()
+	}
 
 	return blobBytes(output), nil
 }
 
 func saveAniDBSecret(password string) error {
+	return saveAniDBSecretAt(aniDBSecretPath(), password)
+}
+
+func saveAniDBSecretAt(path string, password string) error {
 	if password == "" {
 		return errors.New("AniDB password is empty")
 	}
 
-	protected, err := protectCurrentUser([]byte(password))
+	plainBytes := []byte(password)
+	defer zeroSecretBytes(plainBytes)
+
+	protected, err := protectCurrentUser(plainBytes)
 	if err != nil {
 		return err
 	}
 
-	if err := os.MkdirAll(appDir(), 0700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 
-	return os.WriteFile(aniDBSecretPath(), protected, 0600)
+	tmpFile, err := os.CreateTemp(dir, ".anidb-password-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTemp := true
+	defer func() {
+		if cleanupTemp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmpFile.Write(protected); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanupTemp = false
+	return nil
 }
 
 func loadAniDBSecret() (string, bool, error) {
-	protected, err := os.ReadFile(aniDBSecretPath())
-	if os.IsNotExist(err) {
+	return loadAniDBSecretAt(aniDBSecretPath())
+}
+
+func loadAniDBSecretAt(path string) (string, bool, error) {
+	protected, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
+	}
+	if len(protected) == 0 {
+		return "", false, errors.New("saved AniDB secret is empty")
 	}
 
 	plain, err := unprotectCurrentUser(protected)
 	if err != nil {
 		return "", false, err
 	}
+	defer zeroSecretBytes(plain)
 
-	return string(plain), true, nil
+	secret, err := extractNonEmptySecret(plain)
+	if err != nil {
+		return "", false, err
+	}
+
+	return secret, true, nil
 }
 
 func deleteAniDBSecret() error {
-	err := os.Remove(aniDBSecretPath())
-	if os.IsNotExist(err) {
+	return deleteAniDBSecretAt(aniDBSecretPath())
+}
+
+func deleteAniDBSecretAt(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	return err
