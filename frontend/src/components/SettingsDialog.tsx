@@ -61,6 +61,7 @@ type Props = {
   onTabChange: (tab: SettingsTab) => void;
   onDraftChange: (draft: AppConfig) => void;
   onOpenAddFont: () => void;
+  onRemoveFont: (font: string) => void;
   version: string;
   updateState: import("../types/updates").UpdateCheckState;
   updateMessage: string;
@@ -172,7 +173,9 @@ export function SettingsDialog(p: Props) {
                   fonts={[...p.bundledFontChoices, ...p.addedFonts]}
                   accents={p.accentChoices}
                   onChange={p.onDraftChange}
+                  addedFonts={p.addedFonts}
                   onAddFont={p.onOpenAddFont}
+                  onRemoveFont={p.onRemoveFont}
                   selectCollisionBoundary={dialogBoundaryRef.current}
                 />
               )}
