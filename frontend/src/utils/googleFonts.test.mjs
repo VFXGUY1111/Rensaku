@@ -6,17 +6,23 @@ import {
   GOOGLE_FONTS_STORAGE_KEY,
   GOOGLE_FONT_LINK_ID,
   GOOGLE_FONT_ORIGINS_STORAGE_KEY,
+  GOOGLE_FONT_PREVIEW_LINK_ID,
   areFontOriginsEqual,
   buildGoogleFontStylesheetUrl,
+  doesFontFaceMatchFamily,
   encodeGoogleFontFamilyParam,
   filterFontOriginsForList,
   formatCssFontStack,
+  hasBalancedParentheses,
   isSafeFontFamilyName,
+  loadAndVerifyGoogleFontPreview,
   mergeUniqueFontList,
   normalizeFontFamilyName,
   parseGoogleFontFamilyFromUrl,
   parseStoredFontList,
   parseStoredFontOrigins,
+  removeFontFromList,
+  removeGoogleFontPreviewLink,
   resolveFontSource,
   shouldLoadGoogleFontStylesheet,
   syncGoogleFontStylesheetLink,
@@ -24,14 +30,18 @@ import {
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
-function createFakeDocument() {
+function createFakeDocument({ onHref, fontLoad } = {}) {
   const headChildren = [];
+  const requested = [];
   const createElement = (tag) => {
     let hrefValue = "";
-    return {
+    const el = {
       tag,
       id: "",
       rel: "",
+      dataset: {},
+      onload: null,
+      onerror: null,
       hrefAssignments: 0,
       get href() {
         return hrefValue;
@@ -39,6 +49,10 @@ function createFakeDocument() {
       set href(next) {
         hrefValue = next;
         this.hrefAssignments += 1;
+        requested.push(next);
+        if (onHref) {
+          queueMicrotask(() => onHref(el, next));
+        }
       },
       getAttribute(name) {
         return name === "href" ? hrefValue || null : null;
@@ -48,8 +62,10 @@ function createFakeDocument() {
         if (index >= 0) headChildren.splice(index, 1);
       },
     };
+    return el;
   };
   return {
+    requested,
     head: {
       children: headChildren,
       appendChild(el) {
@@ -60,10 +76,11 @@ function createFakeDocument() {
     getElementById(id) {
       return headChildren.find((el) => el.id === id) || null;
     },
+    fonts: fontLoad ? { load: fontLoad } : undefined,
   };
 }
 
-test("parseGoogleFontFamilyFromUrl accepts valid specimen and selection URLs and handles axis suffixes", () => {
+test("parseGoogleFontFamilyFromUrl accepts valid specimen and selection URLs including trailing subpath slash and axis suffixes", () => {
   assert.equal(
     parseGoogleFontFamilyFromUrl("https://fonts.google.com/specimen/Fira+Code"),
     "Fira Code",
@@ -77,6 +94,12 @@ test("parseGoogleFontFamilyFromUrl accepts valid specimen and selection URLs and
   assert.equal(
     parseGoogleFontFamilyFromUrl(
       "https://fonts.google.com/specimen/Fira+Code/about",
+    ),
+    "Fira Code",
+  );
+  assert.equal(
+    parseGoogleFontFamilyFromUrl(
+      "https://fonts.google.com/specimen/Fira+Code/about/",
     ),
     "Fira Code",
   );
@@ -152,7 +175,7 @@ test("parseGoogleFontFamilyFromUrl accepts valid specimen and selection URLs and
   );
 });
 
-test("parseGoogleFontFamilyFromUrl rejects invalid schemes, hosts, paths, encodings, injections, and lengths", () => {
+test("parseGoogleFontFamilyFromUrl rejects invalid schemes, hosts, paths, unbalanced parens, encodings, injections, and lengths", () => {
   const invalidUrls = [
     "",
     "Fira Code",
@@ -162,9 +185,12 @@ test("parseGoogleFontFamilyFromUrl rejects invalid schemes, hosts, paths, encodi
     "https://user:pass@fonts.google.com/specimen/Fira+Code",
     "https://fonts.google.com/specimen/",
     "https://fonts.google.com/specimen//about",
-    "https://fonts.google.com/specimen/Fira+Code/a/b",
-    "https://fonts.google.com/specimen/Fira+Code/invalid",
+    "https://fonts.google.com/specimen/Fira+Code/about/extra",
+    "https://fonts.google.com/specimen/Fira+Code/invalid/",
     "https://fonts.google.com/specimen/%E0%A4%A",
+    "https://fonts.google.com/specimen/Caveat+(orghghghgh",
+    "https://fonts.google.com/specimen/Caveat+()",
+    "https://fonts.google.com/specimen/Caveat)Bad",
     "https://fonts.google.com/specimen/Fira+Code:wght@400;700",
     "https://fonts.google.com/specimen/Fira%2FCode",
     "https://fonts.google.com/specimen/Fira%5CCode",
@@ -191,10 +217,16 @@ test("parseGoogleFontFamilyFromUrl rejects invalid schemes, hosts, paths, encodi
   }
 });
 
-test("buildGoogleFontStylesheetUrl and formatCssFontStack safely encode spaces, Unicode, punctuation, and reject unsafe input", () => {
+test("balanced parentheses, safe encoding, weighted/weightless URLs, and safe CSS stack formatting", () => {
+  assert.equal(hasBalancedParentheses("Caveat (orghghghgh"), false);
+  assert.equal(hasBalancedParentheses("Foo)Bar"), false);
+  assert.equal(hasBalancedParentheses("Foo ()"), false);
+  assert.equal(hasBalancedParentheses("A'B (C)"), true);
+  assert.equal(hasBalancedParentheses("Font (Var (2))"), true);
   assert.equal(normalizeFontFamilyName("  Fira   Code  "), "Fira Code");
   assert.equal(isSafeFontFamilyName("Noto Sans 日本語"), true);
   assert.equal(isSafeFontFamilyName("Font’s Name (2)"), true);
+  assert.equal(isSafeFontFamilyName("Caveat (orghghghgh"), false);
   assert.equal(isSafeFontFamilyName("..."), false);
   assert.equal(isSafeFontFamilyName('Bad"Font'), false);
   assert.equal(isSafeFontFamilyName("Bad\\Font"), false);
@@ -212,10 +244,19 @@ test("buildGoogleFontStylesheetUrl and formatCssFontStack safely encode spaces, 
     buildGoogleFontStylesheetUrl("A'B (C)+D"),
     "https://fonts.googleapis.com/css2?family=A%27B+%28C%29%2BD:wght@400;500;600;700&display=swap",
   );
+  assert.equal(
+    buildGoogleFontStylesheetUrl("Space Mono", { includeWeights: false }),
+    "https://fonts.googleapis.com/css2?family=Space+Mono&display=swap",
+  );
+  assert.equal(
+    buildGoogleFontStylesheetUrl("Noto Sans 日本語", { includeWeights: false }),
+    "https://fonts.googleapis.com/css2?family=Noto+Sans+%E6%97%A5%E6%9C%AC%E8%AA%9E&display=swap",
+  );
   assert.equal(buildGoogleFontStylesheetUrl("Roboto:wght@400;700"), null);
   assert.equal(buildGoogleFontStylesheetUrl("Roboto&display=block"), null);
   assert.equal(buildGoogleFontStylesheetUrl("Roboto#fragment"), null);
   assert.equal(buildGoogleFontStylesheetUrl('Roboto";url(evil)'), null);
+  assert.equal(buildGoogleFontStylesheetUrl("Caveat (bad"), null);
 
   assert.equal(
     formatCssFontStack("Fira Code"),
@@ -231,7 +272,7 @@ test("buildGoogleFontStylesheetUrl and formatCssFontStack safely encode spaces, 
   );
 });
 
-test("stored font list and origin map parsing withstand corruption, duplicates, and prototype pollution", () => {
+test("stored font list, removal helper, and origin map resist corruption, duplicates, and prototype pollution", () => {
   assert.deepEqual(parseStoredFontList("{broken"), []);
   assert.deepEqual(parseStoredFontList("123"), []);
   assert.deepEqual(parseStoredFontList(null), []);
@@ -241,6 +282,7 @@ test("stored font list and origin map parsing withstand corruption, duplicates, 
       42,
       "fira code",
       "Bad;Font",
+      "Caveat (orghghghgh",
       "  Cascadia   Mono  ",
       "...",
     ]),
@@ -249,6 +291,10 @@ test("stored font list and origin map parsing withstand corruption, duplicates, 
   assert.deepEqual(
     mergeUniqueFontList(["LegacyFont"], ["legacyfont", "Fira Code"]),
     ["LegacyFont", "Fira Code"],
+  );
+  assert.deepEqual(
+    removeFontFromList(["Caveat", "Caveat (Bad)", "Cabin"], "caveat (bad)"),
+    ["Caveat", "Cabin"],
   );
 
   assert.deepEqual(parseStoredFontOrigins("{broken"), {});
@@ -280,8 +326,8 @@ test("stored font list and origin map parsing withstand corruption, duplicates, 
   assert.equal(GOOGLE_FONT_ORIGINS_STORAGE_KEY, "aniloom-font-origins");
 });
 
-test("font origin classification preserves privacy for local and unknown-origin legacy fonts across restart and backup restore", () => {
-  const bundled = new Set(["Google Sans", "Inter"]);
+test("font origin classification preserves privacy, case-insensitive bundled lookup, removal cleanup, and backup restore", () => {
+  const bundled = new Set(["Google Sans", "Inter", "Poppins"]);
   const persistedOrigins = parseStoredFontOrigins(
     JSON.stringify({
       "Fira Code": "google",
@@ -291,7 +337,7 @@ test("font origin classification preserves privacy for local and unknown-origin 
 
   assert.equal(
     resolveFontSource({
-      selected: "Inter",
+      selected: "poppins",
       bundledGoogleFonts: bundled,
       fontOrigins: persistedOrigins,
     }),
@@ -299,14 +345,12 @@ test("font origin classification preserves privacy for local and unknown-origin 
   );
   assert.equal(
     shouldLoadGoogleFontStylesheet({
-      selected: "Inter",
+      selected: "poppins",
       bundledGoogleFonts: bundled,
       fontOrigins: persistedOrigins,
     }),
     true,
   );
-
-  // Explicitly added Google Font loads immediately and after simulated restart.
   assert.equal(
     resolveFontSource({
       selected: "Fira Code",
@@ -323,8 +367,6 @@ test("font origin classification preserves privacy for local and unknown-origin 
     }),
     true,
   );
-
-  // Explicitly added local Windows font stays offline.
   assert.equal(
     resolveFontSource({
       selected: "Cascadia Mono",
@@ -341,8 +383,6 @@ test("font origin classification preserves privacy for local and unknown-origin 
     }),
     false,
   );
-
-  // Unknown-origin legacy entry never triggers Google Fonts requests.
   assert.equal(
     resolveFontSource({
       selected: "Unknown Legacy Font",
@@ -360,7 +400,17 @@ test("font origin classification preserves privacy for local and unknown-origin 
     false,
   );
 
-  // Backup restore on a fresh machine keeps unknown backup fonts offline.
+  // Simulated removal + Cancel/Save origin cleanup
+  const afterRemove = removeFontFromList(
+    ["Fira Code", "Cascadia Mono"],
+    "Fira Code",
+  );
+  assert.deepEqual(afterRemove, ["Cascadia Mono"]);
+  assert.deepEqual(filterFontOriginsForList(persistedOrigins, afterRemove), {
+    "cascadia mono": "local",
+  });
+
+  // Backup restore on a fresh machine keeps unknown backup fonts offline
   const backupAddedFonts = parseStoredFontList([
     "Fira Code",
     "Cascadia Mono",
@@ -377,7 +427,7 @@ test("font origin classification preserves privacy for local and unknown-origin 
     false,
   );
 
-  // Backup restore on the same machine preserves verified origins and drops stale keys.
+  // Backup restore on the same machine preserves verified origins and drops stale keys
   const sameMachineOrigins = filterFontOriginsForList(
     { ...persistedOrigins, "removed font": "google" },
     backupAddedFonts,
@@ -404,7 +454,7 @@ test("font origin classification preserves privacy for local and unknown-origin 
   );
 });
 
-test("syncGoogleFontStylesheetLink reuses one link, skips redundant writes, handles rapid switching, and removes stale links", () => {
+test("syncGoogleFontStylesheetLink handles reuse, noop, rapid switching, weightless fallback, and removal", async () => {
   const doc = createFakeDocument();
   const firaUrl = buildGoogleFontStylesheetUrl("Fira Code");
   const notoUrl = buildGoogleFontStylesheetUrl("Noto Sans 日本語");
@@ -417,30 +467,136 @@ test("syncGoogleFontStylesheetLink reuses one link, skips redundant writes, hand
   const link = doc.getElementById(GOOGLE_FONT_LINK_ID);
   assert.ok(link);
   assert.equal(link.hrefAssignments, 1);
-
   assert.equal(syncGoogleFontStylesheetLink(doc, firaUrl), "unchanged");
   assert.equal(link.hrefAssignments, 1);
-
-  // Rapid switches keep a single link element pointing to the latest URL.
   assert.equal(syncGoogleFontStylesheetLink(doc, notoUrl), "updated");
   assert.equal(syncGoogleFontStylesheetLink(doc, robotoSlabUrl), "updated");
   assert.equal(doc.head.children.length, 1);
   assert.equal(link.href, robotoSlabUrl);
   assert.equal(link.hrefAssignments, 3);
-
-  // Unsafe URL or local/unknown-legacy switch removes stale stylesheet link.
   assert.equal(
     syncGoogleFontStylesheetLink(doc, "https://evil.example/css2?family=Foo"),
     "removed",
   );
   assert.equal(doc.head.children.length, 0);
 
-  assert.equal(syncGoogleFontStylesheetLink(doc, firaUrl), "created");
-  assert.equal(syncGoogleFontStylesheetLink(doc, null), "removed");
-  assert.equal(doc.head.children.length, 0);
+  // One-shot weightless onerror fallback
+  const fbDoc = createFakeDocument({
+    onHref(el, url) {
+      if (url.includes(":wght@")) el.onerror?.();
+    },
+  });
+  const weighted = buildGoogleFontStylesheetUrl("Space Mono", {
+    includeWeights: true,
+  });
+  const weightless = buildGoogleFontStylesheetUrl("Space Mono", {
+    includeWeights: false,
+  });
+  assert.equal(
+    syncGoogleFontStylesheetLink(fbDoc, weighted, GOOGLE_FONT_LINK_ID, {
+      fallbackHref: weightless,
+    }),
+    "created",
+  );
+  await new Promise((r) => queueMicrotask(() => queueMicrotask(r)));
+  assert.equal(fbDoc.head.children.length, 1);
+  assert.deepEqual(fbDoc.requested, [weighted, weightless]);
+  assert.equal(
+    syncGoogleFontStylesheetLink(fbDoc, weighted, GOOGLE_FONT_LINK_ID, {
+      fallbackHref: weightless,
+    }),
+    "unchanged",
+  );
+  assert.equal(syncGoogleFontStylesheetLink(fbDoc, null), "removed");
+  assert.equal(fbDoc.head.children.length, 0);
 });
 
-test("App.tsx wires strict Google Fonts helpers without legacy privacy regression or unguarded storage reads", () => {
+test("loadAndVerifyGoogleFontPreview verifies FontFace load, retries weightless, rejects mismatches, and cancels stale requests", async () => {
+  assert.equal(
+    doesFontFaceMatchFamily({ family: '"Caveat"', status: "loaded" }, "caveat"),
+    true,
+  );
+  assert.equal(
+    doesFontFaceMatchFamily({ family: '"Inter"', status: "loaded" }, "Caveat"),
+    false,
+  );
+  assert.equal(
+    doesFontFaceMatchFamily({ family: '"Caveat"', status: "error" }, "Caveat"),
+    false,
+  );
+
+  const fallbackDoc = createFakeDocument({
+    onHref(el, url) {
+      if (url.includes(":wght@")) el.onerror?.();
+      else el.onload?.();
+    },
+    fontLoad: async () => [{ family: '"Pacifico"', status: "loaded" }],
+  });
+  const okRes = await loadAndVerifyGoogleFontPreview({
+    doc: fallbackDoc,
+    family: "Pacifico",
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.usedFallback, true);
+  assert.equal(fallbackDoc.requested.length, 2);
+  assert.ok(fallbackDoc.getElementById(GOOGLE_FONT_PREVIEW_LINK_ID));
+  assert.equal(removeGoogleFontPreviewLink(fallbackDoc), true);
+  assert.equal(fallbackDoc.head.children.length, 0);
+
+  const mismatchDoc = createFakeDocument({
+    onHref(el) {
+      el.onload?.();
+    },
+    fontLoad: async () => [{ family: '"Inter"', status: "loaded" }],
+  });
+  const badRes = await loadAndVerifyGoogleFontPreview({
+    doc: mismatchDoc,
+    family: "DefinitelyFakeFont",
+  });
+  assert.equal(badRes.ok, false);
+  assert.equal(badRes.reason, "mismatch");
+  assert.equal(mismatchDoc.head.children.length, 0);
+
+  let stale = false;
+  const staleDoc = createFakeDocument({
+    onHref(el) {
+      stale = true;
+      el.onload?.();
+    },
+    fontLoad: async () => [{ family: '"Caveat"', status: "loaded" }],
+  });
+  const staleRes = await loadAndVerifyGoogleFontPreview({
+    doc: staleDoc,
+    family: "Caveat",
+    isStale: () => stale,
+  });
+  assert.equal(staleRes.ok, false);
+  assert.equal(staleRes.status, "stale");
+});
+
+test("AddFontDialog, GeneralSettingsTab, SettingsDialog, and App.tsx wire preview, verification, removal, and safe fallback contracts", () => {
+  const afd = read("../components/settings/AddFontDialog.tsx");
+  assert.match(afd, /GOOGLE_FONT_PREVIEW_LINK_ID/);
+  assert.match(afd, /loadAndVerifyGoogleFontPreview\(/);
+  assert.match(afd, /removeGoogleFontPreviewLink\(/);
+  assert.match(afd, /const PREVIEW_DEBOUNCE_MS = 350;/);
+  assert.match(afd, /formatCssFontStack\(previewFontFamily\)/);
+  assert.match(afd, /disabled=\{!canAdd\}/);
+  assert.doesNotMatch(afd, /fontFamily:\s*`"\$\{previewFont\}"/);
+
+  const gst = read("../components/settings/GeneralSettingsTab.tsx");
+  assert.match(gst, /aria-label="Added fonts"/);
+  assert.match(gst, /aria-label=\{`Remove font \$\{font\}`\}/);
+  assert.match(gst, /formatCssFontStack\(draft\.font\)/);
+  assert.doesNotMatch(gst, /Fonts are loaded from Windows\./);
+  assert.doesNotMatch(gst, /\bw-\[18px\]!/);
+  assert.match(gst, /previewTimer = \{ current: 0 \};/);
+
+  const sd = read("../components/SettingsDialog.tsx");
+  assert.match(sd, /onRemoveFont: \(font: string\) => void;/);
+  assert.match(sd, /addedFonts=\{p\.addedFonts\}/);
+  assert.match(sd, /onRemoveFont=\{p\.onRemoveFont\}/);
+
   const app = read("../App.tsx");
   assert.doesNotMatch(
     app,
@@ -450,15 +606,11 @@ test("App.tsx wires strict Google Fonts helpers without legacy privacy regressio
     app,
     /JSON\.parse\(\s*localStorage\.getItem\("aniloom-added-fonts"\)/,
   );
-  assert.doesNotMatch(app, /decodeURIComponent\(\s*match\[1\]/);
   assert.doesNotMatch(app, /!isInstalledFontFamily\(/);
+  assert.doesNotMatch(app, /decodeURIComponent\(\s*match\[1\]/);
   assert.match(app, /parseGoogleFontFamilyFromUrl\(/);
   assert.match(app, /shouldLoadGoogleFontStylesheet\(/);
   assert.match(app, /buildGoogleFontStylesheetUrl\(/);
-  assert.match(
-    app,
-    /syncGoogleFontStylesheetLink\(\s*document,\s*activeGoogleFontUrl\s*\)/,
-  );
   assert.match(app, /parseStoredFontList\(/);
   assert.match(app, /parseStoredFontOrigins\(/);
   assert.match(app, /filterFontOriginsForList\(/);
@@ -466,4 +618,12 @@ test("App.tsx wires strict Google Fonts helpers without legacy privacy regressio
   assert.match(app, /formatCssFontStack\(/);
   assert.match(app, /GOOGLE_FONT_ORIGINS_STORAGE_KEY/);
   assert.match(app, /GOOGLE_FONTS_STORAGE_KEY/);
+  assert.match(app, /removeFontFromList\(/);
+  assert.match(app, /function removeAddedFont\(/);
+  assert.match(app, /onRemoveFont=\{removeAddedFont\}/);
+  assert.match(app, /active\.customFont \|\| ""/);
+  assert.match(
+    app,
+    /syncGoogleFontStylesheetLink\(\s*document,\s*activeGoogleFontUrl,\s*undefined,\s*\{\s*fallbackHref:\s*activeGoogleFontFallbackUrl,?\s*\},?\s*\)/,
+  );
 });

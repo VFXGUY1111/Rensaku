@@ -1,21 +1,26 @@
 import * as Switch from "@radix-ui/react-switch";
-import { Plus } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { PolishedSelect } from "../PolishedSelect";
 import type { AccentChoice, AppConfig } from "../../types/settings";
 import { baseColorChoices, normalizeBaseColor } from "../../utils/baseColors";
+import { formatCssFontStack } from "../../utils/googleFonts.js";
 export function GeneralSettingsTab({
   draft,
   fonts,
+  addedFonts = [],
   accents,
   onChange,
   onAddFont,
+  onRemoveFont,
   selectCollisionBoundary,
 }: {
   draft: AppConfig;
   fonts: string[];
+  addedFonts?: string[];
   accents: AccentChoice[];
   onChange: (v: AppConfig) => void;
   onAddFont: () => void;
+  onRemoveFont?: (font: string) => void;
   selectCollisionBoundary?: HTMLElement | null;
 }) {
   const field =
@@ -39,7 +44,7 @@ export function GeneralSettingsTab({
       <header>
         <h3 className="m-0 text-[15px] font-[650]">Appearance</h3>
         <p className="mt-1 mb-0 text-[11.5px] text-[var(--muted)]">
-          Choose the mode, accent, installed font and sound feedback.
+          Choose the mode, accent, font and sound feedback.
         </p>
       </header>
       <div className="grid grid-cols-[minmax(250px,330px)_minmax(220px,1fr)] items-start gap-[26px] max-[720px]:grid-cols-1">
@@ -110,6 +115,33 @@ export function GeneralSettingsTab({
                 Add Font
               </button>
             </div>
+            {addedFonts.length > 0 && onRemoveFont ? (
+              <div
+                className="mt-1 flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Added fonts"
+              >
+                {addedFonts.map((font) => (
+                  <span
+                    key={font}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] py-0.5 pr-1 pl-2.5 text-[11px] font-medium text-[var(--secondary)]"
+                  >
+                    <span className="max-w-[160px] truncate" title={font}>
+                      {font}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove font ${font}`}
+                      title={`Remove ${font}`}
+                      onClick={() => onRemoveFont(font)}
+                      className="grid! h-[20px]! min-h-[20px]! w-[20px]! min-w-[20px]! place-items-center! rounded-full! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[var(--surface-hover)]! hover:text-[var(--text)]!"
+                    >
+                      <X aria-hidden="true" className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
           <label className={`${field} max-w-[330px]`}>
             <span>File conflict behavior</span>
@@ -175,15 +207,15 @@ export function GeneralSettingsTab({
         </div>
         <div
           className="flex min-h-32 flex-col justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4"
-          style={{ fontFamily: `"${draft.font}", "Inter", sans-serif` }}
+          style={{ fontFamily: formatCssFontStack(draft.font) }}
         >
           <strong className="mb-2.5 text-sm">Rensaku typography preview</strong>
           <span className="mb-3 text-xs text-[var(--muted)]">
             Jujutsu Kaisen S01 E01 - Ryomen Sukuna
           </span>
           <small className="text-[10.5px] leading-[1.45] text-[var(--muted)]">
-            Fonts are loaded from Windows. A font that is not installed will use
-            the fallback font.
+            Supports installed Windows fonts and Google Fonts URLs. Unavailable
+            fonts use the fallback font.
           </small>
         </div>
       </div>

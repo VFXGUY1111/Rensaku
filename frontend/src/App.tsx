@@ -44,6 +44,7 @@ import {
   parseGoogleFontFamilyFromUrl,
   parseStoredFontList,
   parseStoredFontOrigins,
+  removeFontFromList,
   shouldLoadGoogleFontStylesheet,
   syncGoogleFontStylesheetLink,
   type FontOrigin,
@@ -1264,10 +1265,17 @@ export default function App() {
   })
     ? buildGoogleFontStylesheetUrl(activeFontSelected)
     : null;
+  const activeGoogleFontFallbackUrl = activeGoogleFontUrl
+    ? buildGoogleFontStylesheetUrl(activeFontSelected, {
+        includeWeights: false,
+      })
+    : null;
 
   useEffect(() => {
-    syncGoogleFontStylesheetLink(document, activeGoogleFontUrl);
-  }, [activeGoogleFontUrl]);
+    syncGoogleFontStylesheetLink(document, activeGoogleFontUrl, undefined, {
+      fallbackHref: activeGoogleFontFallbackUrl,
+    });
+  }, [activeGoogleFontUrl, activeGoogleFontFallbackUrl]);
 
   useEffect(() => {
     const active = settingsOpen ? draft : settings;
@@ -1277,7 +1285,7 @@ export default function App() {
     document.documentElement.dataset.accent = active.accent || "blue";
 
     const chosenFont =
-      active.font === "custom" ? active.customFont.trim() : active.font;
+      active.font === "custom" ? (active.customFont || "").trim() : active.font;
 
     document.documentElement.style.setProperty(
       "--app-font",
@@ -6421,6 +6429,23 @@ export default function App() {
     setFontOpen(false);
   }
 
+  function removeAddedFont(font: string) {
+    const targetKey = normalizeFontFamilyName(font).toLowerCase();
+    if (!targetKey) return;
+    if (bundledFontChoices.some((item) => item.toLowerCase() === targetKey)) {
+      return;
+    }
+    const nextFonts = removeFontFromList(addedFonts, font);
+    const nextOrigins = filterFontOriginsForList(fontOrigins, nextFonts);
+    setAddedFonts(nextFonts);
+    setFontOrigins(nextOrigins);
+    const activeDraftFont =
+      draft.font === "custom" ? (draft.customFont || "").trim() : draft.font;
+    if (normalizeFontFamilyName(activeDraftFont).toLowerCase() === targetKey) {
+      setDraft({ ...draft, font: DEFAULT_APP_FONT, customFont: "" });
+    }
+  }
+
   return (
     <div className="grid h-screen grid-rows-[38px_minmax(0,1fr)_34px] bg-[var(--bg)] text-[var(--text)] [animation:enter_170ms_cubic-bezier(0.2,0.8,0.2,1)]">
       <Tooltip.Provider delayDuration={350}>
@@ -7422,6 +7447,7 @@ export default function App() {
           onTabChange={selectSettingsTab}
           onDraftChange={setDraft}
           onOpenAddFont={() => setFontModalOpen(true)}
+          onRemoveFont={removeAddedFont}
           version={appVersion}
           updateState={manualUpdateFeedbackActive ? "checking" : updateState}
           updateMessage={
