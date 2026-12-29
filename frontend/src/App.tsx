@@ -30,6 +30,24 @@ import {
 } from "./types/providerErrors";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { AddFontDialog } from "./components/settings/AddFontDialog";
+import {
+  DEFAULT_APP_FONT,
+  GOOGLE_FONTS_STORAGE_KEY,
+  GOOGLE_FONT_ORIGINS_STORAGE_KEY,
+  areFontOriginsEqual,
+  buildGoogleFontStylesheetUrl,
+  filterFontOriginsForList,
+  formatCssFontStack,
+  isSafeFontFamilyName,
+  mergeUniqueFontList,
+  normalizeFontFamilyName,
+  parseGoogleFontFamilyFromUrl,
+  parseStoredFontList,
+  parseStoredFontOrigins,
+  shouldLoadGoogleFontStylesheet,
+  syncGoogleFontStylesheetLink,
+  type FontOrigin,
+} from "./utils/googleFonts.js";
 import { FilenameTable } from "./components/FilenameTable";
 import { RenameConfirmDialog } from "./components/RenameConfirmDialog";
 import { SubtitleLanguageDialog } from "./components/SubtitleLanguageDialog";
@@ -510,34 +528,13 @@ function IconTip({
 }
 
 function isValidGoogleFontUrl(value: string) {
-  const trimmed = value.trim();
-
-  if (!trimmed) {
-    return false;
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-
-    return (
-      parsed.protocol === "https:" &&
-      parsed.hostname === "fonts.google.com" &&
-      (parsed.pathname.startsWith("/specimen/") ||
-        parsed.pathname.startsWith("/selection"))
-    );
-  } catch {
-    return false;
-  }
+  return parseGoogleFontFamilyFromUrl(value) !== null;
 }
 
 function isInstalledFontFamily(value: string) {
-  const family = value.trim();
+  const family = normalizeFontFamilyName(value);
 
-  if (
-    !family ||
-    family.length > 80 ||
-    !/^[\p{L}\p{N} ._'’()+-]+$/u.test(family)
-  ) {
+  if (!isSafeFontFamilyName(family)) {
     return false;
   }
 
@@ -722,6 +719,9 @@ export default function App() {
 
   const showFontInputError = Boolean(fontUrl.trim()) && !validFontInput;
   const [addedFonts, setAddedFonts] = useState<string[]>([]);
+  const [fontOrigins, setFontOrigins] = useState<Record<string, FontOrigin>>(
+    {},
+  );
   const [customNaming, setCustomNaming] = useState(DEFAULT_CUSTOM_TEMPLATE);
   const [specialFormat, setSpecialFormat] = useState(DEFAULT_SPECIAL_TEMPLATE);
   const [specialCustomNaming, setSpecialCustomNaming] = useState(
@@ -1198,7 +1198,12 @@ export default function App() {
     };
 
     setAddedFonts(
-      JSON.parse(localStorage.getItem("aniloom-added-fonts") || "[]"),
+      parseStoredFontList(localStorage.getItem(GOOGLE_FONTS_STORAGE_KEY)),
+    );
+    setFontOrigins(
+      parseStoredFontOrigins(
+        localStorage.getItem(GOOGLE_FONT_ORIGINS_STORAGE_KEY),
+      ),
     );
     const savedCustomNaming = localStorage.getItem("aniloom-custom-naming");
     const savedFilenameFormat = localStorage.getItem("aniloom-filename-format");
@@ -1247,25 +1252,22 @@ export default function App() {
     void load();
   }, []);
 
+  const activeAppearanceConfig = settingsOpen ? draft : settings;
+  const activeFontSelected =
+    activeAppearanceConfig.font === "custom"
+      ? (activeAppearanceConfig.customFont || "").trim()
+      : activeAppearanceConfig.font;
+  const activeGoogleFontUrl = shouldLoadGoogleFontStylesheet({
+    selected: activeFontSelected,
+    bundledGoogleFonts: googleFontFamilies,
+    fontOrigins,
+  })
+    ? buildGoogleFontStylesheetUrl(activeFontSelected)
+    : null;
+
   useEffect(() => {
-    const active = settingsOpen ? draft : settings;
-    const selected =
-      active.font === "custom" ? active.customFont.trim() : active.font;
-
-    if (!selected || !googleFontFamilies.has(selected)) return;
-
-    const id = "aniloom-google-font";
-    let link = document.getElementById(id) as HTMLLinkElement | null;
-    if (!link) {
-      link = document.createElement("link");
-      link.id = id;
-      link.rel = "stylesheet";
-      document.head.appendChild(link);
-    }
-
-    const family = selected.trim().replace(/\s+/g, "+");
-    link.href = `https://fonts.googleapis.com/css2?family=${family}:wght@400;500;600;700&display=swap`;
-  }, [settings, draft, settingsOpen]);
+    syncGoogleFontStylesheetLink(document, activeGoogleFontUrl);
+  }, [activeGoogleFontUrl]);
 
   useEffect(() => {
     const active = settingsOpen ? draft : settings;
@@ -1277,11 +1279,10 @@ export default function App() {
     const chosenFont =
       active.font === "custom" ? active.customFont.trim() : active.font;
 
-    const fontStack = chosenFont
-      ? `"${chosenFont}", "Inter", "Segoe UI Variable", "Segoe UI", sans-serif`
-      : `"Google Sans", "Inter", "Segoe UI Variable", "Segoe UI", sans-serif`;
-
-    document.documentElement.style.setProperty("--app-font", fontStack);
+    document.documentElement.style.setProperty(
+      "--app-font",
+      formatCssFontStack(chosenFont),
+    );
   }, [settings, draft, settingsOpen]);
 
   useEffect(() => {
@@ -1781,14 +1782,21 @@ export default function App() {
   renameActionMessageRef.current = renameActionMessage;
 
   const settingsDirty = useMemo(() => {
-    const savedFonts = localStorage.getItem("aniloom-added-fonts") || "[]";
+    const savedFonts = parseStoredFontList(
+      localStorage.getItem(GOOGLE_FONTS_STORAGE_KEY),
+    );
+    const savedFontOrigins = parseStoredFontOrigins(
+      localStorage.getItem(GOOGLE_FONT_ORIGINS_STORAGE_KEY),
+    );
 
     const savedNaming =
       localStorage.getItem("aniloom-custom-naming") || DEFAULT_CUSTOM_TEMPLATE;
 
     return (
       JSON.stringify(draft) !== JSON.stringify(settings) ||
-      JSON.stringify(addedFonts) !== savedFonts ||
+      JSON.stringify(mergeUniqueFontList([], addedFonts)) !==
+        JSON.stringify(savedFonts) ||
+      !areFontOriginsEqual(fontOrigins, savedFontOrigins) ||
       customNaming !== savedNaming ||
       specialFormat !==
         (localStorage.getItem("aniloom-special-filename-format") ||
@@ -1807,6 +1815,7 @@ export default function App() {
     draft,
     settings,
     addedFonts,
+    fontOrigins,
     customNaming,
     specialFormat,
     specialCustomNaming,
@@ -5649,7 +5658,14 @@ export default function App() {
       );
       await api.saveSettings(nextSettings);
       setAniDBPasswordSaved(Boolean(await api.hasSavedAniDBSessionPassword()));
-      localStorage.setItem("aniloom-added-fonts", JSON.stringify(addedFonts));
+      localStorage.setItem(
+        GOOGLE_FONTS_STORAGE_KEY,
+        JSON.stringify(addedFonts),
+      );
+      localStorage.setItem(
+        GOOGLE_FONT_ORIGINS_STORAGE_KEY,
+        JSON.stringify(fontOrigins),
+      );
       localStorage.setItem("aniloom-custom-naming", customNaming);
       localStorage.setItem("aniloom-filename-format", format);
       localStorage.setItem("aniloom-special-filename-format", specialFormat);
@@ -5825,10 +5841,22 @@ export default function App() {
     try {
       const backup = await api.restoreSettingsBackup();
       if (!backup?.settings) return;
-      const restored = { ...defaults, ...backup.settings } as Config;
+      const restored = {
+        ...defaults,
+        ...backup.settings,
+        font: backup.settings.font || DEFAULT_APP_FONT,
+      } as Config;
+      const restoredAddedFonts = parseStoredFontList(backup.addedFonts);
+      const restoredFontOrigins = filterFontOriginsForList(
+        parseStoredFontOrigins(
+          localStorage.getItem(GOOGLE_FONT_ORIGINS_STORAGE_KEY),
+        ),
+        restoredAddedFonts,
+      );
       setSettings(restored);
       setDraft(restored);
-      setAddedFonts(Array.isArray(backup.addedFonts) ? backup.addedFonts : []);
+      setAddedFonts(restoredAddedFonts);
+      setFontOrigins(restoredFontOrigins);
       setCustomNaming(backup.customNaming || DEFAULT_CUSTOM_TEMPLATE);
       setFormat(backup.filenameFormat || formats[0].value);
       setSpecialFormat(
@@ -5842,8 +5870,12 @@ export default function App() {
       setQuotes(Boolean(backup.filenameQuotes));
       setUseFullMetadataTitle(Boolean(backup.fullMetadataTitle));
       localStorage.setItem(
-        "aniloom-added-fonts",
-        JSON.stringify(backup.addedFonts || []),
+        GOOGLE_FONTS_STORAGE_KEY,
+        JSON.stringify(restoredAddedFonts),
+      );
+      localStorage.setItem(
+        GOOGLE_FONT_ORIGINS_STORAGE_KEY,
+        JSON.stringify(restoredFontOrigins),
       );
       localStorage.setItem(
         "aniloom-custom-naming",
@@ -5895,7 +5927,12 @@ export default function App() {
   function cancelSettings() {
     setDraft({ ...settings });
     setAddedFonts(
-      JSON.parse(localStorage.getItem("aniloom-added-fonts") || "[]"),
+      parseStoredFontList(localStorage.getItem(GOOGLE_FONTS_STORAGE_KEY)),
+    );
+    setFontOrigins(
+      parseStoredFontOrigins(
+        localStorage.getItem(GOOGLE_FONT_ORIGINS_STORAGE_KEY),
+      ),
     );
     const savedCustomNaming = localStorage.getItem("aniloom-custom-naming");
     const savedFilenameFormat = localStorage.getItem("aniloom-filename-format");
@@ -6345,23 +6382,40 @@ export default function App() {
     return relatedSeries ? filenameTitleForMetadata(relatedSeries) : title;
   }
   function addGoogleFont() {
-    const inputIsValid =
-      isValidGoogleFontUrl(fontUrl) || isInstalledFontFamily(fontUrl);
+    const googleFamily = parseGoogleFontFamilyFromUrl(fontUrl);
+    const localFamily =
+      !googleFamily && isInstalledFontFamily(fontUrl)
+        ? normalizeFontFamilyName(fontUrl)
+        : "";
+    const family = googleFamily || localFamily;
+    const origin: FontOrigin | null = googleFamily
+      ? "google"
+      : localFamily
+        ? "local"
+        : null;
 
-    if (!inputIsValid) {
+    if (!family || !origin) {
       return;
     }
 
-    const match = fontUrl.match(/(?:specimen|family)[=/]([^&?#]+)/i);
-    const family = match
-      ? decodeURIComponent(match[1].replace(/\+/g, " "))
-      : fontUrl.trim();
+    const matchedBundled = bundledFontChoices.find(
+      (item) => item.toLowerCase() === family.toLowerCase(),
+    );
+    const nextFonts = matchedBundled
+      ? addedFonts
+      : mergeUniqueFontList(addedFonts, [family]);
+    const canonicalFamily =
+      matchedBundled ||
+      nextFonts.find((item) => item.toLowerCase() === family.toLowerCase()) ||
+      family;
+    const nextOrigins: Record<string, FontOrigin> =
+      !matchedBundled && !googleFontFamilies.has(canonicalFamily)
+        ? { ...fontOrigins, [canonicalFamily.toLowerCase()]: origin }
+        : fontOrigins;
 
-    if (!family) return;
-
-    const next = Array.from(new Set([...addedFonts, family]));
-    setAddedFonts(next);
-    setDraft({ ...draft, font: family, customFont: family });
+    setAddedFonts(nextFonts);
+    setFontOrigins(nextOrigins);
+    setDraft({ ...draft, font: canonicalFamily, customFont: canonicalFamily });
     setFontUrl("");
     setFontModalOpen(false);
     setFontOpen(false);
