@@ -590,7 +590,10 @@ test("AddFontDialog, GeneralSettingsTab, SettingsDialog, and App.tsx wire previe
   assert.match(gst, /formatCssFontStack\(draft\.font\)/);
   assert.doesNotMatch(gst, /Fonts are loaded from Windows\./);
   assert.doesNotMatch(gst, /\bw-\[18px\]!/);
-  assert.match(gst, /previewTimer = \{ current: 0 \};/);
+  assert.doesNotMatch(gst, /previewTimer = \{ current: 0 \};/);
+  assert.match(gst, /useRef<number \| null>\(null\)/);
+  assert.match(gst, /useEffect\(\(\) => clearPreviewTimer, \[\]\);/);
+  assert.match(gst, /window\.clearTimeout\(previewTimer\.current\);/);
 
   const sd = read("../components/SettingsDialog.tsx");
   assert.match(sd, /onRemoveFont: \(font: string\) => void;/);

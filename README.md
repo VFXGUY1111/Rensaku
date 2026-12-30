@@ -8,7 +8,7 @@
 [![Version](https://img.shields.io/badge/version-1.6.0-46bff2?style=flat-square)](#)
 [![Wails](https://img.shields.io/badge/Wails-v2-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111827)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white)](#)
 
@@ -39,9 +39,12 @@ The application uses a frameless Wails window with a Go backend and a React/Type
 - Customize filename formatting and episode numbering
 - Use Dark, Pure Black, Light, or System appearance modes
 - Choose from 18 accent colors with immediate preview
-- Select an installed application font or add a local font
+- Select an installed Windows font or add a Google Fonts URL with live preview verification and removable font chips
+- Explore rich **Show Details** metadata across all eight active providers
+- Use alternate **TMDB Episode Groups** when supported for a series
+- Plan and apply transactional **Library Organization** with undo support
 - Resize the sidebar and filename-table columns
-- Use keyboard-accessible dialogs, checkboxes, switches, tabs, tooltips, and Select menus
+- Use keyboard-accessible dialogs, checkboxes, switches, tabs, tooltips, Radix Select menus, and a custom searchable SeasonSelect combobox
 - Persist application and provider settings under `%APPDATA%\Rensaku\settings.json`
 - Protect remembered AniDB session passwords with Windows DPAPI
 - Reset, export, and restore non-secret settings
@@ -51,14 +54,16 @@ The application uses a frameless Wails window with a Go backend and a React/Type
 
 Rensaku includes a provider-oriented metadata architecture with support for provider selection, status reporting, credential validation, search, and episode-title loading.
 
-Current integrations include providers such as:
+All eight active metadata providers:
 
-- TMDB
-- TVDB
-- TVmaze
-- OMDb
-- AniDB
-- MyAnimeList
+- **TVmaze** (no credential required)
+- **MyAnimeList** (Client ID required; verified TVmaze episode-title fallback for renaming)
+- **AniList** (no credential required)
+- **Kitsu** (no credential required)
+- **TheMovieDB (TMDB)** (API key or access token required)
+- **TheTVDB (TVDB)** (API key required)
+- **OMDb** (API key required)
+- **AniDB** (client identifier; AniDB account required for authenticated UDP episode titles)
 
 Some providers work without credentials, while others require an API key or provider-specific configuration in **Settings**.
 
@@ -77,23 +82,25 @@ The selected accent color is applied consistently to primary actions, focus ring
 
 ### Settings
 
-The Settings interface is divided into focused tabs for:
+The Settings interface is divided into five focused tabs:
 
-- General appearance and behavior
-- Filename naming rules
-- Metadata provider configuration
+- **General**: appearance, typography, conflict behavior, sound effects, and update notifications
+- **Naming**: filename presets and custom templates
+- **Providers**: default metadata provider selection and provider credentials
+- **Status**: metadata service availability, credential checks, and response latency
+- **About**: application information, version, update status, Reset, Backup/Restore, Open Config Folder, and session-only Debug Logs
 
-Settings are saved outside the repository and restored when Rensaku starts. The About tab provides Reset, Backup/Restore, Open Config Folder, and session-only Debug Logs. Diagnostic reports remain local until the user explicitly copies or exports them.
+Settings are saved atomically outside the repository and restored when Rensaku starts. Diagnostic reports remain local until the user explicitly copies or exports them.
 
 ### Fonts
 
-Rensaku uses installed system fonts and supports a configurable application font stack. The **Add Font** dialog can add a local font for use in the interface without bundling a large font collection with the application.
+Rensaku supports both installed Windows fonts and Google Fonts URLs (`/specimen/...` and `/selection?family=...`) without bundling a large font collection with the application. The **Add Font** dialog provides a debounced live preview, verifies explicit Google Fonts via `document.fonts.load()` (with a one-shot weightless fallback for default-weight families), rejects malformed names, and keeps local fonts and unknown-origin legacy entries offline. User-added fonts appear as removable chips beneath the Font selector.
 
 ## Technology stack
 
 ### Desktop and backend
 
-- Go 1.23 or newer
+- Go 1.26 or newer
 - Wails v2
 - Native Windows WebView2 host
 - Go-based folder scanning, file operations, settings storage, provider access, and window commands
@@ -116,9 +123,18 @@ Rensaku/
 ├── app.go
 ├── main.go
 ├── build.cmd
+├── release.cmd
 ├── wails.json
 ├── build/
 │   └── appicon.png
+├── internal/
+│   ├── folderwatch/
+│   ├── libraryorganization/
+│   ├── libraryscan/
+│   ├── metadata/
+│   └── update/
+├── scripts/
+│   └── build-windows-release.ps1
 └── frontend/
     ├── package.json
     └── src/
@@ -128,7 +144,10 @@ Rensaku/
         ├── styles.css
         ├── components/
         │   ├── settings/
+        │   ├── show-details/
         │   └── ...
+        ├── data/
+        ├── hooks/
         ├── styles/
         │   ├── foundation.css
         │   ├── themes.css
@@ -137,6 +156,7 @@ Rensaku/
         │   ├── accents.css
         │   └── behaviors.css
         ├── types/
+        ├── utils/
         └── wailsjs/
 ```
 
@@ -147,7 +167,7 @@ Rensaku/
 - `foundation.css`: document sizing, root defaults, application motion, and shared foundations
 - `themes.css`: theme tokens, System mode, application font stack, and scrollbars
 - `controls.css`: native button, input, select, and textarea defaults and states
-- `polished-select.css`: Radix Select presentation, menu behavior, tooltips, and Select animation
+- `polished-select.css`: Radix `PolishedSelect` presentation, menu behavior, tooltips, and Select animation (while `show-details/showDetails.css` holds Show Details styles)
 - `accents.css`: default, Light, and System-light accent matrices
 - `behaviors.css`: global sidebar and table-column resize states
 
@@ -157,7 +177,7 @@ Component layout and local presentation are implemented primarily with Tailwind 
 
 Install the following before building Rensaku:
 
-1. [Go](https://go.dev/dl/) 1.23 or newer
+1. [Go](https://go.dev/dl/) 1.26 or newer
 2. [Node.js](https://nodejs.org/) 20 or newer
 3. [Wails CLI](https://wails.io/docs/gettingstarted/installation)
 4. Microsoft Edge WebView2 Runtime, normally included with Windows 11
@@ -165,7 +185,8 @@ Install the following before building Rensaku:
 Install the Wails CLI if needed:
 
 ```powershell
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
+$wailsVersion = (go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2).Trim()
+go install "github.com/wailsapp/wails/v2/cmd/wails@$wailsVersion"
 ```
 
 Check the development environment:
@@ -229,7 +250,7 @@ wails build
 
 ### Windows release artifacts
 
-A reproducible Windows release build requires PowerShell 7, NSIS, Go, Node.js, and Wails CLI v2.13.0:
+A reproducible Windows release build requires PowerShell 7, NSIS, Go, Node.js, and the Wails CLI version pinned in `go.mod` (currently `v2.17.4`):
 
 ```powershell
 .\release.cmd
@@ -251,11 +272,15 @@ Run these commands from the `frontend` directory, or use `--prefix frontend` fro
 
 ```powershell
 npm run dev
+npm test
+npm run format:check
 npm run build
 npm run preview
 ```
 
 - `dev`: starts the Vite development server
+- `test`: runs the Node test suite (`node --test "src/**/*.test.mjs"`)
+- `format:check`: checks Prettier formatting under `src/`
 - `build`: runs TypeScript and creates the production Vite bundle
 - `preview`: serves the production frontend bundle locally
 
@@ -289,7 +314,9 @@ The settings file can include visual preferences, naming options, provider selec
 - The Go backend owns filesystem access, safe rename operations, settings persistence, provider requests, and desktop window commands.
 - The React frontend owns presentation, editing workflows, previews, dialogs, and user interaction.
 - Wails-generated bindings under `frontend/src/wailsjs` connect TypeScript to exported Go methods.
-- Radix UI provides accessible interaction primitives for Select menus, dialogs, tabs, switches, checkboxes, scroll areas, and tooltips.
+- Standard Select menus use `PolishedSelect.tsx` (built on `@radix-ui/react-select`), while searchable season and override selection uses the custom keyboard-accessible combobox/listbox `SeasonSelect.tsx` (`role="combobox"` / `role="listbox"`).
+- Radix UI provides accessible primitives for `PolishedSelect` menus, dialogs, tabs, switches, checkboxes, scroll areas, and tooltips.
+- Dedicated modules support **Show Details** (`ShowDetailsDialog.tsx`, `frontend/src/components/show-details/`), **TMDB Episode Groups** (`frontend/src/utils/tmdbEpisodeGroups.js`), and transactional **Library Organization** (`internal/libraryorganization/`, `LibraryOrganizationPlanDialog.tsx`, `LibraryReviewDialog.tsx`).
 - Tailwind utilities are used for component-level styling, while theme tokens and desktop-wide behavior remain in modular global CSS.
 
 ## Contributing
@@ -301,6 +328,7 @@ Recommended validation:
 ```powershell
 git diff --check
 npm run format:check --prefix frontend
+npm test --prefix frontend
 npm run build --prefix frontend
 go test ./...
 ```

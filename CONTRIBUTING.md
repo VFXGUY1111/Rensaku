@@ -13,7 +13,7 @@ Thank you for helping improve Rensaku.
 
 Requirements:
 
-- Go 1.23 or newer;
+- Go 1.26 or newer;
 - Node.js 20 or newer;
 - Wails v2;
 - Microsoft Edge WebView2 Runtime.
