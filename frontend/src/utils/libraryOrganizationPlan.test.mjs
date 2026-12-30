@@ -838,3 +838,149 @@ test("backend video suffix-target syncs subtitle stem, requests reinspection, an
   );
   assert.equal(subUnresolvedPass2.plan.hasBlockingConflicts, true);
 });
+
+test("sanitizes illegal Windows filename characters and preserves extension on dotted episode titles", () => {
+  const plan = buildLibraryOrganizationPlan({
+    root: "C:/Anime/MHA",
+    title: "My Hero Academia",
+    provider: "TVmaze",
+    filenameTemplate:
+      "{series_title} S{season:02} E{episode:02} - {episode_title}",
+    folderTemplate: "{series_title}/Season {season:02}",
+    folderOrganizationEnabled: false,
+    rows: [
+      row({
+        original: "S02E09 - Bakugo vs. Uraraka.mkv",
+        fullPath: "C:/Anime/MHA/S02E09 - Bakugo vs. Uraraka.mkv",
+        detectedSeason: 2,
+        episode: 9,
+        detectedEpisode: 9,
+        episodeTitle: "Bakugo vs. Uraraka",
+        subtitleSidecars: [
+          {
+            original: "S02E09 - Bakugo vs. Uraraka.en.srt",
+            fullPath: "C:/Anime/MHA/S02E09 - Bakugo vs. Uraraka.en.srt",
+            language: "en",
+            flags: "",
+            matched: true,
+          },
+        ],
+      }),
+      row({
+        original: "S02E10 - Shoto Todoroki Origin.mkv",
+        fullPath: "C:/Anime/MHA/S02E10 - Shoto Todoroki Origin.mkv",
+        detectedSeason: 2,
+        episode: 10,
+        detectedEpisode: 10,
+        episodeTitle: "Shoto Todoroki: Origin",
+      }),
+      row({
+        original: "S02E11 - Special.mkv",
+        fullPath: "C:/Anime/MHA/S02E11 - Special.mkv",
+        detectedSeason: 2,
+        episode: 11,
+        detectedEpisode: 11,
+        episodeTitle: 'Who? <Test> "A" / \\ | * : No. 1.5',
+      }),
+    ],
+  });
+  assert.equal(
+    plan.rows[0].proposedName,
+    "My Hero Academia S02 E09 - Bakugo vs. Uraraka.mkv",
+  );
+  assert.equal(
+    plan.rows[0].subtitlePlans[0].proposedName,
+    "My Hero Academia S02 E09 - Bakugo vs. Uraraka.en.srt",
+  );
+  assert.equal(
+    plan.rows[1].proposedName,
+    "My Hero Academia S02 E10 - Shoto Todoroki Origin.mkv",
+  );
+  assert.equal(
+    plan.rows[2].proposedName,
+    "My Hero Academia S02 E11 - Who Test A No. 1.5.mkv",
+  );
+  assert.equal(plan.counts.blocked, 0);
+});
+
+test("sanitizes folder-template series titles, quotes with part suffixes, and dotted preset parity", () => {
+  const folderPlan = buildLibraryOrganizationPlan({
+    root: "C:/Anime",
+    title: "Fate/stay night: Unlimited",
+    provider: "TheMovieDB",
+    filenameTemplate:
+      "{series_title} S{season:02} E{episode:02} - {episode_title}",
+    folderTemplate: "{series_title}/Season {season:02}",
+    folderOrganizationEnabled: true,
+    quotes: true,
+    rows: [
+      row({
+        original: "ep1.mkv",
+        fullPath: "C:/Anime/Downloads/ep1.mkv",
+        detectedSeason: 1,
+        episode: 1,
+        detectedEpisode: 1,
+        episodeTitle: "Part: One -II-",
+      }),
+    ],
+  });
+  assert.equal(
+    folderPlan.rows[0].relativeDestination,
+    "Fatestay night Unlimited/Season 01",
+  );
+  assert.equal(
+    folderPlan.rows[0].proposedName,
+    "Fatestay night Unlimited S01 E01 - “Part One II”.mkv",
+  );
+
+  const dottedPlan = buildLibraryOrganizationPlan({
+    root: "C:/Anime/My Hero Academia",
+    title: "My Hero Academia",
+    provider: "TVmaze",
+    filenameTemplate: "{title}.S{season}E{episode}.{episodeTitle}",
+    folderTemplate: "{series_title}/Season {season:02}",
+    folderOrganizationEnabled: true,
+    rows: [
+      row({
+        original: "ep10.mkv",
+        fullPath: "C:/Anime/My Hero Academia/Downloads/ep10.mkv",
+        detectedSeason: 2,
+        episode: 10,
+        detectedEpisode: 10,
+        episodeTitle: "Shoto Todoroki: Origin",
+      }),
+    ],
+  });
+  assert.equal(
+    dottedPlan.rows[0].proposedName,
+    "My.Hero.Academia.S02E10.Shoto.Todoroki.Origin.mkv",
+  );
+  assert.equal(dottedPlan.rows[0].relativeDestination, "Season 02");
+  assert.equal(
+    dottedPlan.rows[0].proposedPath,
+    "C:/Anime/My Hero Academia/Season 02/My.Hero.Academia.S02E10.Shoto.Todoroki.Origin.mkv",
+  );
+
+  const dottedRootPlan = buildLibraryOrganizationPlan({
+    root: "C:/Anime",
+    title: "My Hero Academia",
+    provider: "TVmaze",
+    filenameTemplate: "{title}.S{season}E{episode}.{episodeTitle}",
+    folderTemplate: "{series_title}/Season {season:02}",
+    folderOrganizationEnabled: true,
+    rows: [
+      row({
+        original: "ep10.mkv",
+        fullPath: "C:/Anime/Downloads/ep10.mkv",
+        detectedSeason: 2,
+        episode: 10,
+        detectedEpisode: 10,
+        episodeTitle: "Shoto Todoroki: Origin",
+      }),
+    ],
+  });
+  assert.equal(
+    dottedRootPlan.rows[0].relativeDestination,
+    "My Hero Academia/Season 02",
+  );
+});

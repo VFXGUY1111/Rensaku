@@ -54,17 +54,31 @@ func PrepareWithFileSystem(root string, candidates []Candidate, fs FileSystem) (
 	for _, candidate := range candidates {
 		rawSource := strings.TrimSpace(candidate.SourcePath)
 		rawTarget := strings.TrimSpace(candidate.TargetPath)
+		cleanTarget := filepath.Clean(rawTarget)
 		source, sourceErr := filepath.Abs(filepath.Clean(rawSource))
-		target, targetErr := filepath.Abs(filepath.Clean(rawTarget))
-		if sourceErr != nil || targetErr != nil || rawSource == "" || rawTarget == "" {
+		if sourceErr != nil || rawSource == "" || rawTarget == "" {
 			return Transaction{}, errors.New("organization operation contains an invalid path")
 		}
-		if !libraryscan.PathInsideRoot(validatedRoot, source) ||
-			!libraryscan.PathInsideRoot(validatedRoot, target) {
+		if !libraryscan.PathInsideRoot(validatedRoot, source) {
+			return Transaction{}, errors.New("organization operation must stay inside the selected library root")
+		}
+		if filepath.IsAbs(cleanTarget) && libraryscan.PathInsideRoot(validatedRoot, cleanTarget) {
+			if err := libraryscan.ValidateTargetPathName(validatedRoot, cleanTarget); err != nil {
+				return Transaction{}, fmt.Errorf("unsafe target path: %w", err)
+			}
+		}
+		target, targetErr := filepath.Abs(cleanTarget)
+		if targetErr != nil {
+			return Transaction{}, errors.New("organization operation contains an invalid path")
+		}
+		if !libraryscan.PathInsideRoot(validatedRoot, target) {
 			return Transaction{}, errors.New("organization operation must stay inside the selected library root")
 		}
 		if err := fs.ValidatePath(validatedRoot, source); err != nil {
 			return Transaction{}, fmt.Errorf("unsafe source path: %w", err)
+		}
+		if err := libraryscan.ValidateTargetPathName(validatedRoot, target); err != nil {
+			return Transaction{}, fmt.Errorf("unsafe target path: %w", err)
 		}
 		if err := fs.ValidatePath(validatedRoot, target); err != nil {
 			return Transaction{}, fmt.Errorf("unsafe target path: %w", err)

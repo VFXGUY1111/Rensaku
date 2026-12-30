@@ -40,26 +40,104 @@ function stemOf(name) {
     : String(name ?? "");
 }
 
-function cleanRenderedFilename(name) {
-  const rendered = String(name ?? "").trim();
-  const extension = extensionOf(rendered);
-  const suffix = extension ? `.${extension}` : "";
-  const stem = extension ? rendered.slice(0, -suffix.length) : rendered;
-  const normalizedStem = stem.replace(
-    /\s*-\s*([IVXLCDM]+|\d+)\s*-?\s*$/i,
-    " $1",
-  );
-  const cleanedStem = normalizedStem.replace(/[ ._–—-]+$/g, "").trim();
-  return cleanedStem ? `${cleanedStem}${suffix}` : rendered;
+const INVALID_FILENAME_CHARS_RX = /[\x00-\x1f<>:"/\\|?*]/g;
+
+function sanitizeFilenamePart(value) {
+  return String(value ?? "")
+    .replace(INVALID_FILENAME_CHARS_RX, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[ .-]+|[ .-]+$/g, "");
 }
 
-function ensureFilenameExtension(name, extension) {
-  const rendered = String(name ?? "").trim();
-  const normalizedExtension = String(extension ?? "").replace(/^\./, "");
-  if (!normalizedExtension || !rendered) return cleanRenderedFilename(rendered);
-  return cleanRenderedFilename(
-    extensionOf(rendered) ? rendered : `${rendered}.${normalizedExtension}`,
+function dottedFilenamePart(value) {
+  return sanitizeFilenamePart(value)
+    .replace(/[^\p{L}\p{N}]+/gu, ".")
+    .replace(/\.{2,}/g, ".")
+    .replace(/^\.+|\.+$/g, "");
+}
+
+function normalizeEpisodeTitleForFilename(value) {
+  const title = String(value ?? "")
+    .trim()
+    .replace(/[\s\-–—]+$/g, "")
+    .replace(/\s*-\s*([IVXLCDM]+|\d+)\s*-?$/i, " $1")
+    .replace(/[\s\-–—]+$/g, "");
+  return sanitizeFilenamePart(title);
+}
+
+function templateHasExplicitExtension(template, extension) {
+  const trimmed = String(template ?? "").trim();
+  if (!trimmed) return false;
+  if (trimmed.includes("{extension}")) return true;
+  const ext = String(extension ?? "")
+    .replace(/^\./, "")
+    .trim();
+  if (ext && trimmed.toLowerCase().endsWith(`.${ext.toLowerCase()}`)) {
+    return true;
+  }
+  return /\.(?:mkv|mp4|avi|mov|wmv|m4v|webm|ts|m2ts|flv|srt|ass|ssa|vtt|sub)$/i.test(
+    trimmed,
   );
+}
+
+function cleanRenderedFilenameStem(stem) {
+  const normalizedStem = String(stem ?? "")
+    .trim()
+    .replace(/[ .\-_–—]+$/g, "")
+    .replace(/\s*-\s*([IVXLCDM]+|\d+)\s*-?\s*$/i, " $1");
+  return sanitizeFilenamePart(normalizedStem.replace(/[ ._–—-]+$/g, ""));
+}
+
+function cleanRenderedFilename(name, knownExtension = "") {
+  const rendered = String(name ?? "").trim();
+  const normalizedExt = String(knownExtension ?? "")
+    .replace(/^\./, "")
+    .trim();
+  let extension = "";
+  if (
+    normalizedExt &&
+    rendered.toLowerCase().endsWith(`.${normalizedExt.toLowerCase()}`)
+  ) {
+    extension = rendered.slice(rendered.length - normalizedExt.length);
+  } else if (!normalizedExt) {
+    const matched = extensionOf(rendered);
+    if (/^[a-z0-9]{1,8}$/i.test(matched)) {
+      extension = matched;
+    }
+  }
+  const suffix = extension ? `.${extension}` : "";
+  const stem = suffix ? rendered.slice(0, -suffix.length) : rendered;
+  const cleanedStem = cleanRenderedFilenameStem(stem);
+  return cleanedStem
+    ? `${cleanedStem}${suffix}`
+    : sanitizeFilenamePart(rendered);
+}
+
+function ensureFilenameExtension(name, extension, filenameTemplate = "") {
+  const rendered = String(name ?? "").trim();
+  const normalizedExtension = String(extension ?? "")
+    .replace(/^\./, "")
+    .trim();
+  if (!rendered) return "";
+  if (!normalizedExtension) return cleanRenderedFilename(rendered);
+  const explicit = templateHasExplicitExtension(
+    filenameTemplate,
+    normalizedExtension,
+  );
+  if (explicit) {
+    if (
+      rendered.toLowerCase().endsWith(`.${normalizedExtension.toLowerCase()}`)
+    ) {
+      return cleanRenderedFilename(rendered, normalizedExtension);
+    }
+    const matchedExt = extensionOf(rendered);
+    if (matchedExt && /^[a-z0-9]{1,8}$/i.test(matchedExt)) {
+      return cleanRenderedFilename(rendered, matchedExt);
+    }
+  }
+  const cleanedStem = cleanRenderedFilenameStem(rendered);
+  const fallbackStem = cleanedStem || sanitizeFilenamePart(rendered);
+  return fallbackStem ? `${fallbackStem}.${normalizedExtension}` : "";
 }
 
 function joinPath(...parts) {
@@ -84,16 +162,21 @@ function joinPath(...parts) {
 }
 
 function renderFolderTemplate(template, values) {
+  const safeSeriesTitle = sanitizeFilenamePart(values.series_title);
+  const safeYear = sanitizeFilenamePart(values.year);
+  const safeProvider = sanitizeFilenamePart(values.provider);
+  const safeType = sanitizeFilenamePart(values.type);
+  const safeLanguage = sanitizeFilenamePart(values.language);
   return String(template ?? "")
-    .replaceAll("{series_title}", values.series_title)
-    .replaceAll("{title}", values.series_title)
+    .replaceAll("{series_title}", safeSeriesTitle)
+    .replaceAll("{title}", safeSeriesTitle)
     .replace(/\{season(?::(\d+))?\}/g, (_, width) =>
       String(values.season).padStart(Number(width || 2), "0"),
     )
-    .replaceAll("{year}", values.year)
-    .replaceAll("{provider}", values.provider)
-    .replaceAll("{type}", values.type)
-    .replaceAll("{language}", values.language)
+    .replaceAll("{year}", safeYear)
+    .replaceAll("{provider}", safeProvider)
+    .replaceAll("{type}", safeType)
+    .replaceAll("{language}", safeLanguage)
     .replace(/\\/g, "/")
     .replace(/^\/+|\/+$/g, "");
 }
@@ -339,14 +422,27 @@ export function buildLibraryOrganizationPlan(options) {
 
       const season = resolution.season;
       const extension = extensionOf(row.original);
-      const episodeTitleValue = String(
+      const dottedFormat =
+        filenameTemplate.trim() ===
+        "{title}.S{season}E{episode}.{episodeTitle}";
+      const rawEpisodeTitle = String(
         row.episodeTitle || `Episode ${row.episode || 1}`,
       );
-      const episodeTitle = options?.quotes
-        ? `“${episodeTitleValue}”`
-        : episodeTitleValue;
+      const normalizedEpisodeTitle =
+        normalizeEpisodeTitleForFilename(rawEpisodeTitle);
+      const formattedEpisodeTitle = dottedFormat
+        ? dottedFilenamePart(normalizedEpisodeTitle)
+        : normalizedEpisodeTitle;
+      const episodeTitle =
+        options?.quotes && formattedEpisodeTitle
+          ? `“${formattedEpisodeTitle}”`
+          : formattedEpisodeTitle;
+      const sanitizedTitle = sanitizeFilenamePart(title);
+      const safeSeriesTitle = dottedFormat
+        ? dottedFilenamePart(title)
+        : sanitizedTitle;
       const values = {
-        series_title: title,
+        series_title: safeSeriesTitle,
         season: season || 0,
         episode: Number(row.detectedEpisode || row.episode || 0),
         absolute_episode: Number(row.absoluteEpisode || 0),
@@ -355,20 +451,31 @@ export function buildLibraryOrganizationPlan(options) {
         episode_part: String(row.episodePart || ""),
         version: row.releaseVersion ? `v${row.releaseVersion}` : "",
         episode_title: episodeTitle,
-        year: String(row.templateYear || ""),
-        provider: String(row.templateProvider || provider),
-        type: String(row.templateType || ""),
-        language: String(row.templateLanguage || ""),
+        year: sanitizeFilenamePart(row.templateYear || ""),
+        provider: sanitizeFilenamePart(row.templateProvider || provider),
+        type: sanitizeFilenamePart(row.templateType || ""),
+        language: sanitizeFilenamePart(row.templateLanguage || ""),
         extension,
       };
+      const effectiveFilenameTemplate = filenameTemplate.replace(
+        /\{(season|episode|episode_end)\}/g,
+        "{$1:02}",
+      );
       const renderedName = season
-        ? renderTemplatePreview(filenameTemplate, values).trim()
+        ? renderTemplatePreview(effectiveFilenameTemplate, values).trim()
         : row.original;
       const proposedName = season
-        ? ensureFilenameExtension(renderedName || row.original, extension)
+        ? ensureFilenameExtension(
+            renderedName || row.original,
+            extension,
+            filenameTemplate,
+          )
         : row.original;
       const renderedFolder = season
-        ? renderFolderTemplate(folderTemplate, values)
+        ? renderFolderTemplate(folderTemplate, {
+            ...values,
+            series_title: sanitizedTitle,
+          })
         : "";
       const resolvedFolder =
         folderOrganizationEnabled && season
