@@ -1280,9 +1280,9 @@ export default function App() {
   useEffect(() => {
     const active = settingsOpen ? draft : settings;
 
-    document.documentElement.dataset.theme = active.theme || "dark";
+    document.documentElement.dataset.theme = active.theme || "system";
     document.documentElement.dataset.baseColor = active.baseColor || "neutral";
-    document.documentElement.dataset.accent = active.accent || "blue";
+    document.documentElement.dataset.accent = active.accent || "sky";
 
     const chosenFont =
       active.font === "custom" ? (active.customFont || "").trim() : active.font;
@@ -4811,7 +4811,9 @@ export default function App() {
             switchMappingSummary,
             validNextDetails,
           )
-        : rawNextSeason;
+        : !nextGroupId && validNextDetails.length > 0
+          ? clampSeasonToProviderDetails(rawNextSeason, validNextDetails)
+          : rawNextSeason;
       const absoluteRows = rowsWithAbsoluteEpisodes(
         metadataResolvedRows,
         nextSeason,

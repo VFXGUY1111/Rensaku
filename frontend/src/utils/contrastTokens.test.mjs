@@ -1247,3 +1247,42 @@ test("GeneralSettingsTab Switch.Thumb source contracts preserve tracks, dimensio
     /\.rensaku-switch\[data-state="checked"\]:hover:not\(:disabled\):not\(:active\)\s+\.rensaku-switch-thumb\s*,\s*\.rensaku-switch\[data-state="checked"\]:active:not\(:disabled\)\s+\.rensaku-switch-thumb\s*\{[^}]*transform:\s*translateX\(16px\);/,
   );
 });
+
+test("Batch 4: non-neutral System-Dark block matches Dark block tokens including disabled and scrollbar vars", () => {
+  const parseDecls = (body) =>
+    Object.fromEntries(
+      body
+        .split(";")
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const idx = entry.indexOf(":");
+          return [entry.slice(0, idx).trim(), entry.slice(idx + 1).trim()];
+        }),
+    );
+
+  const darkMatch = themesCss.match(
+    /\[data-base-color\]:not\(\[data-base-color="neutral"\]\)\[data-theme="dark"\]\s*\{([^}]*)\}/,
+  );
+  const sysDarkMatch = themesCss.match(
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\[data-base-color\]:not\(\[data-base-color="neutral"\]\)\[data-theme="system"\]\s*\{([^}]*)\}\s*\}/,
+  );
+  assert.ok(darkMatch, "missing non-neutral dark block in themes.css");
+  assert.ok(
+    sysDarkMatch,
+    "missing non-neutral system-dark block in themes.css",
+  );
+
+  const darkDecls = parseDecls(darkMatch[1]);
+  const sysDarkDecls = parseDecls(sysDarkMatch[1]);
+  assert.deepEqual(sysDarkDecls, darkDecls);
+  for (const token of [
+    "--disabled-text",
+    "--scrollbar",
+    "--scrollbar-hover",
+    "--disabled-bg",
+    "--disabled-border",
+  ]) {
+    assert.equal(sysDarkDecls[token], darkDecls[token], `mismatch on ${token}`);
+  }
+});
