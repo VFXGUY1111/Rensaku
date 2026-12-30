@@ -47,3 +47,35 @@ func TestValidateExistingPathComponentsAllowsMissingNestedTarget(t *testing.T) {
 		t.Fatalf("validation created a directory: %v", err)
 	}
 }
+
+func TestValidateTargetPathComponentsRejectsInvalidWindowsNamesAndAcceptsValidTargets(t *testing.T) {
+	root := t.TempDir()
+	valid := filepath.Join(root, "My Hero Academia", "Season 02", "My Hero Academia S02 E10 - Shoto Todoroki Origin.mkv")
+	if err := ValidateTargetPathComponents(root, valid); err != nil {
+		t.Fatalf("unexpected error for valid target: %v", err)
+	}
+
+	invalidCases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"colon", filepath.Join(root, "My Hero Academia S02 E10 - Shoto Todoroki: Origin.mkv"), "invalid character"},
+		{"question", filepath.Join(root, "Who?.mkv"), "invalid character"},
+		{"asterisk", filepath.Join(root, "Star*Ep.mkv"), "invalid character"},
+		{"control", filepath.Join(root, "Bad\x07Name.mkv"), "invalid character"},
+		{"trailing_dot", filepath.Join(root, "TrailingDot."), "space or period"},
+		{"trailing_space", filepath.Join(root, "TrailingSpace "), "space or period"},
+		{"reserved_con", filepath.Join(root, "CON.mkv"), "reserved device name"},
+		{"reserved_nul_dir", filepath.Join(root, "nul", "Ep01.mkv"), "reserved device name"},
+		{"reserved_com1", filepath.Join(root, "com1.txt"), "reserved device name"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateTargetPathComponents(root, tc.path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ValidateTargetPathComponents(%q) = %v, want %q", tc.path, err, tc.want)
+			}
+		})
+	}
+}

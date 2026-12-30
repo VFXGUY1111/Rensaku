@@ -128,12 +128,24 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 		if candidate.SourcePath == "." || candidate.TargetPath == "." {
 			return OrganizationPlanInspection{}, errors.New("organization plan source and target paths are required")
 		}
+		rawTargetCleaned := candidate.TargetPath
 		sourceAbsolute, sourceErr := filepath.Abs(candidate.SourcePath)
-		targetAbsolute, targetErr := filepath.Abs(candidate.TargetPath)
-		if sourceErr != nil || targetErr != nil {
+		if sourceErr != nil {
 			return OrganizationPlanInspection{}, errors.New("organization plan contains an invalid path")
 		}
-		candidate.SourcePath, candidate.TargetPath = sourceAbsolute, targetAbsolute
+		candidate.SourcePath = sourceAbsolute
+		if filepath.IsAbs(rawTargetCleaned) && libraryscan.PathInsideRoot(validatedRoot, rawTargetCleaned) {
+			if err := libraryscan.ValidateTargetPathName(validatedRoot, rawTargetCleaned); err != nil {
+				candidate.TargetPath = rawTargetCleaned
+				appendOrganizationConflict(&result, candidate, "unsafe-target-path", err.Error(), "")
+				continue
+			}
+		}
+		targetAbsolute, targetErr := filepath.Abs(rawTargetCleaned)
+		if targetErr != nil {
+			return OrganizationPlanInspection{}, errors.New("organization plan contains an invalid path")
+		}
+		candidate.TargetPath = targetAbsolute
 		if !libraryscan.PathInsideRoot(validatedRoot, sourceAbsolute) {
 			appendOrganizationConflict(&result, candidate, "source-outside-root", "Source path is outside the selected library root.", "")
 			continue
@@ -146,7 +158,7 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 			appendOrganizationConflict(&result, candidate, "unsafe-source-path", err.Error(), "")
 			continue
 		}
-		if err := libraryscan.ValidateExistingPathComponents(validatedRoot, targetAbsolute); err != nil {
+		if err := libraryscan.ValidateTargetPathComponents(validatedRoot, targetAbsolute); err != nil {
 			appendOrganizationConflict(&result, candidate, "unsafe-target-path", err.Error(), "")
 			continue
 		}

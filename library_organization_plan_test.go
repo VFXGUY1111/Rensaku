@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -263,5 +264,29 @@ func TestInspectLibraryOrganizationPlanEmptyCandidatesSucceeds(t *testing.T) {
 	}
 	if !res.Safe || len(res.Conflicts) != 0 {
 		t.Fatalf("expected safe empty inspection, got %+v", res)
+	}
+}
+
+func TestInspectLibraryOrganizationPlanBlocksInvalidWindowsTargetFilenames(t *testing.T) {
+	root := t.TempDir()
+	source := writePlanFixture(t, root, "S02E10 - Shoto Todoroki Origin.mkv")
+	for _, tc := range []struct {
+		name   string
+		target string
+		want   string
+	}{
+		{"colon", filepath.Join(root, "My Hero Academia S02 E10 - Shoto Todoroki: Origin.mkv"), "invalid character"},
+		{"trailing_dot", filepath.Join(root, "Show."), "space or period"},
+		{"reserved_con", filepath.Join(root, "CON.mkv"), "reserved device name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: tc.target, Kind: "video"}}, "stop")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res.Safe || len(res.Conflicts) != 1 || res.Conflicts[0].Code != "unsafe-target-path" || !strings.Contains(res.Conflicts[0].Message, tc.want) {
+				t.Fatalf("expected blocking unsafe-target-path (%q), got %+v", tc.want, res)
+			}
+		})
 	}
 }
