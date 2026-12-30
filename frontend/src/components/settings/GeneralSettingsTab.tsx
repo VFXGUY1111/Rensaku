@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import * as Switch from "@radix-ui/react-switch";
 import { Plus, X } from "lucide-react";
 import { PolishedSelect } from "../PolishedSelect";
@@ -25,20 +26,28 @@ export function GeneralSettingsTab({
 }) {
   const field =
     "grid min-w-0 gap-[5px] text-[11.5px] font-[550] text-[var(--secondary)]";
-  const previewTimer = { current: 0 };
+  const previewTimer = useRef<number | null>(null);
+  const clearPreviewTimer = () => {
+    if (previewTimer.current !== null) {
+      window.clearTimeout(previewTimer.current);
+      previewTimer.current = null;
+    }
+  };
   const preview = (kind: "baseColor" | "accent", value: string) => {
-    window.clearTimeout(previewTimer.current);
+    clearPreviewTimer();
     previewTimer.current = window.setTimeout(() => {
+      previewTimer.current = null;
       document.documentElement.dataset[kind] = value;
     }, 50);
   };
   const restorePreview = () => {
-    window.clearTimeout(previewTimer.current);
+    clearPreviewTimer();
     document.documentElement.dataset.baseColor = normalizeBaseColor(
       draft.baseColor,
     );
     document.documentElement.dataset.accent = draft.accent;
   };
+  useEffect(() => clearPreviewTimer, []);
   return (
     <section className="grid min-w-0 gap-4">
       <header>
@@ -69,12 +78,13 @@ export function GeneralSettingsTab({
               <PolishedSelect
                 value={normalizeBaseColor(draft.baseColor)}
                 options={baseColorChoices}
-                onChange={(baseColor) =>
+                onChange={(baseColor) => {
+                  clearPreviewTimer();
                   onChange({
                     ...draft,
                     baseColor: normalizeBaseColor(baseColor),
-                  })
-                }
+                  });
+                }}
                 onPreview={(value) => preview("baseColor", value)}
                 onPreviewEnd={restorePreview}
                 collisionBoundary={selectCollisionBoundary}
@@ -86,7 +96,10 @@ export function GeneralSettingsTab({
             <PolishedSelect
               value={draft.accent}
               options={accents}
-              onChange={(accent) => onChange({ ...draft, accent })}
+              onChange={(accent) => {
+                clearPreviewTimer();
+                onChange({ ...draft, accent });
+              }}
               onPreview={(value) => preview("accent", value)}
               onPreviewEnd={restorePreview}
               collisionBoundary={selectCollisionBoundary}
