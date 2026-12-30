@@ -223,6 +223,7 @@ export namespace main {
 	export class ExecuteLibraryOrganizationResponse {
 	    result: libraryorganization.Result;
 	    canUndo: boolean;
+	    root?: string;
 	    watcherWarning?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -233,6 +234,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.result = this.convertValues(source["result"], libraryorganization.Result);
 	        this.canUndo = source["canUndo"];
+	        this.root = source["root"];
 	        this.watcherWarning = source["watcherWarning"];
 	    }
 	
@@ -360,6 +362,7 @@ export namespace main {
 	    available: boolean;
 	    recoveryUnresolved: boolean;
 	    transactionId?: string;
+	    root?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new LibraryOrganizationUndoState(source);
@@ -370,6 +373,7 @@ export namespace main {
 	        this.available = source["available"];
 	        this.recoveryUnresolved = source["recoveryUnresolved"];
 	        this.transactionId = source["transactionId"];
+	        this.root = source["root"];
 	    }
 	}
 	export class LibraryScanEvidence {
@@ -728,6 +732,7 @@ export namespace main {
 	export class UndoLibraryOrganizationResponse {
 	    result: libraryorganization.UndoResult;
 	    canUndo: boolean;
+	    root?: string;
 	    watcherWarning?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -738,6 +743,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.result = this.convertValues(source["result"], libraryorganization.UndoResult);
 	        this.canUndo = source["canUndo"];
+	        this.root = source["root"];
 	        this.watcherWarning = source["watcherWarning"];
 	    }
 	
