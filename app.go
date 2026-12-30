@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -290,10 +289,48 @@ func legacyAppDir() string       { d, _ := os.UserConfigDir(); return filepath.J
 func settingsPath() string       { return filepath.Join(appDir(), "settings.json") }
 func legacySettingsPath() string { return filepath.Join(legacyAppDir(), "settings.json") }
 
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	tmpFile, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTemp := true
+	defer func() {
+		if cleanupTemp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmpFile.Chmod(perm); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanupTemp = false
+	return nil
+}
+
 func migrateLegacySettings(destination, legacy string) ([]byte, error) {
 	if data, err := os.ReadFile(destination); err == nil {
 		return data, nil
-	} else if !os.IsNotExist(err) {
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	data, err := os.ReadFile(legacy)
@@ -304,15 +341,7 @@ func migrateLegacySettings(destination, legacy string) ([]byte, error) {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return nil, fmt.Errorf("decode legacy settings: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
-		return nil, fmt.Errorf("create Rensaku settings directory: %w", err)
-	}
-	temporary := destination + ".tmp"
-	if err := os.WriteFile(temporary, data, 0600); err != nil {
-		return nil, fmt.Errorf("write migrated settings: %w", err)
-	}
-	if err := os.Rename(temporary, destination); err != nil {
-		_ = os.Remove(temporary)
+	if err := writeFileAtomic(destination, data, 0600); err != nil {
 		return nil, fmt.Errorf("finish settings migration: %w", err)
 	}
 	return data, nil
@@ -346,17 +375,7 @@ func defaultSettings() Settings {
 		FolderOrganizationTemplate: "{series_title}/Season {season:02}",
 	}
 }
-func (a *App) LoadSettings() Settings {
-
-	b, e := loadSettingsData()
-	if e != nil {
-		return defaultSettings()
-	}
-	s := defaultSettings()
-
-	if json.Unmarshal(b, &s) != nil {
-		return defaultSettings()
-	}
+func normalizeSettings(s Settings) Settings {
 	if s.Theme == "" {
 		s.Theme = "system"
 	}
@@ -369,20 +388,33 @@ func (a *App) LoadSettings() Settings {
 	if s.Accent == "" {
 		s.Accent = "sky"
 	}
-
 	if s.Font == "" {
 		s.Font = "Google Sans"
 	}
-
 	if !validRenameConflictBehavior(s.RenameConflictBehavior) {
 		s.RenameConflictBehavior = "stop"
 	}
 	if strings.TrimSpace(s.FolderOrganizationTemplate) == "" {
 		s.FolderOrganizationTemplate = "{series_title}/Season {season:02}"
 	}
-
 	s.AniDB = "aniloom"
 	return s
+}
+
+func decodeSettings(data []byte) Settings {
+	s := defaultSettings()
+	if json.Unmarshal(data, &s) != nil {
+		return defaultSettings()
+	}
+	return normalizeSettings(s)
+}
+
+func (a *App) LoadSettings() Settings {
+	b, e := loadSettingsData()
+	if e != nil {
+		return defaultSettings()
+	}
+	return decodeSettings(b)
 }
 func validMetadataProvider(value string) bool {
 	switch value {
@@ -410,48 +442,17 @@ func validBaseColor(value string) bool {
 		return false
 	}
 }
-func (a *App) SaveSettings(s Settings) error {
-	s.AniDB = "aniloom"
-
-	if s.Theme == "" {
-		s.Theme = "dark"
-	}
-
-	if !validBaseColor(s.BaseColor) {
-		s.BaseColor = "neutral"
-	}
-	if !validMetadataProvider(s.DefaultMetadataProvider) {
-		s.DefaultMetadataProvider = "TVmaze"
-	}
-	if s.Accent == "" {
-		s.Accent = "blue"
-	}
-
-	if s.Font == "" {
-		s.Font = "Google Sans"
-	}
-
-	if !validRenameConflictBehavior(s.RenameConflictBehavior) {
-		s.RenameConflictBehavior = "stop"
-	}
-	if strings.TrimSpace(s.FolderOrganizationTemplate) == "" {
-		s.FolderOrganizationTemplate = "{series_title}/Season {season:02}"
-	}
-
-	if err := os.MkdirAll(appDir(), 0700); err != nil {
-		return err
-	}
-
+func saveSettingsAt(path string, s Settings) error {
+	s = normalizeSettings(s)
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, data, 0600)
+}
 
-	return os.WriteFile(
-		settingsPath(),
-		data,
-		0600,
-	)
+func (a *App) SaveSettings(s Settings) error {
+	return saveSettingsAt(settingsPath(), s)
 }
 
 func backupSafeSettings(settings Settings) Settings {
@@ -463,6 +464,14 @@ func backupSafeSettings(settings Settings) Settings {
 	settings.RememberAniDBPassword = false
 	settings.AniDB = "aniloom"
 	return settings
+}
+
+func writeSettingsBackup(path string, backup SettingsBackup) error {
+	data, err := json.MarshalIndent(backup, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data, 0600)
 }
 
 func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) {
@@ -479,11 +488,6 @@ func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) 
 		MovieFilenameFormat:   payload.MovieFilenameFormat,
 		MovieCustomNaming:     payload.MovieCustomNaming,
 	}
-	data, err := json.MarshalIndent(backup, "", "  ")
-	if err != nil {
-		return false, err
-	}
-	encoded := base64.StdEncoding.EncodeToString(data)
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Export Rensaku settings backup",
 		DefaultFilename: "rensaku-settings-backup.json",
@@ -492,11 +496,7 @@ func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) 
 	if err != nil || path == "" {
 		return false, err
 	}
-	decoded, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return false, err
-	}
-	if err := os.WriteFile(path, decoded, 0600); err != nil {
+	if err := writeSettingsBackup(path, backup); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -529,7 +529,7 @@ func (a *App) RestoreSettingsBackup() (SettingsBackup, error) {
 	restored.MAL = current.MAL
 	restored.AniDBUsername = current.AniDBUsername
 	restored.RememberAniDBPassword = current.RememberAniDBPassword
-	restored.AniDB = "aniloom"
+	restored = normalizeSettings(restored)
 	if err := a.SaveSettings(restored); err != nil {
 		return SettingsBackup{}, err
 	}
@@ -3548,9 +3548,6 @@ func (a *App) ValidateProvider(
 		}
 	}
 
-	var request *http.Request
-	var err error
-
 	switch provider {
 	case "tmdb":
 		meta := a.metadata
@@ -3579,33 +3576,48 @@ func (a *App) ValidateProvider(
 			Message: "Credential is valid",
 		}
 	case "tvdb":
-		requestData, marshalErr :=
-			json.Marshal(
-				map[string]string{
-					"apikey": key,
-				},
-			)
-
-		if marshalErr != nil {
+		meta := a.metadata
+		if meta == nil {
+			meta = metadata.NewService(a.client)
+		}
+		if valErr := meta.Validate(a.metadataContext(), "TheTVDB", key); valErr != nil {
+			var pe *metadata.ProviderError
+			if errors.As(valErr, &pe) {
+				if pe.Status > 0 {
+					return ValidationResult{
+						OK: false,
+						Message: fmt.Sprintf(
+							"Rejected (HTTP %d)",
+							pe.Status,
+						),
+					}
+				}
+				switch pe.Code {
+				case metadata.ErrorInvalidCredentials:
+					return ValidationResult{
+						OK:      false,
+						Message: "TheTVDB rejected this key",
+					}
+				case metadata.ErrorRateLimited:
+					return ValidationResult{
+						OK:      false,
+						Message: redactValidationSecret(validationErrorDetail(pe, "TheTVDB rate limit reached"), key),
+					}
+				case metadata.ErrorBadResponse, metadata.ErrorNoResults:
+					return ValidationResult{
+						OK:      false,
+						Message: redactValidationSecret(validationErrorDetail(pe, "TheTVDB returned an invalid login response"), key),
+					}
+				}
+			}
 			return ValidationResult{
 				OK:      false,
-				Message: marshalErr.Error(),
+				Message: "Connection failed: " + redactValidationSecret(valErr.Error(), key),
 			}
 		}
-
-		request, err = http.NewRequest(
-			http.MethodPost,
-			"https://api4.thetvdb.com/v4/login",
-			strings.NewReader(
-				string(requestData),
-			),
-		)
-
-		if err == nil {
-			request.Header.Set(
-				"Content-Type",
-				"application/json",
-			)
+		return ValidationResult{
+			OK:      true,
+			Message: "Credential is valid",
 		}
 
 	case "omdb":
@@ -3655,13 +3667,48 @@ func (a *App) ValidateProvider(
 		}
 
 	case "mal":
-		request, err = http.NewRequest(
-			http.MethodGet,
-			"https://api.myanimelist.net/v2/anime?q=Naruto&limit=1",
-			nil,
-		)
-		if err == nil {
-			request.Header.Set("X-MAL-CLIENT-ID", key)
+		meta := a.metadata
+		if meta == nil {
+			meta = metadata.NewService(a.client)
+		}
+		if valErr := meta.Validate(a.metadataContext(), "MyAnimeList", key); valErr != nil {
+			var pe *metadata.ProviderError
+			if errors.As(valErr, &pe) {
+				if pe.Status > 0 {
+					return ValidationResult{
+						OK: false,
+						Message: fmt.Sprintf(
+							"Rejected (HTTP %d)",
+							pe.Status,
+						),
+					}
+				}
+				switch pe.Code {
+				case metadata.ErrorInvalidCredentials:
+					return ValidationResult{
+						OK:      false,
+						Message: "MyAnimeList rejected this client ID",
+					}
+				case metadata.ErrorRateLimited:
+					return ValidationResult{
+						OK:      false,
+						Message: redactValidationSecret(validationErrorDetail(pe, "MyAnimeList rate limit reached"), key),
+					}
+				case metadata.ErrorBadResponse, metadata.ErrorNoResults:
+					return ValidationResult{
+						OK:      false,
+						Message: redactValidationSecret(validationErrorDetail(pe, "MyAnimeList returned an invalid response"), key),
+					}
+				}
+			}
+			return ValidationResult{
+				OK:      false,
+				Message: "Connection failed: " + redactValidationSecret(valErr.Error(), key),
+			}
+		}
+		return ValidationResult{
+			OK:      true,
+			Message: "Credential is valid",
 		}
 
 	case "anidb":
@@ -3716,69 +3763,6 @@ func (a *App) ValidateProvider(
 			Message: "Unknown provider",
 		}
 	}
-
-	if err != nil {
-		return ValidationResult{
-			OK:      false,
-			Message: err.Error(),
-		}
-	}
-
-	if request == nil {
-		return ValidationResult{
-			OK:      false,
-			Message: "Could not create provider request",
-		}
-	}
-
-	request.Header.Set(
-		"User-Agent",
-		"Rensaku-Wails/1.0",
-	)
-
-	response, err := a.client.Do(request)
-	if err != nil {
-		return ValidationResult{
-			OK: false,
-			Message: "Connection failed: " +
-				err.Error(),
-		}
-	}
-
-	defer response.Body.Close()
-
-	responseBody, readErr := io.ReadAll(
-		io.LimitReader(
-			response.Body,
-			4096,
-		),
-	)
-
-	if readErr != nil {
-		return ValidationResult{
-			OK:      false,
-			Message: readErr.Error(),
-		}
-	}
-
-	if response.StatusCode < http.StatusOK ||
-		response.StatusCode >=
-			http.StatusMultipleChoices {
-		return ValidationResult{
-			OK: false,
-			Message: fmt.Sprintf(
-				"Rejected (HTTP %d)",
-				response.StatusCode,
-			),
-		}
-	}
-
-	_ = responseBody
-
-	return ValidationResult{
-		OK:      true,
-		Message: "Credential is valid",
-	}
 }
 
 func validationErrorDetail(pe *metadata.ProviderError, fallback string) string {
@@ -3788,4 +3772,22 @@ func validationErrorDetail(pe *metadata.ProviderError, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+func redactValidationSecret(message, secret string) string {
+	if message == "" {
+		return message
+	}
+	trimmed := strings.TrimSpace(secret)
+	if len(trimmed) < 4 {
+		return message
+	}
+	cleaned := strings.ReplaceAll(message, trimmed, "REDACTED")
+	if escaped := url.QueryEscape(trimmed); escaped != trimmed {
+		cleaned = strings.ReplaceAll(cleaned, escaped, "REDACTED")
+	}
+	if pathEscaped := url.PathEscape(trimmed); pathEscaped != trimmed {
+		cleaned = strings.ReplaceAll(cleaned, pathEscaped, "REDACTED")
+	}
+	return cleaned
 }
