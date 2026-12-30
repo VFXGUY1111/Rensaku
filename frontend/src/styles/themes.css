@@ -354,6 +354,11 @@
     --text: oklch(0.985 0.002 var(--base-hue));
     --secondary: oklch(0.84 var(--base-chroma) var(--base-hue));
     --muted: oklch(0.71 var(--base-chroma) var(--base-hue));
+    --disabled-text: oklch(0.54 var(--base-chroma) var(--base-hue));
+    --scrollbar: oklch(0.48 var(--base-chroma) var(--base-hue));
+    --scrollbar-hover: oklch(0.62 var(--base-chroma) var(--base-hue));
+    --disabled-bg: oklch(0.19 var(--base-chroma) var(--base-hue));
+    --disabled-border: oklch(0.31 var(--base-chroma) var(--base-hue));
   }
 }
 html,

@@ -5324,3 +5324,73 @@ test("resolveEpisodeGroupCardBadges preserves season 0 for Specials with nullish
     { badge: "S00E01", canonicalLabel: "TMDB S01E25" },
   );
 });
+
+test("Batch 4 (B5 + defaults parity): clamps invalid season when returning to Original Seasons and aligns system/sky fallbacks", () => {
+  // JJK S02-only returning to Original Seasons ([S1: 59]) clamps 2 -> 1 immediately.
+  assert.equal(
+    clampSeasonToProviderDetails(2, [{ season: 1, episodes: 59 }]),
+    1,
+  );
+  // AoT S02 remains valid when Original Seasons includes Seasons 1..4.
+  assert.equal(
+    clampSeasonToProviderDetails(2, [
+      { season: 1, episodes: 25 },
+      { season: 2, episodes: 12 },
+      { season: 3, episodes: 22 },
+      { season: 4, episodes: 28 },
+    ]),
+    2,
+  );
+  // Non-contiguous and year-based season membership.
+  assert.equal(
+    clampSeasonToProviderDetails(3, [
+      { season: 1, episodes: 12 },
+      { season: 3, episodes: 12 },
+    ]),
+    3,
+  );
+  assert.equal(
+    clampSeasonToProviderDetails(2, [
+      { season: 1, episodes: 12 },
+      { season: 3, episodes: 12 },
+    ]),
+    1,
+  );
+  assert.equal(
+    clampSeasonToProviderDetails(2021, [
+      { season: 2019, episodes: 12 },
+      { season: 2021, episodes: 12 },
+    ]),
+    2021,
+  );
+  assert.equal(
+    clampSeasonToProviderDetails(2020, [
+      { season: 2019, episodes: 12 },
+      { season: 2021, episodes: 12 },
+    ]),
+    2019,
+  );
+
+  // Source contracts in App.tsx: clamp runs strictly when !nextGroupId && validNextDetails.length > 0.
+  const appSrc = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.match(
+    appSrc,
+    /const nextSeason = switchMappingSummary\?\.verified\s*\?\s*resolvePreferredMappedSeason\(\s*rawNextSeason,\s*switchMappingSummary,\s*validNextDetails,?\s*\)\s*:\s*!nextGroupId && validNextDetails\.length > 0\s*\?\s*clampSeasonToProviderDetails\(rawNextSeason, validNextDetails\)\s*:\s*rawNextSeason;/,
+  );
+  assert.match(
+    appSrc,
+    /document\.documentElement\.dataset\.theme = active\.theme \|\| "system";/,
+  );
+  assert.match(
+    appSrc,
+    /document\.documentElement\.dataset\.accent = active\.accent \|\| "sky";/,
+  );
+  assert.doesNotMatch(
+    appSrc,
+    /document\.documentElement\.dataset\.theme = active\.theme \|\| "dark";/,
+  );
+  assert.doesNotMatch(
+    appSrc,
+    /document\.documentElement\.dataset\.accent = active\.accent \|\| "blue";/,
+  );
+});
