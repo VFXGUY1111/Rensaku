@@ -1863,7 +1863,8 @@ export function canAcceptShowDetailsResponse({
     .trim()
     .toLowerCase();
   if (
-    (providerLower === "myanimelist" ||
+    (providerLower === "themoviedb" ||
+      providerLower === "myanimelist" ||
       providerLower === "thetvdb" ||
       providerLower === "omdb" ||
       providerLower === "anidb") &&
