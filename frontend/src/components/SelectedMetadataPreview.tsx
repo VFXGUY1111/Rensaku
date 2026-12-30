@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { createPortal } from "react-dom";
 import * as Select from "@radix-ui/react-select";
 import { BookOpen, Check, ChevronDown, Info, LoaderCircle } from "lucide-react";
@@ -79,6 +85,8 @@ export function SelectedMetadataPreview({
   disabled = false,
 }: Props) {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  const infoButtonRef = useRef<HTMLButtonElement>(null);
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -88,8 +96,14 @@ export function SelectedMetadataPreview({
   const [previewStyle, setPreviewStyle] = useState<CSSProperties>({});
 
   const clearTimers = () => {
-    if (openTimer.current) window.clearTimeout(openTimer.current);
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
   };
 
   useEffect(() => {
@@ -108,35 +122,79 @@ export function SelectedMetadataPreview({
     }
   }, [disabled, applyingHit, showDetailsOpen]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setPreviewOpen(false);
-        setPreviewPinned(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      clearTimers();
-      window.removeEventListener("keydown", onKey);
-    };
-  }, []);
+  const previewVisible = Boolean(
+    previewOpen &&
+    selectedHit &&
+    !selectOpen &&
+    !applyingHit &&
+    !showDetailsOpen,
+  );
 
-  const positionPreview = () => {
+  useEffect(() => clearTimers, []);
+
+  const positionPreview = useCallback(() => {
     const rect = wrapperRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = 390;
+    const previewRect = previewRef.current?.getBoundingClientRect();
+    const width = previewRect?.width || 350;
+    const height = previewRect?.height || 220;
+    const margin = 12;
     const sidebar = wrapperRef.current
       ?.closest(".sidebar")
       ?.getBoundingClientRect();
     const anchorRight = sidebar?.right ?? rect.right;
+    const maxLeft = Math.max(margin, window.innerWidth - width - margin);
     const left =
-      anchorRight + 14 + width <= window.innerWidth
+      anchorRight + 14 + width + margin <= window.innerWidth
         ? anchorRight + 14
-        : Math.max(12, window.innerWidth - width - 12);
-    const top = Math.min(Math.max(12, rect.top - 26), window.innerHeight - 330);
-    setPreviewStyle({ left, top, width });
-  };
+        : maxLeft;
+    const maxTop = Math.max(margin, window.innerHeight - height - margin);
+    const top = Math.max(margin, Math.min(rect.top - 26, maxTop));
+    setPreviewStyle({ left, top });
+  }, []);
+
+  useEffect(() => {
+    if (!previewVisible) return;
+    positionPreview();
+    const frameId = window.requestAnimationFrame(positionPreview);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(positionPreview);
+      if (wrapperRef.current) observer.observe(wrapperRef.current);
+      const sidebarEl = wrapperRef.current?.closest(".sidebar");
+      if (sidebarEl) observer.observe(sidebarEl);
+      if (previewRef.current) observer.observe(previewRef.current);
+    }
+    window.addEventListener("resize", positionPreview);
+    window.addEventListener("scroll", positionPreview, true);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      observer?.disconnect();
+      window.removeEventListener("resize", positionPreview);
+      window.removeEventListener("scroll", positionPreview, true);
+    };
+  }, [previewVisible, selectedHit?.id, positionPreview]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !previewVisible) return;
+      const shouldRestoreFocus =
+        previewPinned ||
+        Boolean(
+          previewRef.current &&
+          document.activeElement &&
+          previewRef.current.contains(document.activeElement),
+        );
+      clearTimers();
+      setPreviewOpen(false);
+      setPreviewPinned(false);
+      if (shouldRestoreFocus) {
+        infoButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewVisible, previewPinned]);
 
   const showPreview = (pinned = false) => {
     if (!selectedHit || selectOpen || showDetailsOpen) return;
@@ -179,7 +237,6 @@ export function SelectedMetadataPreview({
         className="relative block min-w-0"
         onMouseEnter={scheduleOpen}
         onMouseLeave={scheduleClose}
-        onFocusCapture={scheduleOpen}
         onBlurCapture={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null))
             scheduleClose();
@@ -292,6 +349,7 @@ export function SelectedMetadataPreview({
 
         {selectedHit && (
           <button
+            ref={infoButtonRef}
             type="button"
             className="absolute! top-1/2! right-[25px]! z-[2]! grid! h-[30px]! min-h-[30px]! w-[22px]! min-w-[22px]! -translate-y-1/2! place-items-center! rounded-[5px]! border-0! bg-transparent! p-0! text-[var(--muted)]! hover:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! hover:text-[var(--accent-icon)]! aria-pressed:bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]! aria-pressed:text-[var(--accent-icon)]! [&_svg]:h-[14px]! [&_svg]:w-[14px]!"
             disabled={disabled || Boolean(applyingHit)}
@@ -348,6 +406,7 @@ export function SelectedMetadataPreview({
         !showDetailsOpen &&
         createPortal(
           <aside
+            ref={previewRef}
             className="pointer-events-auto fixed z-[45000] box-border grid w-[350px]! grid-cols-[76px_minmax(0,1fr)]! gap-[15px] rounded-[11px] border border-[var(--border)] bg-[var(--panel)] p-[14px] text-[var(--text)] shadow-[0_20px_55px_rgb(0_0_0_/_55%),inset_0_1px_rgb(255_255_255_/_4%)] max-[900px]:hidden!"
             style={previewStyle}
             onMouseEnter={clearTimers}

@@ -155,6 +155,8 @@ export function ShowDetailsDialog({
   const [episodeGroupStatus, setEpisodeGroupStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
+  const episodeGroupStatusRef = useRef(episodeGroupStatus);
+  episodeGroupStatusRef.current = episodeGroupStatus;
   const [episodeGroupError, setEpisodeGroupError] = useState("");
   const episodeGroupRequestRef = useRef(0);
   const inFlightGroupRef = useRef<{
@@ -1167,6 +1169,16 @@ export function ShowDetailsDialog({
     ) {
       return;
     }
+    if (
+      episodeGroupStatusRef.current === "ready" &&
+      Boolean(
+        episodeGroupsCacheRef.current[
+          `${activeKey}:eg:${selectedEpisodeGroupId}`
+        ],
+      )
+    ) {
+      return;
+    }
     loadEpisodeGroupFor(
       activeProvider,
       activeID,
@@ -1175,6 +1187,7 @@ export function ShowDetailsDialog({
     );
   }, [
     open,
+    activeKey,
     activeEntry?.details,
     activeEntry?.detailsStatus,
     activeProvider,
@@ -1397,7 +1410,10 @@ export function ShowDetailsDialog({
     : true;
   const showRelatedTab = details
     ? showSectionSupported(details, "related")
-    : activeProviderLower !== "thetvdb" && activeProviderLower !== "omdb";
+    : activeProviderLower === "anilist" ||
+      activeProviderLower === "kitsu" ||
+      activeProviderLower === "myanimelist" ||
+      activeProviderLower === "anidb";
   const showStatsTab = details
     ? showSectionSupported(details, "statistics")
     : activeProviderLower === "anilist" ||
@@ -1876,15 +1892,68 @@ export function ShowDetailsDialog({
                         episodesRequestExpected={expectsEpisodesRequest}
                         selectedEpisodeGroupId={selectedEpisodeGroupId}
                         episodeGroupLoading={episodeGroupStatus === "loading"}
+                        awaitingEpisodeGroup={Boolean(
+                          selectedEpisodeGroupId &&
+                          !activeGroupDetails &&
+                          episodeGroupStatus !== "error",
+                        )}
                         onSelectEpisodeGroup={(nextGroupId) => {
                           const cleanNext =
                             normalizeEpisodeGroupSelection(nextGroupId);
+                          if (cleanNext === selectedEpisodeGroupId) return;
                           episodeGroupRequestRef.current += 1;
                           inFlightGroupRef.current = null;
                           specialsSelectedRef.current = false;
                           setSelectedEpisodeGroupId(cleanNext);
-                          setEpisodeGroupStatus("idle");
                           setEpisodeGroupError("");
+                          const baseDetails = activeEntry?.details ?? null;
+                          if (!cleanNext) {
+                            episodeGroupStatusRef.current = "idle";
+                            setEpisodeGroupStatus("idle");
+                            setSelectedEpisodeSeason(
+                              pickInitialShowSeason(
+                                baseDetails?.seasons ?? [],
+                                focusedSeason,
+                              ),
+                            );
+                            return;
+                          }
+                          const nextCacheKey = activeKey
+                            ? `${activeKey}:eg:${cleanNext}`
+                            : "";
+                          const cachedGroup = nextCacheKey
+                            ? episodeGroupsCacheRef.current[nextCacheKey]
+                            : undefined;
+                          if (cachedGroup && baseDetails) {
+                            const nextEffective =
+                              resolveEffectiveShowDetailsForGroup(
+                                baseDetails,
+                                cachedGroup,
+                              );
+                            setEntries((prev) =>
+                              prev[activeKey]
+                                ? {
+                                    ...prev,
+                                    [activeKey]: populateGroupEpisodesIntoEntry(
+                                      prev[activeKey],
+                                      cleanNext,
+                                      cachedGroup,
+                                    ),
+                                  }
+                                : prev,
+                            );
+                            episodeGroupStatusRef.current = "ready";
+                            setEpisodeGroupStatus("ready");
+                            setSelectedEpisodeSeason(
+                              pickInitialShowSeason(
+                                nextEffective?.seasons ?? [],
+                                focusedSeason,
+                              ),
+                            );
+                            return;
+                          }
+                          episodeGroupStatusRef.current = "loading";
+                          setEpisodeGroupStatus("loading");
                           setSelectedEpisodeSeason(0);
                         }}
                         onSelectSeason={(nextSeason) => {

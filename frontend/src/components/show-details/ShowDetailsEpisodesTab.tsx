@@ -63,6 +63,7 @@ type Props = {
   resolvedEpisodeGroupsById?: Record<string, metadata.ShowEpisodeGroupDetails>;
   selectedEpisodeGroupId?: string;
   episodeGroupLoading?: boolean;
+  awaitingEpisodeGroup?: boolean;
   onSelectEpisodeGroup?: (groupId: string) => void;
   onSelectSeason?: (season: number) => void;
   onLoadMoreEpisodes?: (nextPage: number) => void;
@@ -80,6 +81,7 @@ export function ShowDetailsEpisodesTab({
   resolvedEpisodeGroupsById,
   selectedEpisodeGroupId = "",
   episodeGroupLoading = false,
+  awaitingEpisodeGroup = false,
   onSelectEpisodeGroup,
   onSelectSeason,
   onLoadMoreEpisodes,
@@ -440,13 +442,15 @@ export function ShowDetailsEpisodesTab({
             ? details.episodes && details.episodes > 0
               ? String(details.episodes)
               : "Unknown"
-            : resolveSeasonSummaryEpisodeText(
-                details,
-                activeSeasonSummary,
-                episodesState,
-                undefined,
-                episodesRequestExpected,
-              );
+            : awaitingEpisodeGroup
+              ? "—"
+              : resolveSeasonSummaryEpisodeText(
+                  details,
+                  activeSeasonSummary,
+                  episodesState,
+                  undefined,
+                  episodesRequestExpected,
+                );
     const seasonTitle = isAniDB
       ? selectedSeason === 0
         ? "Specials"
@@ -668,7 +672,7 @@ export function ShowDetailsEpisodesTab({
               ) : null}
               <div
                 ref={seasonTablistRef}
-                className="sd-season-tablist flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto"
+                className={`sd-season-tablist flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto ${awaitingEpisodeGroup ? "opacity-60" : ""}`}
                 role="tablist"
                 aria-label="Select season"
               >
