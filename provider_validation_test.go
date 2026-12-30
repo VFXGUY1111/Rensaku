@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -194,37 +196,93 @@ func TestValidateProviderOMDbValidationAndRedaction(t *testing.T) {
 	})
 }
 
-func TestValidateProviderTVDBAndMALUnchanged(t *testing.T) {
-	t.Run("TVDB login success and 401 rejection", func(t *testing.T) {
+func TestValidateProviderTVDBAndMALValidationCancellationAndRedaction(t *testing.T) {
+	t.Run("empty credentials preserve Not configured", func(t *testing.T) {
 		app := NewApp("test")
+		for _, provider := range []string{"tvdb", "mal"} {
+			res := app.ValidateProvider(provider, "   ")
+			if !res.OK || res.Message != "Not configured" {
+				t.Fatalf("%s empty credential = %+v, want OK/Not configured", provider, res)
+			}
+		}
+	})
+
+	t.Run("TVDB valid login, literal single-string key without invented PIN format, and HTTP 401/403/429", func(t *testing.T) {
+		app := NewApp("test")
+		const sampleKey = "tvdb-key:1234"
 		app.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.Method != http.MethodPost || !strings.Contains(r.URL.String(), "api4.thetvdb.com/v4/login") {
 				t.Fatalf("unexpected TVDB request: %s %s", r.Method, r.URL.String())
 			}
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatalf("decode TVDB request body: %v", err)
+			}
+			if body["apikey"] != sampleKey {
+				t.Fatalf("TVDB apikey = %q, want %q", body["apikey"], sampleKey)
+			}
+			if _, hasPIN := body["pin"]; hasPIN {
+				t.Fatalf("unexpected invented pin field in TVDB login body: %+v", body)
+			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"data":{"token":"ok"}}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"status":"success","data":{"token":"ok"}}`)),
 			}, nil
 		})
-		if res := app.ValidateProvider("tvdb", "tvdb-key"); !res.OK || res.Message != "Credential is valid" {
+		if res := app.ValidateProvider("tvdb", sampleKey); !res.OK || res.Message != "Credential is valid" {
 			t.Fatalf("expected valid TVDB result, got %+v", res)
 		}
 
-		app.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-			return &http.Response{
-				StatusCode: http.StatusUnauthorized,
-				Body:       io.NopCloser(strings.NewReader(`{}`)),
-			}, nil
-		})
-		if res := app.ValidateProvider("tvdb", "bad-tvdb-key"); res.OK || res.Message != "Rejected (HTTP 401)" {
-			t.Fatalf("expected Rejected (HTTP 401), got %+v", res)
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
+			want := fmt.Sprintf("Rejected (HTTP %d)", status)
+			app.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: status,
+					Body:       io.NopCloser(strings.NewReader(`{}`)),
+				}, nil
+			})
+			if res := app.ValidateProvider("tvdb", "bad-tvdb-key"); res.OK || res.Message != want {
+				t.Fatalf("TVDB HTTP %d = %+v, want %q", status, res, want)
+			}
 		}
 	})
 
-	t.Run("MAL client header success and 401 rejection", func(t *testing.T) {
+	t.Run("TVDB rejects HTTP 200 missing token, blank token, malformed JSON, and trailing data", func(t *testing.T) {
+		cases := []struct {
+			name string
+			body string
+			want string
+		}{
+			{name: "missing token", body: `{"data":{}}`, want: "response did not include a token"},
+			{name: "blank token", body: `{"data":{"token":"   "}}`, want: "response did not include a token"},
+			{name: "malformed json", body: `{broken`, want: "decode response:"},
+			{name: "trailing data", body: `{"data":{"token":"ok"}} {}`, want: "unexpected trailing data"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				app := NewApp("test")
+				app.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+					}, nil
+				})
+				res := app.ValidateProvider("tvdb", "tvdb-key")
+				if res.OK || strings.HasPrefix(res.Message, "Connection failed:") || !strings.Contains(res.Message, tc.want) {
+					t.Fatalf("TVDB %s = %+v, want non-OK containing %q", tc.name, res, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("MAL valid client header, HTTP 401/403/429, and malformed HTTP 200 rejection", func(t *testing.T) {
 		app := NewApp("test")
 		app.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodGet || !strings.Contains(r.URL.String(), "api.myanimelist.net/v2/anime?q=Naruto&limit=1") {
+				t.Fatalf("unexpected MAL request: %s %s", r.Method, r.URL.String())
+			}
 			if r.Header.Get("X-MAL-CLIENT-ID") != "mal-client" {
 				t.Fatalf("missing X-MAL-CLIENT-ID header")
 			}
@@ -238,14 +296,114 @@ func TestValidateProviderTVDBAndMALUnchanged(t *testing.T) {
 			t.Fatalf("expected valid MAL result, got %+v", res)
 		}
 
-		app.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
-			return &http.Response{
-				StatusCode: http.StatusUnauthorized,
-				Body:       io.NopCloser(strings.NewReader(`{}`)),
-			}, nil
-		})
-		if res := app.ValidateProvider("mal", "bad-mal"); res.OK || res.Message != "Rejected (HTTP 401)" {
-			t.Fatalf("expected Rejected (HTTP 401), got %+v", res)
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
+			want := fmt.Sprintf("Rejected (HTTP %d)", status)
+			app.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: status,
+					Body:       io.NopCloser(strings.NewReader(`{}`)),
+				}, nil
+			})
+			if res := app.ValidateProvider("mal", "bad-mal"); res.OK || res.Message != want {
+				t.Fatalf("MAL HTTP %d = %+v, want %q", status, res, want)
+			}
+		}
+
+		for _, tc := range []struct {
+			name string
+			body string
+			want string
+		}{
+			{name: "malformed json", body: `{broken`, want: "decode response:"},
+			{name: "empty body", body: ``, want: "decode response:"},
+			{name: "trailing data", body: `{"data":[]} {}`, want: "unexpected trailing data"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				app.client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(tc.body)),
+					}, nil
+				})
+				res := app.ValidateProvider("mal", "mal-client")
+				if res.OK || strings.HasPrefix(res.Message, "Connection failed:") || !strings.Contains(res.Message, tc.want) {
+					t.Fatalf("MAL %s = %+v, want non-OK containing %q", tc.name, res, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("propagates metadataContext cancellation for TVDB and MAL", func(t *testing.T) {
+		for _, provider := range []string{"tvdb", "mal"} {
+			t.Run(provider, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				app := NewApp("test")
+				app.ctx = ctx
+				sawCanceled := false
+				app.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if err := r.Context().Err(); err != nil {
+						sawCanceled = err == context.Canceled
+						return nil, err
+					}
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": []string{"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(`{"data":{"token":"ok"}}`)),
+					}, nil
+				})
+				res := app.ValidateProvider(provider, "valid-key")
+				if !sawCanceled {
+					t.Fatalf("%s request did not receive canceled metadataContext", provider)
+				}
+				if res.OK || !strings.HasPrefix(res.Message, "Connection failed: ") || !strings.Contains(strings.ToLower(res.Message), "context canceled") {
+					t.Fatalf("%s cancellation result = %+v", provider, res)
+				}
+			})
+		}
+	})
+
+	t.Run("redacts raw and escaped secrets from TVDB and MAL transport errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			provider string
+			secret   string
+		}{
+			{provider: "tvdb", secret: "tvdb-secret/key+999"},
+			{provider: "mal", secret: "mal-client/id+888"},
+		} {
+			t.Run(tc.provider, func(t *testing.T) {
+				escaped := url.QueryEscape(tc.secret)
+				app := NewApp("test")
+				app.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					return nil, &url.Error{
+						Op:  r.Method,
+						URL: r.URL.String(),
+						Err: fmt.Errorf("upstream echoed %s and %s", tc.secret, escaped),
+					}
+				})
+				res := app.ValidateProvider(tc.provider, tc.secret)
+				if res.OK || !strings.HasPrefix(res.Message, "Connection failed: ") {
+					t.Fatalf("%s unexpected result = %+v", tc.provider, res)
+				}
+				if strings.Contains(res.Message, tc.secret) || strings.Contains(res.Message, escaped) || !strings.Contains(res.Message, "REDACTED") {
+					t.Fatalf("%s secret leaked or not redacted: %q", tc.provider, res.Message)
+				}
+			})
+		}
+	})
+
+	t.Run("redactValidationSecret handles raw, query-escaped, and path-escaped secrets safely", func(t *testing.T) {
+		secret := "sec/ret value+1"
+		got := redactValidationSecret(
+			fmt.Sprintf("err %s | %s | %s", secret, url.QueryEscape(secret), url.PathEscape(secret)),
+			secret,
+		)
+		if got != "err REDACTED | REDACTED | REDACTED" {
+			t.Fatalf("redactValidationSecret = %q", got)
+		}
+		if untouched := redactValidationSecret("Connection failed: EOF", "io"); untouched != "Connection failed: EOF" {
+			t.Fatalf("short secret altered error message: %q", untouched)
 		}
 	})
 }
