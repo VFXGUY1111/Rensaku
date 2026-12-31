@@ -219,6 +219,82 @@ test("includes the series folder when the selected folder has another name", () 
   );
 });
 
+test("renders multiple season folders and sanitizes slash titles in confirm destinations", () => {
+  assert.equal(
+    renderOrganizedDestination("{series_title}/Season {season:02}", {
+      title: "My Hero Academia",
+      season: 2,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          detectedSeason: 1,
+          fullPath: "C:\\Media\\inbox\\S01E01.mkv",
+        },
+        {
+          included: true,
+          detectedSeason: 2,
+          fullPath: "C:\\Media\\inbox\\S02E01.mkv",
+        },
+      ],
+    }),
+    "inbox/My Hero Academia (Season 01, Season 02)",
+  );
+  assert.equal(
+    renderOrganizedDestination("{series_title}/Season {season:02}", {
+      title: "Fate/stay night: Unlimited",
+      season: 1,
+      provider: "TheMovieDB",
+      rows: [
+        {
+          included: true,
+          detectedSeason: 1,
+          fullPath: "C:\\Media\\Downloads\\S01E01.mkv",
+        },
+      ],
+    }),
+    "Downloads/Fatestay night Unlimited/Season 01",
+  );
+});
+
+test("hasPendingFolderOrganization evaluates each row's detectedSeason independently", () => {
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "My Hero Academia",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          detectedSeason: 1,
+          fullPath: "C:\\Media\\inbox\\My Hero Academia\\Season 01\\S01E01.mkv",
+        },
+        {
+          included: true,
+          detectedSeason: 2,
+          fullPath: "C:\\Media\\inbox\\My Hero Academia\\Season 02\\S02E01.mkv",
+        },
+      ],
+    }),
+    false,
+  );
+  assert.equal(
+    hasPendingFolderOrganization("{series_title}/Season {season:02}", {
+      title: "My Hero Academia",
+      season: 1,
+      provider: "TVmaze",
+      rows: [
+        {
+          included: true,
+          detectedSeason: 2,
+          fullPath: "C:\\Media\\inbox\\My Hero Academia\\Season 01\\S02E01.mkv",
+        },
+      ],
+    }),
+    true,
+  );
+});
+
 test("detects move-only organization when filenames already match", () => {
   assert.equal(
     hasPendingFolderOrganization("{series_title}/Season {season:02}", {

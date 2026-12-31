@@ -120,6 +120,95 @@ func TestRenameKeepsFilesInPlaceWhenOrganizationDisabled(t *testing.T) {
 	}
 }
 
+func TestRenameOrganizedMultiSeasonSeparatesFoldersAndUndoCleansAll(t *testing.T) {
+	root := t.TempDir()
+	s1Video := filepath.Join(root, "Show.S01E01.mkv")
+	s1Sub := filepath.Join(root, "Show.S01E01.en.srt")
+	s2Video := filepath.Join(root, "Show.S02E01.mkv")
+	s2Sub := filepath.Join(root, "Show.S02E01.en.srt")
+	for path, body := range map[string]string{
+		s1Video: "s1-video",
+		s1Sub:   "s1-sub",
+		s2Video: "s2-video",
+		s2Sub:   "s2-sub",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app := NewApp("test")
+	app.folder = root
+	rows := []FileRow{
+		{
+			Original:       "Show.S01E01.mkv",
+			NewName:        "My Hero Academia S01 E01 - Episode 1.mkv",
+			FullPath:       s1Video,
+			Included:       true,
+			DetectedSeason: 1,
+			SubtitleSidecars: []SubtitleSidecar{{
+				Original: "Show.S01E01.en.srt",
+				NewName:  "My Hero Academia S01 E01 - Episode 1.en.srt",
+				FullPath: s1Sub,
+				Matched:  true,
+			}},
+		},
+		{
+			Original:       "Show.S02E01.mkv",
+			NewName:        "My Hero Academia S02 E01 - Episode 1.mkv",
+			FullPath:       s2Video,
+			Included:       true,
+			DetectedSeason: 2,
+			SubtitleSidecars: []SubtitleSidecar{{
+				Original: "Show.S02E01.en.srt",
+				NewName:  "My Hero Academia S02 E01 - Episode 1.en.srt",
+				FullPath: s2Sub,
+				Matched:  true,
+			}},
+		},
+	}
+
+	// Dropdown season is 2; Season 1 row must still go to Season 01, never Season 02.
+	res, err := app.RenameOrganized(rows, "stop", "{series_title}/Season {season:02}", 2, "My Hero Academia")
+	if err != nil {
+		t.Fatalf("RenameOrganized multi-season failed: %v", err)
+	}
+	if len(res.Renamed) != 4 {
+		t.Fatalf("expected 4 renamed pairs, got %d: %+v", len(res.Renamed), res.Renamed)
+	}
+	if app.folder != root {
+		t.Fatalf("multi-season organize changed app.folder to %q, want %q", app.folder, root)
+	}
+	if app.undoDestinationFolder != root {
+		t.Fatalf("multi-season undoDestinationFolder = %q, want %q", app.undoDestinationFolder, root)
+	}
+	for _, expected := range []string{
+		filepath.Join(root, "My Hero Academia", "Season 01", "My Hero Academia S01 E01 - Episode 1.mkv"),
+		filepath.Join(root, "My Hero Academia", "Season 01", "My Hero Academia S01 E01 - Episode 1.en.srt"),
+		filepath.Join(root, "My Hero Academia", "Season 02", "My Hero Academia S02 E01 - Episode 1.mkv"),
+		filepath.Join(root, "My Hero Academia", "Season 02", "My Hero Academia S02 E01 - Episode 1.en.srt"),
+	} {
+		if _, statErr := os.Stat(expected); statErr != nil {
+			t.Fatalf("expected organized file missing: %s (%v)", expected, statErr)
+		}
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "My Hero Academia", "Season 02", "My Hero Academia S01 E01 - Episode 1.mkv")); !os.IsNotExist(statErr) {
+		t.Fatalf("Season 01 file was wrongly placed inside Season 02: %v", statErr)
+	}
+
+	if err := app.Undo(); err != nil {
+		t.Fatalf("Undo multi-season failed: %v", err)
+	}
+	for _, original := range []string{s1Video, s1Sub, s2Video, s2Sub} {
+		if _, statErr := os.Stat(original); statErr != nil {
+			t.Fatalf("expected restored original missing: %s (%v)", original, statErr)
+		}
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "My Hero Academia")); !os.IsNotExist(statErr) {
+		t.Fatalf("empty created folders were not removed after Undo: %v", statErr)
+	}
+}
+
 func TestRenameOrganizedMovesVideoAndSubtitleAndUndoCleansFolders(t *testing.T) {
 	root := t.TempDir()
 	video := filepath.Join(root, "Show E01.mkv")

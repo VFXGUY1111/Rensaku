@@ -12,6 +12,7 @@ type RenameConfirmDialogProps = {
   subtitleOnly: boolean;
   title: string;
   season: number;
+  seasonLabel?: string;
   duplicateTargets: Array<{
     target: string;
     sources: string[];
@@ -33,6 +34,7 @@ export function RenameConfirmDialog({
   subtitleOnly,
   title,
   season,
+  seasonLabel,
   duplicateTargets,
   onOpenChange,
   conflictBehavior,
@@ -94,7 +96,8 @@ export function RenameConfirmDialog({
               {title || "Selected show"}
             </strong>
             <span className="text-[var(--muted)]!">
-              Season {String(season).padStart(2, "0")} · {summaryCountLabel}
+              {seasonLabel || `Season ${String(season).padStart(2, "0")}`} ·{" "}
+              {summaryCountLabel}
             </span>
           </div>
 
