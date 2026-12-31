@@ -208,7 +208,7 @@ jobs:
           name: rensaku-windows-${{ github.sha }}
           path: |
             build/bin/Rensaku.exe
-            build/bin/Rensaku-1.6.0-Setup.exe
-            build/bin/Rensaku-1.6.0-SHA256SUMS.txt
+            build/bin/Rensaku-1.7.0-Setup.exe
+            build/bin/Rensaku-1.7.0-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
