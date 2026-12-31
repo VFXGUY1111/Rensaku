@@ -2865,7 +2865,7 @@ export default function App() {
       const initialPlan = buildLibraryOrganizationPlan({
         root: targetRoot,
         rows,
-        title: title || "Series Title",
+        title: title.trim(),
         provider: provider.name,
         filenameTemplate:
           activeFormat === "custom" ? activeCustomNaming : activeFormat,
@@ -3321,6 +3321,10 @@ export default function App() {
           : { ...row, episodeTitle: importedEpisodeTitle(row) },
       );
 
+      const libraryContentsChanged = hasWatchedFolderContentsChanged(
+        snapshotRows,
+        mergedRows,
+      );
       libraryEvidenceRef.current = selectedPreview.evidence || [];
       librarySelectedPathsRef.current = mergedRows.map((row) => row.fullPath);
 
@@ -3477,6 +3481,12 @@ export default function App() {
         manualRefreshSuccessMessage = `Library refreshed: ${finalRows.length} video file${
           finalRows.length === 1 ? "" : "s"
         }.`;
+      } else if (libraryContentsChanged) {
+        setStatus(
+          `Library updated automatically: ${finalRows.length} video file${
+            finalRows.length === 1 ? "" : "s"
+          }.`,
+        );
       }
     } catch (error) {
       if (session !== workspaceSessionRef.current) return;

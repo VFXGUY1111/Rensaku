@@ -395,7 +395,7 @@ export function classifyOrganizationPlanAction(
 export function buildLibraryOrganizationPlan(options) {
   const rows = Array.isArray(options?.rows) ? options.rows : [];
   const root = String(options?.root || "");
-  const title = String(options?.title || "Series Title");
+  const rawTitle = String(options?.title ?? "").trim();
   const provider = String(options?.provider || "Provider");
   const filenameTemplate = String(options?.filenameTemplate || "");
   const folderOrganizationEnabled =
@@ -403,6 +403,18 @@ export function buildLibraryOrganizationPlan(options) {
   const folderTemplate = String(
     options?.folderTemplate || "{series_title}/Season {season:02}",
   );
+  const filenameUsesTitle =
+    filenameTemplate.includes("{series_title}") ||
+    filenameTemplate.includes("{title}");
+  const folderUsesTitle =
+    folderOrganizationEnabled &&
+    (folderTemplate.includes("{series_title}") ||
+      folderTemplate.includes("{title}"));
+  const titleError =
+    !rawTitle && (filenameUsesTitle || folderUsesTitle)
+      ? "Enter a series or movie title before reviewing or organizing files."
+      : "";
+  const title = rawTitle || "Series Title";
   const folderError = folderOrganizationEnabled
     ? folderOrganizationTemplateError(folderTemplate)
     : "";
@@ -418,6 +430,7 @@ export function buildLibraryOrganizationPlan(options) {
       const conflicts = [];
       if (row.scanWarning) conflicts.push(String(row.scanWarning));
       if (resolution.conflict) conflicts.push(resolution.conflict);
+      if (titleError) conflicts.push(titleError);
       if (folderError) conflicts.push(folderError);
 
       const season = resolution.season;

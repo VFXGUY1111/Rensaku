@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   applyOrganizationPlanInspection,
   buildLibraryOrganizationPlan,
@@ -982,5 +983,74 @@ test("sanitizes folder-template series titles, quotes with part suffixes, and do
   assert.equal(
     dottedRootPlan.rows[0].relativeDestination,
     "My Hero Academia/Season 02",
+  );
+});
+
+test("PR #90: blocks empty title when filename or folder template uses title, while allowing title-less templates", () => {
+  for (const blankTitle of ["", "   "]) {
+    const blocked = buildLibraryOrganizationPlan({
+      ...defaults,
+      title: blankTitle,
+      rows: [
+        row({
+          subtitleSidecars: [
+            {
+              original: "Jujutsu Kaisen E01.en.srt",
+              fullPath: "C:/Anime/Downloads/Jujutsu Kaisen E01.en.srt",
+              language: "en",
+              flags: "",
+              matched: true,
+            },
+          ],
+        }),
+      ],
+    });
+    assert.equal(blocked.hasBlockingConflicts, true);
+    assert.equal(blocked.counts.blocked, 1);
+    assert.equal(blocked.counts.actionable, 0);
+    assert.equal(blocked.rows[0].action, "blocked");
+    assert.equal(blocked.rows[0].subtitlePlans[0].action, "blocked");
+    assert.match(
+      blocked.rows[0].conflicts.join(" "),
+      /Enter a series or movie title/,
+    );
+    assert.deepEqual(collectInspectableOrganizationCandidates(blocked), []);
+  }
+
+  const folderOnlyBlocked = buildLibraryOrganizationPlan({
+    ...defaults,
+    title: "",
+    filenameTemplate: "Episode {episode:02}.{extension}",
+    folderTemplate: "{series_title}/Season {season:02}",
+    folderOrganizationEnabled: true,
+    rows: [row()],
+  });
+  assert.equal(folderOnlyBlocked.hasBlockingConflicts, true);
+  assert.equal(folderOnlyBlocked.rows[0].action, "blocked");
+
+  const titlelessAllowed = buildLibraryOrganizationPlan({
+    ...defaults,
+    title: "",
+    filenameTemplate: "Episode {episode:02}.{extension}",
+    folderTemplate: "Season {season:02}",
+    folderOrganizationEnabled: true,
+    rows: [row()],
+  });
+  assert.equal(titlelessAllowed.hasBlockingConflicts, false);
+  assert.equal(titlelessAllowed.rows[0].proposedName, "Episode 01.mkv");
+  assert.equal(titlelessAllowed.rows[0].relativeDestination, "Season 01");
+});
+
+test("PR #90: App.tsx passes trimmed title to Review plan and updates status on Library auto-refresh", () => {
+  const appSrc = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(appSrc, /\btitle:\s*title\s*\|\|\s*"Series Title"/);
+  assert.match(appSrc, /title:\s*title\.trim\(\)/);
+  assert.match(
+    appSrc,
+    /const libraryContentsChanged = hasWatchedFolderContentsChanged\(\s*snapshotRows,\s*mergedRows,?\s*\);/,
+  );
+  assert.match(
+    appSrc,
+    /else if \(libraryContentsChanged\)\s*\{\s*setStatus\(\s*`Library updated automatically: \$\{finalRows\.length\} video file/,
   );
 });
