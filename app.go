@@ -2944,32 +2944,84 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 	originalFolder := filepath.Clean(a.folder)
 	originalWatcherActive := a.watcherActiveFor(originalFolder)
 	destinationDirectory := originalFolder
+	rowDestinations := make([]string, len(rows))
+	uniqueDestinations := []string{}
+	seenDestinations := map[string]bool{}
 	if organized {
-		if season < 1 {
-			season = 1
+		defaultSeason := season
+		if defaultSeason < 1 {
+			defaultSeason = 1
 		}
-		values := map[string]string{"series_title": sanitize(title)}
+		fallbackYear := ""
+		fallbackProvider := ""
+		fallbackType := ""
+		fallbackLanguage := ""
 		for _, row := range rows {
 			if !row.Included {
 				continue
 			}
-			values["year"] = sanitize(row.TemplateYear)
-			values["provider"] = sanitize(row.TemplateProvider)
-			values["type"] = sanitize(row.TemplateType)
-			values["language"] = sanitize(row.TemplateLanguage)
+			fallbackYear = sanitize(row.TemplateYear)
+			fallbackProvider = sanitize(row.TemplateProvider)
+			fallbackType = sanitize(row.TemplateType)
+			fallbackLanguage = sanitize(row.TemplateLanguage)
 			break
 		}
-		relative, err := renderFolderTemplate(folderTemplate, values, season)
-		if err != nil {
-			return result, err
+		sanitizedTitle := sanitize(title)
+		var validatedRoot string
+		for index, row := range rows {
+			if !row.Included {
+				continue
+			}
+			rowSeason := defaultSeason
+			if row.DetectedSeason > 0 {
+				rowSeason = row.DetectedSeason
+			}
+			year := sanitize(row.TemplateYear)
+			if year == "" {
+				year = fallbackYear
+			}
+			providerVal := sanitize(row.TemplateProvider)
+			if providerVal == "" {
+				providerVal = fallbackProvider
+			}
+			typeVal := sanitize(row.TemplateType)
+			if typeVal == "" {
+				typeVal = fallbackType
+			}
+			languageVal := sanitize(row.TemplateLanguage)
+			if languageVal == "" {
+				languageVal = fallbackLanguage
+			}
+			values := map[string]string{
+				"series_title": sanitizedTitle,
+				"year":         year,
+				"provider":     providerVal,
+				"type":         typeVal,
+				"language":     languageVal,
+			}
+			relative, err := renderFolderTemplate(folderTemplate, values, rowSeason)
+			if err != nil {
+				return result, err
+			}
+			rowDest := organizedDestinationDirectory(originalFolder, relative)
+			rootPath, validatedDest, validateErr := validateDestinationDirectory(originalFolder, rowDest, fs.lstat)
+			if validateErr != nil {
+				return result, validateErr
+			}
+			if validatedRoot == "" {
+				validatedRoot = rootPath
+			}
+			rowDestinations[index] = validatedDest
+			destKey := strings.ToLower(filepath.Clean(validatedDest))
+			if !seenDestinations[destKey] {
+				seenDestinations[destKey] = true
+				uniqueDestinations = append(uniqueDestinations, validatedDest)
+			}
 		}
-		destinationDirectory = organizedDestinationDirectory(originalFolder, relative)
-		validatedRoot, validatedDest, validateErr := validateDestinationDirectory(originalFolder, destinationDirectory, fs.lstat)
-		if validateErr != nil {
-			return result, validateErr
+		if len(uniqueDestinations) == 1 {
+			destinationDirectory = uniqueDestinations[0]
 		}
-		destinationDirectory = validatedDest
-		if fs.validateTarget == nil {
+		if validatedRoot != "" && fs.validateTarget == nil {
 			rootForValidation := validatedRoot
 			fs.validateTarget = func(target string) error {
 				return libraryscan.ValidateExistingPathComponents(rootForValidation, target)
@@ -2979,9 +3031,13 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 
 	reserved := map[string]bool{}
 	var todo []RenamePair
-	for _, row := range rows {
+	for rowIndex, row := range rows {
 		if !row.Included {
 			continue
+		}
+		rowDestinationDirectory := destinationDirectory
+		if organized {
+			rowDestinationDirectory = rowDestinations[rowIndex]
 		}
 		plannedSidecars := make([]plannedSidecarTarget, 0, len(row.SubtitleSidecars))
 		for _, sidecar := range row.SubtitleSidecars {
@@ -2990,7 +3046,7 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 			}
 			sidecarDirectory := filepath.Dir(sidecar.FullPath)
 			if organized {
-				sidecarDirectory = destinationDirectory
+				sidecarDirectory = rowDestinationDirectory
 			}
 			plannedSidecars = append(plannedSidecars, plannedSidecarTarget{
 				sidecar:   sidecar,
@@ -2998,7 +3054,7 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 			})
 		}
 		initialVideoName := row.NewName
-		destination := filepath.Join(destinationDirectory, initialVideoName)
+		destination := filepath.Join(rowDestinationDirectory, initialVideoName)
 		finalVideoName := filepath.Base(destination)
 		videoSuffixed := false
 		rowKind := "video"
@@ -3124,11 +3180,20 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 
 	createdDirectoryRecords := []createdDirectoryRecord{}
 	if organized {
-		var createErr error
-		createdDirectoryRecords, createErr = ensureDestinationDirectoryWithFS(originalFolder, destinationDirectory, fs)
-		if createErr != nil {
-			cleanupWarnings := cleanupCreatedDirectories(originalFolder, createdDirectoryRecords, fs, true)
-			return result, appendDirectoryCleanupWarnings(createErr, cleanupWarnings)
+		seenCreated := map[string]bool{}
+		for _, dest := range uniqueDestinations {
+			created, createErr := ensureDestinationDirectoryWithFS(originalFolder, dest, fs)
+			for _, rec := range created {
+				key := strings.ToLower(filepath.Clean(rec.path))
+				if !seenCreated[key] {
+					seenCreated[key] = true
+					createdDirectoryRecords = append(createdDirectoryRecords, rec)
+				}
+			}
+			if createErr != nil {
+				cleanupWarnings := cleanupCreatedDirectories(originalFolder, createdDirectoryRecords, fs, true)
+				return result, appendDirectoryCleanupWarnings(createErr, cleanupWarnings)
+			}
 		}
 	}
 
@@ -3142,7 +3207,7 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 		}
 		return RenameResult{}, cause
 	}
-	if organized && !sameCleanPath(originalFolder, destinationDirectory) {
+	if organized && len(uniqueDestinations) == 1 && !sameCleanPath(originalFolder, destinationDirectory) {
 		if originalWatcherActive {
 			startWatcher := fs.startWatcher
 			if startWatcher == nil {
@@ -3169,6 +3234,11 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 			}
 		}
 		a.folder = destinationDirectory
+	} else if organized && len(uniqueDestinations) > 1 && originalWatcherActive {
+		// Multi-season direct organization moves files into multiple subfolders; pause the
+		// non-recursive watcher on originalFolder so it cannot clear rows or Undo.
+		// Undo restarts the watcher on originalFolder via a.undoWatcherActive.
+		a.stopFolderWatcher()
 	}
 	a.undo = todo
 	a.undoCreatedDirectories = createdDirectoryPaths(createdDirectoryRecords)

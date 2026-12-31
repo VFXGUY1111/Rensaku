@@ -466,11 +466,16 @@ function renderFolderTemplateText(
   { title, season, provider },
   firstRow,
 ) {
-  const safeTitle = String(title || "Series Title");
+  const safeTitle =
+    sanitizeFolderSegment(title || "Series Title") || "Series Title";
   const safeSeason = Math.max(1, Number(season) || 1);
-  const templateYear = String(firstRow?.templateYear || "");
-  const templateType = String(firstRow?.templateType || "");
-  const templateLanguage = String(firstRow?.templateLanguage || "");
+  const templateYear = sanitizeFolderSegment(firstRow?.templateYear || "");
+  const safeProvider =
+    sanitizeFolderSegment(provider || "Provider") || "Provider";
+  const templateType = sanitizeFolderSegment(firstRow?.templateType || "");
+  const templateLanguage = sanitizeFolderSegment(
+    firstRow?.templateLanguage || "",
+  );
   return String(template || "{series_title}/Season {season:02}")
     .replaceAll("{series_title}", safeTitle)
     .replaceAll("{title}", safeTitle)
@@ -478,7 +483,7 @@ function renderFolderTemplateText(
       String(safeSeason).padStart(Number(width || 2), "0"),
     )
     .replaceAll("{year}", templateYear)
-    .replaceAll("{provider}", String(provider || "Provider"))
+    .replaceAll("{provider}", safeProvider)
     .replaceAll("{type}", templateType)
     .replaceAll("{language}", templateLanguage)
     .replaceAll("\\", "/")
@@ -527,22 +532,76 @@ export function renderOrganizedDestination(
   template,
   { title, season, provider, rows },
 ) {
-  const included = (Array.isArray(rows) ? rows : []).find(
+  const includedRows = (Array.isArray(rows) ? rows : []).filter(
     (row) => row?.included !== false && row?.fullPath,
   );
-  const rendered = renderFolderTemplateText(
-    template,
-    { title, season, provider },
-    included,
-  );
-  const sourceDir = directoryFromFullPath(included?.fullPath);
-  const { baseSegments, targetSegments, overlap, remainingSegments } =
-    resolveOrganizedRelativeSegments(sourceDir, rendered);
-  if (!baseSegments.length) {
+  if (!includedRows.length) {
+    const rendered = renderFolderTemplateText(
+      template,
+      { title, season, provider },
+      undefined,
+    );
+    const { targetSegments } = resolveOrganizedRelativeSegments("", rendered);
     return targetSegments.join("/") || rendered;
   }
-  const contextSegments = baseSegments.slice(-Math.max(1, overlap));
-  return [...contextSegments, ...remainingSegments].join("/") || rendered;
+  const fallbackSeason = Math.max(1, Number(season) || 1);
+  const unique = [];
+  const seen = new Set();
+  for (const row of includedRows) {
+    const rowSeason =
+      Number(row?.detectedSeason || 0) > 0
+        ? Number(row.detectedSeason)
+        : fallbackSeason;
+    const rendered = renderFolderTemplateText(
+      template,
+      { title, season: rowSeason, provider },
+      row,
+    );
+    const sourceDir = directoryFromFullPath(row?.fullPath);
+    const { baseSegments, targetSegments, overlap, remainingSegments } =
+      resolveOrganizedRelativeSegments(sourceDir, rendered);
+    const formatted = baseSegments.length
+      ? [
+          ...baseSegments.slice(-Math.max(1, overlap)),
+          ...remainingSegments,
+        ].join("/") || rendered
+      : targetSegments.join("/") || rendered;
+    const key = formatted.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(formatted);
+    }
+  }
+  if (unique.length <= 1) {
+    return unique[0] || "";
+  }
+  const splitAll = unique.map((item) => item.split("/"));
+  const minLen = Math.min(...splitAll.map((parts) => parts.length));
+  let commonLen = 0;
+  while (commonLen < minLen - 1) {
+    const segment = splitAll[0][commonLen];
+    if (
+      splitAll.every(
+        (parts) => parts[commonLen].toLowerCase() === segment.toLowerCase(),
+      )
+    ) {
+      commonLen += 1;
+    } else {
+      break;
+    }
+  }
+  if (commonLen > 0) {
+    const prefix = splitAll[0].slice(0, commonLen).join("/");
+    const leaves = splitAll.map((parts) => parts.slice(commonLen).join("/"));
+    if (leaves.length <= 3) {
+      return `${prefix} (${leaves.join(", ")})`;
+    }
+    return `${prefix} (${leaves.slice(0, 2).join(", ")}, +${leaves.length - 2} more)`;
+  }
+  if (unique.length <= 3) {
+    return unique.join(", ");
+  }
+  return `${unique.slice(0, 2).join(", ")}, +${unique.length - 2} more`;
 }
 
 export function hasPendingFolderOrganization(template, values) {
@@ -554,7 +613,15 @@ export function hasPendingFolderOrganization(template, values) {
   for (const row of includedRows) {
     const videoDir = directoryFromFullPath(row.fullPath);
     if (!videoDir) continue;
-    const rendered = renderFolderTemplateText(template, values, row);
+    const rowSeason =
+      Number(row?.detectedSeason || 0) > 0
+        ? Number(row.detectedSeason)
+        : values.season;
+    const rendered = renderFolderTemplateText(
+      template,
+      { ...values, season: rowSeason },
+      row,
+    );
     const { baseSegments, targetSegments, remainingSegments } =
       resolveOrganizedRelativeSegments(videoDir, rendered);
     if (!targetSegments.length) continue;

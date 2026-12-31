@@ -907,6 +907,10 @@ export default function App() {
   const [fileOpRunning, setFileOpRunning] = useState(false);
   const windowBlurredRef = useRef(false);
   const [folderWatchActive, setFolderWatchActive] = useState(false);
+  const watcherPausedForUndoRef = useRef<{
+    session: number;
+    active: boolean;
+  } | null>(null);
   const [libraryPreviewRoot, setLibraryPreviewRoot] = useState("");
   const [librarySummary, setLibrarySummary] =
     useState<LibraryScanSummaryType | null>(null);
@@ -3759,19 +3763,17 @@ export default function App() {
         }.`;
       } else if (reason === "focus") {
         if (folderContentsChanged) {
-          setTemporaryStatus(
+          setStatus(
             `Folder updated after returning to Rensaku: ${
               finalRows.length
             } video file${finalRows.length === 1 ? "" : "s"}.`,
-            renameActionMessageRef.current,
           );
         }
       } else if (folderContentsChanged) {
-        setTemporaryStatus(
+        setStatus(
           `Folder updated automatically: ${finalRows.length} video file${
             finalRows.length === 1 ? "" : "s"
           }.`,
-          renameActionMessageRef.current,
         );
       }
     } catch (error) {
@@ -5449,6 +5451,29 @@ export default function App() {
       );
       setCanUndo(true);
 
+      const distinctDestinationDirs = new Set(
+        renamedPairs.map((pair: { old: string; new: string }) => {
+          const normalized = String(pair.new).replace(/\\/g, "/");
+          const lastSlash = normalized.lastIndexOf("/");
+          return (
+            lastSlash >= 0 ? normalized.slice(0, lastSlash) : ""
+          ).toLowerCase();
+        }),
+      );
+      if (pendingFolderOrganization && distinctDestinationDirs.size > 1) {
+        watcherPausedForUndoRef.current = folderWatchActive
+          ? { session, active: true }
+          : null;
+        if (folderWatchActive) {
+          setFolderWatchActive(false);
+          folderRefreshPendingRef.current = false;
+          folderRefreshRunIdRef.current += 1;
+          folderRefreshActiveRunIdRef.current = 0;
+        }
+      } else {
+        watcherPausedForUndoRef.current = null;
+      }
+
       const completedAction = pendingFolderOrganization
         ? pendingRenameCount > 0
           ? "Renamed and organized"
@@ -5494,6 +5519,7 @@ export default function App() {
       });
       if (session !== workspaceSessionRef.current) return;
 
+      watcherPausedForUndoRef.current = null;
       setCanUndo(false);
       setRowsBeforeRename(null);
       baselinesBeforeRenameRef.current = null;
@@ -5561,7 +5587,12 @@ export default function App() {
       await api.undo();
       if (session !== workspaceSessionRef.current) return;
 
+      const pausedWatcher = watcherPausedForUndoRef.current;
+      watcherPausedForUndoRef.current = null;
       applyRestoredUndoState();
+      if (pausedWatcher?.active && pausedWatcher.session === session) {
+        setFolderWatchActive(true);
+      }
       setStatus(directUndoRestoredStatus(status));
       playSuccessSound();
     } catch (error) {
@@ -5572,6 +5603,7 @@ export default function App() {
         });
         if (session !== workspaceSessionRef.current) return;
 
+        watcherPausedForUndoRef.current = null;
         applyRestoredUndoState();
         setFolderWatchActive(false);
         folderRefreshPendingRef.current = false;
@@ -7392,6 +7424,22 @@ export default function App() {
           subtitleOnly={subtitleOnlyMode}
           title={title}
           season={season}
+          seasonLabel={(() => {
+            const includedSeasons = Array.from(
+              new Set(
+                rows
+                  .filter((row) => row.included !== false)
+                  .map((row) => effectiveRowSeason(row) || season)
+                  .filter((s) => s > 0),
+              ),
+            ).sort((a, b) => a - b);
+            if (includedSeasons.length <= 1) {
+              return `Season ${String(includedSeasons[0] ?? season).padStart(2, "0")}`;
+            }
+            return `${includedSeasons.length} seasons (${includedSeasons
+              .map((s) => `S${String(s).padStart(2, "0")}`)
+              .join(", ")})`;
+          })()}
           duplicateTargets={duplicateRenameTargets}
           onOpenChange={setRenameConfirmOpen}
           conflictBehavior={settings.renameConflictBehavior}
