@@ -736,7 +736,7 @@ export default function App() {
   const [status, setStatusState] = useState("Ready. Add media to begin.");
   const [providerFailure, setProviderFailure] =
     useState<ProviderFailure | null>(null);
-  const [appVersion, setAppVersion] = useState("1.6.0");
+  const [appVersion, setAppVersion] = useState("1.7.0");
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const [updateState, setUpdateState] = useState<UpdateCheckState>("idle");

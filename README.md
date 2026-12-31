@@ -5,7 +5,7 @@
 
 **Match, rename, and organize anime and TV episodes safely.**
 
-[![Version](https://img.shields.io/badge/version-1.6.0-46bff2?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-1.7.0-46bff2?style=flat-square)](#)
 [![Wails](https://img.shields.io/badge/Wails-v2-DF0000?style=flat-square&logo=wails&logoColor=white)](https://wails.io/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=111827)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -262,8 +262,8 @@ Generated release assets:
 
 ```text
 build/bin/Rensaku.exe
-build/bin/Rensaku-1.6.0-Setup.exe
-build/bin/Rensaku-1.6.0-SHA256SUMS.txt
+build/bin/Rensaku-1.7.0-Setup.exe
+build/bin/Rensaku-1.7.0-SHA256SUMS.txt
 ```
 
 ## Frontend scripts
@@ -337,7 +337,7 @@ When a failure is difficult to reproduce, export Rensaku's sanitized Debug Log a
 
 ## Version
 
-Current application version: **1.6.0**
+Current application version: **1.7.0**
 
 The version is configured in `wails.json` under `info.productVersion`.
 

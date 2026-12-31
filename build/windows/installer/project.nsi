@@ -3,7 +3,7 @@ Unicode true
 !define INFO_PROJECTNAME "Rensaku"
 !define INFO_COMPANYNAME "VFXGuy Labs"
 !define INFO_PRODUCTNAME "Rensaku"
-!define INFO_PRODUCTVERSION "1.6.0"
+!define INFO_PRODUCTVERSION "1.7.0"
 !define INFO_COPYRIGHT "Copyright (c) 2026 VFXGuy Labs"
 !define PRODUCT_EXECUTABLE "Rensaku.exe"
 !define UNINST_KEY_NAME "VFXGuyLabs.Rensaku"
@@ -39,7 +39,7 @@ ManifestDPIAware true
 !insertmacro MUI_LANGUAGE "English"
 
 Name "${INFO_PRODUCTNAME}"
-OutFile "..\..\bin\Rensaku-1.6.0-Setup.exe"
+OutFile "..\..\bin\Rensaku-1.7.0-Setup.exe"
 InstallDir "$PROGRAMFILES64\${INFO_COMPANYNAME}\${INFO_PRODUCTNAME}"
 ShowInstDetails show
 

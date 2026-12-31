@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $Repository = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$Version = "1.6.0"
+$Version = "1.7.0"
 $GoversioninfoVersion = "v1.7.0"
 $OutputDirectory = Join-Path $Repository "build\bin"
 $Portable = Join-Path $OutputDirectory "Rensaku.exe"
@@ -125,15 +125,15 @@ try {
     $ManifestTemplate = Get-Content "build\windows\wails.exe.manifest" -Raw -Encoding UTF8
     $Manifest = $ManifestTemplate.Replace("{{.Name}}", "Rensaku").Replace("{{.Info.ProductVersion}}", $Version)
     if ($Manifest -match "{{|}}") { throw "Unresolved Wails template token remains in manifest." }
-    if ($Manifest -notmatch 'name="com\.wails\.Rensaku"' -or $Manifest -notmatch 'version="1\.6\.0\.0"') {
+    if ($Manifest -notmatch 'name="com\.wails\.Rensaku"' -or $Manifest -notmatch 'version="1\.7\.0\.0"') {
         throw "Rendered manifest identity is incorrect."
     }
     [IO.File]::WriteAllText($RenderedManifest, $Manifest, [Text.UTF8Encoding]::new($false))
 
     $VersionPayload = [ordered]@{
         FixedFileInfo = [ordered]@{
-            FileVersion = [ordered]@{ Major = 1; Minor = 6; Patch = 0; Build = 0 }
-            ProductVersion = [ordered]@{ Major = 1; Minor = 6; Patch = 0; Build = 0 }
+            FileVersion = [ordered]@{ Major = 1; Minor = 7; Patch = 0; Build = 0 }
+            ProductVersion = [ordered]@{ Major = 1; Minor = 7; Patch = 0; Build = 0 }
             FileFlagsMask = "3f"; FileFlags = "00"; FileOS = "040004"; FileType = "01"; FileSubType = "00"
         }
         StringFileInfo = [ordered]@{
