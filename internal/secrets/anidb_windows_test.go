@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package secrets
 
 import (
 	"bytes"
@@ -136,7 +136,7 @@ func TestAniDBSecretDPAPIRoundTripAndRandomization(t *testing.T) {
 
 func TestAniDBSecretBackwardCompatibilityWithLegacyImplementation(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, aniDBSecretFilename)
+	path := filepath.Join(dir, AniDBSecretFilename)
 	const secret = "legacy-compat-p@ss-日本語"
 
 	// Encrypt using the exact original LazyProc DPAPI implementation and verify new loader decrypts it.
@@ -238,7 +238,7 @@ func TestAniDBSecretRejectsEmptyAndCorruptedData(t *testing.T) {
 
 func TestAniDBSecretAtomicOverwriteAndLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, aniDBSecretFilename)
+	path := filepath.Join(dir, AniDBSecretFilename)
 
 	// Missing file & idempotent delete
 	if got, found, err := loadAniDBSecretAt(path); err != nil || found || got != "" {
