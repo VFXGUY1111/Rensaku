@@ -1,0 +1,142 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  EXIT_ANIMATION_MS,
+  SUCCESS_HOLD_MS,
+  createActionCloseScheduler,
+  effectiveSuccessHoldMs,
+} from "./dialogActionMotion.js";
+
+test("timing constants match the snappy desktop modal choreography", () => {
+  assert.equal(SUCCESS_HOLD_MS, 560);
+  assert.equal(EXIT_ANIMATION_MS, 160);
+  assert.equal(effectiveSuccessHoldMs(false), 560);
+  assert.equal(effectiveSuccessHoldMs(true), 0);
+});
+
+test("createActionCloseScheduler supports immediate, delayed, replace, cancel, and cancelAll", () => {
+  let nextId = 1;
+  const scheduled = new Map();
+  const cleared = [];
+  const scheduler = createActionCloseScheduler(
+    (fn, ms) => {
+      const id = nextId++;
+      scheduled.set(id, { fn, ms });
+      return id;
+    },
+    (id) => {
+      cleared.push(id);
+      scheduled.delete(id);
+    },
+  );
+
+  let ranImmediate = 0;
+  scheduler.schedule("apply", 0, () => {
+    ranImmediate += 1;
+  });
+  assert.equal(ranImmediate, 1);
+  assert.equal(scheduled.size, 0);
+
+  let ranFirst = 0;
+  let ranSecond = 0;
+  scheduler.schedule("rename", 560, () => {
+    ranFirst += 1;
+  });
+  scheduler.schedule("rename", 560, () => {
+    ranSecond += 1;
+  });
+  assert.deepEqual(cleared, [1]);
+  assert.equal(scheduled.size, 1);
+
+  scheduler.cancel("rename");
+  assert.deepEqual(cleared, [1, 2]);
+  assert.equal(scheduled.size, 0);
+
+  let ranUndo = 0;
+  scheduler.schedule("apply", 560, () => {
+    ranFirst += 1;
+  });
+  scheduler.schedule("undo", 560, () => {
+    ranUndo += 1;
+  });
+  scheduler.cancelAll();
+  assert.equal(scheduled.size, 0);
+  assert.equal(ranFirst, 0);
+  assert.equal(ranSecond, 0);
+  assert.equal(ranUndo, 0);
+});
+
+test("PR #94 source contracts: zero-dependency keyframes, reduced-motion, no scale(0), and safe exit", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(styles, /@keyframes rensaku-check-draw/);
+  assert.match(styles, /@keyframes rensaku-state-pop/);
+  assert.match(styles, /@keyframes rensaku-success-settle/);
+  assert.match(styles, /\.rensaku-stateful-btn\[data-state="idle"\]/);
+  assert.match(styles, /\.rensaku-stateful-btn\[data-state="success"\]/);
+  assert.match(styles, /transition:\s*none;/);
+  assert.match(styles, /stroke-dashoffset/);
+  assert.match(styles, /opacity:\s*1/);
+  assert.match(styles, /scale:\s*0\.96/);
+  assert.match(styles, /120ms/);
+  assert.doesNotMatch(styles, /rensaku-state-pop[\s\S]*opacity:\s*0\.4/);
+  assert.doesNotMatch(styles, /rensaku-state-pop[\s\S]*scale:\s*0[;\s}]/);
+  assert.match(styles, /160ms/);
+  assert.match(styles, /forwards/);
+  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
+
+  const buttonSrc = readFileSync(
+    new URL("../components/StatefulActionButton.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(buttonSrc, /data-state=\{state\}/);
+  assert.match(buttonSrc, /aria-busy=/);
+  assert.match(buttonSrc, /aria-live="polite"/);
+  assert.match(buttonSrc, /rensaku-check-path/);
+  assert.match(buttonSrc, /variant = "primary"/);
+  assert.match(buttonSrc, /idleIcon/);
+  assert.match(buttonSrc, /opacity-85!/);
+  assert.match(buttonSrc, /const toneClass = isSuccess/);
+
+  const planDialog = readFileSync(
+    new URL("../components/LibraryOrganizationPlanDialog.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(planDialog, /StatefulActionButton/);
+  assert.match(planDialog, /RotateCcw/);
+  assert.match(planDialog, /applyState === "idle"/);
+  assert.match(planDialog, /undoState !== "idle"/);
+  assert.match(planDialog, /variant="secondary"/);
+  assert.match(planDialog, /variant="primary"/);
+
+  const renameDialog = readFileSync(
+    new URL("../components/RenameConfirmDialog.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(renameDialog, /StatefulActionButton/);
+  assert.match(renameDialog, /variant="primary"/);
+  assert.match(renameDialog, /actionButtonBase/);
+  assert.match(
+    renameDialog,
+    /className=\{`\$\{actionButtonBase\} min-w-\[144px\]!`\}/,
+  );
+  assert.match(renameDialog, /confirmState/);
+  assert.match(renameDialog, /frozenRef/);
+
+  const appSrc = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.match(appSrc, /createActionCloseScheduler/);
+  assert.match(appSrc, /scheduleDialogActionClose/);
+  assert.match(appSrc, /effectiveSuccessHoldMs/);
+  const scheduledPlanCloses = [
+    ...appSrc.matchAll(
+      /scheduleDialogActionClose\(\s*"(?:apply|undo)"[\s\S]*?\}\);/g,
+    ),
+  ];
+  assert.equal(scheduledPlanCloses.length, 3);
+  for (const match of scheduledPlanCloses) {
+    assert.doesNotMatch(match[0], /setOrganizationPlan\(null\)/);
+  }
+});
