@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +26,7 @@ import (
 	"rensaku/internal/libraryscan"
 	"rensaku/internal/metadata"
 	"rensaku/internal/secrets"
+	appsettings "rensaku/internal/settings"
 	appupdate "rensaku/internal/update"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -236,9 +236,9 @@ func (a *App) Startup(ctx context.Context) {
 		return
 	}
 
-	password, found, err := secrets.LoadAniDB(appDir())
+	password, found, err := secrets.LoadAniDB(appsettings.AppDir())
 	if err != nil {
-		_ = secrets.DeleteAniDB(appDir())
+		_ = secrets.DeleteAniDB(appsettings.AppDir())
 		a.updateAniDBUDPStatus(
 			"credentials",
 			"Saved AniDB password could not be restored; enter it again",
@@ -285,200 +285,80 @@ func (a *App) WindowToggleMaximise() {
 }
 func (a *App) WindowClose() { runtime.Quit(a.ctx) }
 
-func appDir() string             { d, _ := os.UserConfigDir(); return filepath.Join(d, "Rensaku") }
-func legacyAppDir() string       { d, _ := os.UserConfigDir(); return filepath.Join(d, "AniLoom") }
-func settingsPath() string       { return filepath.Join(appDir(), "settings.json") }
-func legacySettingsPath() string { return filepath.Join(legacyAppDir(), "settings.json") }
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+func toInternalSettings(s Settings) appsettings.Settings {
+	return appsettings.Settings{
+		Theme:                      s.Theme,
+		BaseColor:                  s.BaseColor,
+		DefaultMetadataProvider:    s.DefaultMetadataProvider,
+		Accent:                     s.Accent,
+		Font:                       s.Font,
+		CustomFont:                 s.CustomFont,
+		SoundEffects:               s.SoundEffects,
+		UpdateNotifications:        s.UpdateNotifications,
+		TMDB:                       s.TMDB,
+		TVDB:                       s.TVDB,
+		OMDB:                       s.OMDB,
+		MAL:                        s.MAL,
+		AniDB:                      s.AniDB,
+		AniDBUsername:              s.AniDBUsername,
+		RememberAniDBPassword:      s.RememberAniDBPassword,
+		RenameConflictBehavior:     s.RenameConflictBehavior,
+		FolderOrganizationEnabled:  s.FolderOrganizationEnabled,
+		FolderOrganizationTemplate: s.FolderOrganizationTemplate,
 	}
-	tmpFile, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	cleanupTemp := true
-	defer func() {
-		if cleanupTemp {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmpFile.Chmod(perm); err != nil {
-		_ = tmpFile.Close()
-		return err
-	}
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		_ = tmpFile.Close()
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	cleanupTemp = false
-	return nil
 }
 
-func migrateLegacySettings(destination, legacy string) ([]byte, error) {
-	if data, err := os.ReadFile(destination); err == nil {
-		return data, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	data, err := os.ReadFile(legacy)
-	if err != nil {
-		return nil, err
-	}
-	var decoded Settings
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return nil, fmt.Errorf("decode legacy settings: %w", err)
-	}
-	if err := writeFileAtomic(destination, data, 0600); err != nil {
-		return nil, fmt.Errorf("finish settings migration: %w", err)
-	}
-	return data, nil
-}
-
-func loadSettingsData() ([]byte, error) {
-	data, err := os.ReadFile(settingsPath())
-	if err == nil || !os.IsNotExist(err) {
-		return data, err
-	}
-	return migrateLegacySettings(settingsPath(), legacySettingsPath())
-}
-func defaultSettings() Settings {
+func fromInternalSettings(s appsettings.Settings) Settings {
 	return Settings{
-		Theme:                      "system",
-		BaseColor:                  "neutral",
-		DefaultMetadataProvider:    "TVmaze",
-		Accent:                     "sky",
-		Font:                       "Google Sans",
-		CustomFont:                 "",
-		SoundEffects:               true,
-		UpdateNotifications:        true,
-		TMDB:                       "",
-		TVDB:                       "",
-		OMDB:                       "",
-		MAL:                        "",
-		AniDB:                      "aniloom",
-		RememberAniDBPassword:      false,
-		RenameConflictBehavior:     "stop",
-		FolderOrganizationEnabled:  false,
-		FolderOrganizationTemplate: "{series_title}/Season {season:02}",
+		Theme:                      s.Theme,
+		BaseColor:                  s.BaseColor,
+		DefaultMetadataProvider:    s.DefaultMetadataProvider,
+		Accent:                     s.Accent,
+		Font:                       s.Font,
+		CustomFont:                 s.CustomFont,
+		SoundEffects:               s.SoundEffects,
+		UpdateNotifications:        s.UpdateNotifications,
+		TMDB:                       s.TMDB,
+		TVDB:                       s.TVDB,
+		OMDB:                       s.OMDB,
+		MAL:                        s.MAL,
+		AniDB:                      s.AniDB,
+		AniDBUsername:              s.AniDBUsername,
+		RememberAniDBPassword:      s.RememberAniDBPassword,
+		RenameConflictBehavior:     s.RenameConflictBehavior,
+		FolderOrganizationEnabled:  s.FolderOrganizationEnabled,
+		FolderOrganizationTemplate: s.FolderOrganizationTemplate,
 	}
-}
-func normalizeSettings(s Settings) Settings {
-	if s.Theme == "" {
-		s.Theme = "system"
-	}
-	if !validBaseColor(s.BaseColor) {
-		s.BaseColor = "neutral"
-	}
-	if !validMetadataProvider(s.DefaultMetadataProvider) {
-		s.DefaultMetadataProvider = "TVmaze"
-	}
-	if s.Accent == "" {
-		s.Accent = "sky"
-	}
-	if s.Font == "" {
-		s.Font = "Google Sans"
-	}
-	if !validRenameConflictBehavior(s.RenameConflictBehavior) {
-		s.RenameConflictBehavior = "stop"
-	}
-	if strings.TrimSpace(s.FolderOrganizationTemplate) == "" {
-		s.FolderOrganizationTemplate = "{series_title}/Season {season:02}"
-	}
-	s.AniDB = "aniloom"
-	return s
 }
 
-func decodeSettings(data []byte) Settings {
-	s := defaultSettings()
-	if json.Unmarshal(data, &s) != nil {
-		return defaultSettings()
+func fromInternalBackup(b appsettings.Backup) SettingsBackup {
+	return SettingsBackup{
+		Version:               b.Version,
+		Settings:              fromInternalSettings(b.Settings),
+		AddedFonts:            b.AddedFonts,
+		CustomNaming:          b.CustomNaming,
+		FilenameFormat:        b.FilenameFormat,
+		FilenameQuotes:        b.FilenameQuotes,
+		FullMetadataTitle:     b.FullMetadataTitle,
+		SpecialFilenameFormat: b.SpecialFilenameFormat,
+		SpecialCustomNaming:   b.SpecialCustomNaming,
+		MovieFilenameFormat:   b.MovieFilenameFormat,
+		MovieCustomNaming:     b.MovieCustomNaming,
 	}
-	return normalizeSettings(s)
 }
 
 func (a *App) LoadSettings() Settings {
-	b, e := loadSettingsData()
-	if e != nil {
-		return defaultSettings()
-	}
-	return decodeSettings(b)
-}
-func validMetadataProvider(value string) bool {
-	switch value {
-	case "TVmaze", "MyAnimeList", "AniList", "Kitsu", "TheMovieDB", "TheTVDB", "OMDb", "AniDB":
-		return true
-	default:
-		return false
-	}
-}
-
-func validRenameConflictBehavior(value string) bool {
-	switch value {
-	case "stop", "skip", "suffix":
-		return true
-	default:
-		return false
-	}
-}
-
-func validBaseColor(value string) bool {
-	switch value {
-	case "neutral", "stone", "zinc", "mauve", "olive", "mist", "taupe":
-		return true
-	default:
-		return false
-	}
-}
-func saveSettingsAt(path string, s Settings) error {
-	s = normalizeSettings(s)
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(path, data, 0600)
+	return fromInternalSettings(appsettings.Load())
 }
 
 func (a *App) SaveSettings(s Settings) error {
-	return saveSettingsAt(settingsPath(), s)
-}
-
-func backupSafeSettings(settings Settings) Settings {
-	settings.TMDB = ""
-	settings.TVDB = ""
-	settings.OMDB = ""
-	settings.MAL = ""
-	settings.AniDBUsername = ""
-	settings.RememberAniDBPassword = false
-	settings.AniDB = "aniloom"
-	return settings
-}
-
-func writeSettingsBackup(path string, backup SettingsBackup) error {
-	data, err := json.MarshalIndent(backup, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(path, data, 0600)
+	return appsettings.Save(toInternalSettings(s))
 }
 
 func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) {
-	backup := SettingsBackup{
+	backup := appsettings.Backup{
 		Version:               1,
-		Settings:              backupSafeSettings(a.LoadSettings()),
+		Settings:              appsettings.BackupSafe(toInternalSettings(a.LoadSettings())),
 		AddedFonts:            payload.AddedFonts,
 		CustomNaming:          payload.CustomNaming,
 		FilenameFormat:        payload.FilenameFormat,
@@ -497,7 +377,7 @@ func (a *App) ExportSettingsBackup(payload SettingsBackupPayload) (bool, error) 
 	if err != nil || path == "" {
 		return false, err
 	}
-	if err := writeSettingsBackup(path, backup); err != nil {
+	if err := appsettings.WriteBackup(path, backup); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -515,27 +395,16 @@ func (a *App) RestoreSettingsBackup() (SettingsBackup, error) {
 	if err != nil {
 		return SettingsBackup{}, err
 	}
-	var backup SettingsBackup
-	if err := json.Unmarshal(data, &backup); err != nil {
-		return SettingsBackup{}, errors.New("invalid Rensaku settings backup")
+	backup, err := appsettings.ParseBackup(data)
+	if err != nil {
+		return SettingsBackup{}, err
 	}
-	if backup.Version != 1 {
-		return SettingsBackup{}, errors.New("unsupported Rensaku settings backup version")
-	}
-	current := a.LoadSettings()
-	restored := backup.Settings
-	restored.TMDB = current.TMDB
-	restored.TVDB = current.TVDB
-	restored.OMDB = current.OMDB
-	restored.MAL = current.MAL
-	restored.AniDBUsername = current.AniDBUsername
-	restored.RememberAniDBPassword = current.RememberAniDBPassword
-	restored = normalizeSettings(restored)
-	if err := a.SaveSettings(restored); err != nil {
+	restored := appsettings.ApplyBackupSecrets(backup.Settings, toInternalSettings(a.LoadSettings()))
+	if err := a.SaveSettings(fromInternalSettings(restored)); err != nil {
 		return SettingsBackup{}, err
 	}
 	backup.Settings = restored
-	return backup, nil
+	return fromInternalBackup(backup), nil
 }
 
 func (a *App) ExportDiagnostics(report string) (bool, error) {
@@ -558,7 +427,7 @@ func (a *App) ExportDiagnostics(report string) (bool, error) {
 }
 
 func (a *App) OpenConfigFolder() error {
-	configDir := appDir()
+	configDir := appsettings.AppDir()
 
 	if err := os.MkdirAll(configDir, 0700); err != nil {
 		return fmt.Errorf("create configuration folder: %w", err)
@@ -571,7 +440,7 @@ func (a *App) OpenConfigFolder() error {
 	return nil
 }
 
-func (a *App) SettingsPath() string { return settingsPath() }
+func (a *App) SettingsPath() string { return appsettings.SettingsPath() }
 func (a *App) AppVersion() string   { return a.version }
 func (a *App) CheckForUpdates() (appupdate.Result, error) {
 	ctx, cancel := context.WithTimeout(a.metadataContext(), 12*time.Second)
@@ -1389,7 +1258,7 @@ func (a *App) ConfigureAniDBSessionPassword(
 ) error {
 	if remember {
 		if password == "" {
-			savedPassword, found, err := secrets.LoadAniDB(appDir())
+			savedPassword, found, err := secrets.LoadAniDB(appsettings.AppDir())
 			if err != nil {
 				return fmt.Errorf(
 					"restore saved AniDB password: %w",
@@ -1402,13 +1271,13 @@ func (a *App) ConfigureAniDBSessionPassword(
 				)
 			}
 			password = savedPassword
-		} else if err := secrets.SaveAniDB(appDir(), password); err != nil {
+		} else if err := secrets.SaveAniDB(appsettings.AppDir(), password); err != nil {
 			return fmt.Errorf(
 				"save AniDB password securely: %w",
 				err,
 			)
 		}
-	} else if err := secrets.DeleteAniDB(appDir()); err != nil {
+	} else if err := secrets.DeleteAniDB(appsettings.AppDir()); err != nil {
 		return fmt.Errorf(
 			"remove saved AniDB password: %w",
 			err,
@@ -1420,12 +1289,12 @@ func (a *App) ConfigureAniDBSessionPassword(
 }
 
 func (a *App) HasSavedAniDBSessionPassword() bool {
-	_, found, err := secrets.LoadAniDB(appDir())
+	_, found, err := secrets.LoadAniDB(appsettings.AppDir())
 	return err == nil && found
 }
 
 func (a *App) ForgetSavedAniDBSessionPassword() error {
-	if err := secrets.DeleteAniDB(appDir()); err != nil {
+	if err := secrets.DeleteAniDB(appsettings.AppDir()); err != nil {
 		return err
 	}
 	a.SetAniDBSessionPassword("")
@@ -2938,7 +2807,7 @@ func (a *App) renameFilesWithFS(rows []FileRow, behavior, folderTemplate string,
 	if a.folder == "" {
 		return result, errors.New("select a folder first")
 	}
-	if !validRenameConflictBehavior(behavior) {
+	if !appsettings.ValidRenameConflictBehavior(behavior) {
 		behavior = "stop"
 	}
 	organized := strings.TrimSpace(folderTemplate) != ""

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"rensaku/internal/folderwatch"
+	"rensaku/internal/settings"
 )
 
 func TestRenderFolderTemplateSeriesSeason(t *testing.T) {
@@ -274,12 +275,12 @@ func TestRenameOrganizedDetectsConflictBeforeCreatingFolders(t *testing.T) {
 }
 
 func TestDefaultSettingsKeepFolderOrganizationDisabled(t *testing.T) {
-	settings := defaultSettings()
-	if settings.FolderOrganizationEnabled {
+	defaults := settings.Defaults()
+	if defaults.FolderOrganizationEnabled {
 		t.Fatal("folder organization must be disabled by default")
 	}
-	if settings.FolderOrganizationTemplate != "{series_title}/Season {season:02}" {
-		t.Fatalf("folder template = %q", settings.FolderOrganizationTemplate)
+	if defaults.FolderOrganizationTemplate != "{series_title}/Season {season:02}" {
+		t.Fatalf("folder template = %q", defaults.FolderOrganizationTemplate)
 	}
 }
 

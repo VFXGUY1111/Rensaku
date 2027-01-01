@@ -1,4 +1,4 @@
-package main
+package settings
 
 import (
 	"encoding/json"
@@ -21,7 +21,7 @@ func TestMigrateLegacySettingsCopiesValidSettings(t *testing.T) {
 	if err := os.WriteFile(legacy, original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := migrateLegacySettings(destination, legacy)
+	data, err := MigrateLegacy(destination, legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestMigrateLegacySettingsPrefersExistingDestination(t *testing.T) {
 	if err := os.WriteFile(destination, []byte(`{"theme":"light"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := migrateLegacySettings(destination, legacy)
+	data, err := MigrateLegacy(destination, legacy)
 	if err != nil || string(data) != `{"theme":"light"}` {
 		t.Fatalf("data = %q, %v", data, err)
 	}
@@ -69,7 +69,7 @@ func TestMigrateLegacySettingsRejectsMalformedLegacyData(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migrateLegacySettings(destination, legacy); err == nil {
+	if _, err := MigrateLegacy(destination, legacy); err == nil {
 		t.Fatal("expected malformed settings error")
 	}
 	if _, err := os.Stat(destination); !os.IsNotExist(err) {
@@ -91,7 +91,7 @@ func TestMigrateLegacySettingsReportsDestinationFailure(t *testing.T) {
 	if err := os.WriteFile(blocked, []byte("not a directory"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migrateLegacySettings(destination, legacy); err == nil {
+	if _, err := MigrateLegacy(destination, legacy); err == nil {
 		t.Fatal("expected destination failure")
 	}
 }
@@ -145,7 +145,7 @@ func TestMigrateLegacySettingsCleansTempFileOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := migrateLegacySettings(destination, legacy); err == nil {
+	if _, err := MigrateLegacy(destination, legacy); err == nil {
 		t.Fatal("expected migration failure over non-empty directory")
 	}
 	assertNoTempFiles(t, destDir)
@@ -160,7 +160,7 @@ func TestSaveSettingsDefaultsAndAtomicOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
 
-	if err := saveSettingsAt(path, Settings{}); err != nil {
+	if err := SaveAt(path, Settings{}); err != nil {
 		t.Fatalf("initial saveSettingsAt failed: %v", err)
 	}
 	assertSecureFileMode(t, path)
@@ -174,7 +174,7 @@ func TestSaveSettingsDefaultsAndAtomicOverwrite(t *testing.T) {
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		t.Fatalf("unmarshal saved settings: %v", err)
 	}
-	defaults := defaultSettings()
+	defaults := Defaults()
 	if saved.Theme != "system" || saved.Theme != defaults.Theme {
 		t.Fatalf("empty Theme saved as %q, want %q", saved.Theme, defaults.Theme)
 	}
@@ -193,7 +193,7 @@ func TestSaveSettingsDefaultsAndAtomicOverwrite(t *testing.T) {
 		Font:                    "Inter",
 		TMDB:                    "tmdb-key",
 	}
-	if err := saveSettingsAt(path, updated); err != nil {
+	if err := SaveAt(path, updated); err != nil {
 		t.Fatalf("overwrite saveSettingsAt failed: %v", err)
 	}
 	assertSecureFileMode(t, path)
@@ -203,16 +203,16 @@ func TestSaveSettingsDefaultsAndAtomicOverwrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read overwritten settings: %v", err)
 	}
-	decoded := decodeSettings(raw2)
+	decoded := Decode(raw2)
 	if decoded.Theme != "light" || decoded.Accent != "blue" || decoded.DefaultMetadataProvider != "TheTVDB" || decoded.TMDB != "tmdb-key" {
 		t.Fatalf("overwritten settings mismatch: %+v", decoded)
 	}
 
-	emptyDecoded := decodeSettings([]byte(`{"theme":"","accent":""}`))
+	emptyDecoded := Decode([]byte(`{"theme":"","accent":""}`))
 	if emptyDecoded.Theme != "system" || emptyDecoded.Accent != "sky" {
 		t.Fatalf("decodeSettings empty fallbacks = (%q, %q), want (system, sky)", emptyDecoded.Theme, emptyDecoded.Accent)
 	}
-	malformedDecoded := decodeSettings([]byte(`{`))
+	malformedDecoded := Decode([]byte(`{`))
 	if malformedDecoded != defaults {
 		t.Fatalf("decodeSettings malformed = %+v, want defaults %+v", malformedDecoded, defaults)
 	}
@@ -222,7 +222,7 @@ func TestSaveSettingsPreservesExistingOnFailureAndCleansTemp(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
 
-	if err := saveSettingsAt(path, Settings{Theme: "light", Accent: "sky"}); err != nil {
+	if err := SaveAt(path, Settings{Theme: "light", Accent: "sky"}); err != nil {
 		t.Fatalf("seed saveSettingsAt failed: %v", err)
 	}
 	original, err := os.ReadFile(path)
@@ -230,7 +230,7 @@ func TestSaveSettingsPreservesExistingOnFailureAndCleansTemp(t *testing.T) {
 		t.Fatalf("read seed settings: %v", err)
 	}
 
-	if err := saveSettingsAt(filepath.Join(path, "child.json"), Settings{Theme: "dark"}); err == nil {
+	if err := SaveAt(filepath.Join(path, "child.json"), Settings{Theme: "dark"}); err == nil {
 		t.Fatal("expected failure when parent path is a regular file")
 	}
 	if after, readErr := os.ReadFile(path); readErr != nil || string(after) != string(original) {
@@ -241,7 +241,7 @@ func TestSaveSettingsPreservesExistingOnFailureAndCleansTemp(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(blockedDir, "nested"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveSettingsAt(blockedDir, Settings{Theme: "dark"}); err == nil {
+	if err := SaveAt(blockedDir, Settings{Theme: "dark"}); err == nil {
 		t.Fatal("expected failure when destination is a non-empty directory")
 	}
 	if _, statErr := os.Stat(filepath.Join(blockedDir, "nested")); errors.Is(statErr, os.ErrNotExist) {
