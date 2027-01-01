@@ -26,6 +26,7 @@ import (
 	"rensaku/internal/libraryorganization"
 	"rensaku/internal/libraryscan"
 	"rensaku/internal/metadata"
+	"rensaku/internal/secrets"
 	appupdate "rensaku/internal/update"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -235,9 +236,9 @@ func (a *App) Startup(ctx context.Context) {
 		return
 	}
 
-	password, found, err := loadAniDBSecret()
+	password, found, err := secrets.LoadAniDB(appDir())
 	if err != nil {
-		_ = deleteAniDBSecret()
+		_ = secrets.DeleteAniDB(appDir())
 		a.updateAniDBUDPStatus(
 			"credentials",
 			"Saved AniDB password could not be restored; enter it again",
@@ -1388,7 +1389,7 @@ func (a *App) ConfigureAniDBSessionPassword(
 ) error {
 	if remember {
 		if password == "" {
-			savedPassword, found, err := loadAniDBSecret()
+			savedPassword, found, err := secrets.LoadAniDB(appDir())
 			if err != nil {
 				return fmt.Errorf(
 					"restore saved AniDB password: %w",
@@ -1401,13 +1402,13 @@ func (a *App) ConfigureAniDBSessionPassword(
 				)
 			}
 			password = savedPassword
-		} else if err := saveAniDBSecret(password); err != nil {
+		} else if err := secrets.SaveAniDB(appDir(), password); err != nil {
 			return fmt.Errorf(
 				"save AniDB password securely: %w",
 				err,
 			)
 		}
-	} else if err := deleteAniDBSecret(); err != nil {
+	} else if err := secrets.DeleteAniDB(appDir()); err != nil {
 		return fmt.Errorf(
 			"remove saved AniDB password: %w",
 			err,
@@ -1419,12 +1420,12 @@ func (a *App) ConfigureAniDBSessionPassword(
 }
 
 func (a *App) HasSavedAniDBSessionPassword() bool {
-	_, found, err := loadAniDBSecret()
+	_, found, err := secrets.LoadAniDB(appDir())
 	return err == nil && found
 }
 
 func (a *App) ForgetSavedAniDBSessionPassword() error {
-	if err := deleteAniDBSecret(); err != nil {
+	if err := secrets.DeleteAniDB(appDir()); err != nil {
 		return err
 	}
 	a.SetAniDBSessionPassword("")

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package secrets
 
 import (
 	"errors"
@@ -13,10 +13,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const aniDBSecretFilename = "anidb-password.dpapi"
+const AniDBSecretFilename = "anidb-password.dpapi"
 
-func aniDBSecretPath() string {
-	return filepath.Join(appDir(), aniDBSecretFilename)
+func AniDBSecretPath(dir string) string {
+	return filepath.Join(dir, AniDBSecretFilename)
 }
 
 func zeroSecretBytes(b []byte) {
@@ -121,8 +121,8 @@ func unprotectCurrentUser(value []byte) ([]byte, error) {
 	return blobBytes(output), nil
 }
 
-func saveAniDBSecret(password string) error {
-	return saveAniDBSecretAt(aniDBSecretPath(), password)
+func SaveAniDB(dir, password string) error {
+	return saveAniDBSecretAt(AniDBSecretPath(dir), password)
 }
 
 func saveAniDBSecretAt(path string, password string) error {
@@ -173,8 +173,8 @@ func saveAniDBSecretAt(path string, password string) error {
 	return nil
 }
 
-func loadAniDBSecret() (string, bool, error) {
-	return loadAniDBSecretAt(aniDBSecretPath())
+func LoadAniDB(dir string) (string, bool, error) {
+	return loadAniDBSecretAt(AniDBSecretPath(dir))
 }
 
 func loadAniDBSecretAt(path string) (string, bool, error) {
@@ -203,8 +203,8 @@ func loadAniDBSecretAt(path string) (string, bool, error) {
 	return secret, true, nil
 }
 
-func deleteAniDBSecret() error {
-	return deleteAniDBSecretAt(aniDBSecretPath())
+func DeleteAniDB(dir string) error {
+	return deleteAniDBSecretAt(AniDBSecretPath(dir))
 }
 
 func deleteAniDBSecretAt(path string) error {
