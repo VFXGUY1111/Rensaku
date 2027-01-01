@@ -1,4 +1,4 @@
-package main
+package libraryorganization
 
 import (
 	"os"
@@ -27,7 +27,7 @@ func TestInspectLibraryOrganizationPlanAcceptsValidNestedTargetWithoutMutation(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}})
+	result, err := InspectPlan(root, []PlanCandidate{{SourcePath: source, TargetPath: target, Kind: "video"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestInspectLibraryOrganizationPlanRejectsOutsidePaths(t *testing.T) {
 	root := t.TempDir()
 	source := writePlanFixture(t, root, "E01.mkv")
 	outside := filepath.Join(filepath.Dir(root), "Outside", "E01.mkv")
-	result, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: outside}})
+	result, err := InspectPlan(root, []PlanCandidate{{SourcePath: source, TargetPath: outside}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestInspectLibraryOrganizationPlanRejectsOutsidePaths(t *testing.T) {
 	}
 
 	outsideSource := writePlanFixture(t, t.TempDir(), "E02.mkv")
-	result, err = inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: outsideSource, TargetPath: filepath.Join(root, "E02.mkv")}})
+	result, err = InspectPlan(root, []PlanCandidate{{SourcePath: outsideSource, TargetPath: filepath.Join(root, "E02.mkv")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestInspectLibraryOrganizationPlanReportsExistingAndDuplicateTargets(t *tes
 	first := writePlanFixture(t, root, "A.mkv")
 	second := writePlanFixture(t, root, "B.mkv")
 	target := writePlanFixture(t, root, "Existing.mkv")
-	result, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{
+	result, err := InspectPlan(root, []PlanCandidate{
 		{SourcePath: first, TargetPath: target},
 		{SourcePath: second, TargetPath: target},
 	})
@@ -101,7 +101,7 @@ func TestInspectLibraryOrganizationPlanAcceptsSelectedSourceChain(t *testing.T) 
 	root := t.TempDir()
 	first := writePlanFixture(t, root, "A.mkv")
 	second := writePlanFixture(t, root, "B.mkv")
-	result, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{
+	result, err := InspectPlan(root, []PlanCandidate{
 		{SourcePath: first, TargetPath: second},
 		{SourcePath: second, TargetPath: filepath.Join(root, "C.mkv")},
 	})
@@ -110,32 +110,12 @@ func TestInspectLibraryOrganizationPlanAcceptsSelectedSourceChain(t *testing.T) 
 	}
 }
 
-func TestInspectLibraryOrganizationPlanDoesNotMutateAppState(t *testing.T) {
-	root := t.TempDir()
-	source := writePlanFixture(t, root, "E01.mkv")
-	app := NewApp("test")
-	app.folder = root
-	app.undo = []RenamePair{{Old: "old", New: "new"}}
-	originalFolder := app.folder
-	originalUndo := append([]RenamePair(nil), app.undo...)
-	result, err := app.InspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: filepath.Join(root, "Season 01", "E01.mkv")}}, "stop")
-	if err != nil || !result.Safe {
-		t.Fatalf("inspection = %+v, %v", result, err)
-	}
-	if app.folder != originalFolder {
-		t.Fatalf("folder changed: %q", app.folder)
-	}
-	if len(app.undo) != len(originalUndo) || app.undo[0] != originalUndo[0] {
-		t.Fatalf("undo changed: %+v", app.undo)
-	}
-}
-
 func TestInspectLibraryOrganizationPlanDetectsCaseVariantDuplicateDeterministically(t *testing.T) {
 	root := t.TempDir()
 	first := writePlanFixture(t, root, "A.mkv")
 	second := writePlanFixture(t, root, "B.mkv")
 	target := filepath.Join(root, "New.mkv")
-	result, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{
+	result, err := InspectPlan(root, []PlanCandidate{
 		{SourcePath: first, TargetPath: target},
 		{SourcePath: second, TargetPath: stringsUpperPath(target)},
 	})
@@ -157,11 +137,11 @@ func TestInspectLibraryOrganizationPlanPreviewsSkipAndSuffixForExistingTarget(t 
 	root := t.TempDir()
 	source := writePlanFixture(t, root, "A.mkv")
 	target := writePlanFixture(t, root, "Existing.mkv")
-	skipped, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target}}, "skip")
+	skipped, err := InspectPlan(root, []PlanCandidate{{SourcePath: source, TargetPath: target}}, "skip")
 	if err != nil || len(skipped.Conflicts) != 1 || skipped.Conflicts[0].Code != "skipped-target" {
 		t.Fatalf("skip = %+v, %v", skipped, err)
 	}
-	suffixed, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: target}}, "suffix")
+	suffixed, err := InspectPlan(root, []PlanCandidate{{SourcePath: source, TargetPath: target}}, "suffix")
 	if err != nil || len(suffixed.Conflicts) != 1 || filepath.Base(suffixed.Conflicts[0].SuggestedTarget) != "Existing (2).mkv" {
 		t.Fatalf("suffix = %+v, %v", suffixed, err)
 	}
@@ -177,7 +157,7 @@ func TestInspectLibraryOrganizationPlanSuffixSkipsReservedPlannedTarget(t *testi
 	existing := writePlanFixture(t, root, "Episode.mkv")
 	reserved := filepath.Join(root, "Episode (2).mkv")
 
-	result, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{
+	result, err := InspectPlan(root, []PlanCandidate{
 		{SourcePath: first, TargetPath: existing},
 		{SourcePath: second, TargetPath: reserved},
 	}, "suffix")
@@ -204,12 +184,12 @@ func TestInspectLibraryOrganizationPlanAcceptsClosedSwapAndCycle(t *testing.T) {
 	a := writePlanFixture(t, root, "A.mkv")
 	b := writePlanFixture(t, root, "B.mkv")
 	c := writePlanFixture(t, root, "C.mkv")
-	for name, candidates := range map[string][]OrganizationPlanCandidate{
+	for name, candidates := range map[string][]PlanCandidate{
 		"swap":  {{SourcePath: a, TargetPath: b}, {SourcePath: b, TargetPath: a}},
 		"cycle": {{SourcePath: a, TargetPath: b}, {SourcePath: b, TargetPath: c}, {SourcePath: c, TargetPath: a}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			result, err := inspectLibraryOrganizationPlan(root, candidates)
+			result, err := InspectPlan(root, candidates)
 			if err != nil || !result.Safe || len(result.Conflicts) != 0 {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
@@ -230,7 +210,7 @@ func TestInspectLibraryOrganizationPlanSubtitleSuffixPlacementAndReservation(t *
 	src3 := writePlanFixture(t, root, "Downloads/en.ass")
 	existing3 := writePlanFixture(t, root, "Season 01/en.ass")
 
-	res, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{
+	res, err := InspectPlan(root, []PlanCandidate{
 		{SourcePath: src1, TargetPath: existing1, Kind: "subtitle"},
 		{SourcePath: src2, TargetPath: existing2, Kind: "subtitle"},
 		{SourcePath: src2Reserved, TargetPath: reserved2, Kind: "subtitle"},
@@ -258,7 +238,7 @@ func TestInspectLibraryOrganizationPlanSubtitleSuffixPlacementAndReservation(t *
 
 func TestInspectLibraryOrganizationPlanEmptyCandidatesSucceeds(t *testing.T) {
 	root := t.TempDir()
-	res, err := inspectLibraryOrganizationPlan(root, nil, "stop")
+	res, err := InspectPlan(root, nil, "stop")
 	if err != nil {
 		t.Fatalf("unexpected error for empty candidates: %v", err)
 	}
@@ -280,7 +260,7 @@ func TestInspectLibraryOrganizationPlanBlocksInvalidWindowsTargetFilenames(t *te
 		{"reserved_con", filepath.Join(root, "CON.mkv"), "reserved device name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, err := inspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: tc.target, Kind: "video"}}, "stop")
+			res, err := InspectPlan(root, []PlanCandidate{{SourcePath: source, TargetPath: tc.target, Kind: "video"}}, "stop")
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

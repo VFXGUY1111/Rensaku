@@ -1,4 +1,4 @@
-package main
+package libraryorganization
 
 import (
 	"errors"
@@ -12,13 +12,13 @@ import (
 	"rensaku/internal/libraryscan"
 )
 
-type OrganizationPlanCandidate struct {
+type PlanCandidate struct {
 	SourcePath string `json:"sourcePath"`
 	TargetPath string `json:"targetPath"`
 	Kind       string `json:"kind,omitempty"`
 }
 
-type OrganizationPlanConflict struct {
+type PlanConflict struct {
 	Code            string `json:"code"`
 	SourcePath      string `json:"sourcePath"`
 	TargetPath      string `json:"targetPath"`
@@ -26,10 +26,19 @@ type OrganizationPlanConflict struct {
 	SuggestedTarget string `json:"suggestedTarget,omitempty"`
 }
 
-type OrganizationPlanInspection struct {
-	Root      string                     `json:"root"`
-	Conflicts []OrganizationPlanConflict `json:"conflicts"`
-	Safe      bool                       `json:"safe"`
+type PlanInspection struct {
+	Root      string         `json:"root"`
+	Conflicts []PlanConflict `json:"conflicts"`
+	Safe      bool           `json:"safe"`
+}
+
+func validConflictBehavior(value string) bool {
+	switch value {
+	case "stop", "skip", "suffix":
+		return true
+	default:
+		return false
+	}
 }
 
 func normalizedOrganizationPath(value string) string {
@@ -40,8 +49,8 @@ func normalizedOrganizationPath(value string) string {
 	return strings.ToLower(filepath.ToSlash(filepath.Clean(value)))
 }
 
-func appendOrganizationConflict(result *OrganizationPlanInspection, candidate OrganizationPlanCandidate, code, message, suggestedTarget string) {
-	result.Conflicts = append(result.Conflicts, OrganizationPlanConflict{
+func appendPlanConflict(result *PlanInspection, candidate PlanCandidate, code, message, suggestedTarget string) {
+	result.Conflicts = append(result.Conflicts, PlanConflict{
 		Code: code, SourcePath: candidate.SourcePath, TargetPath: candidate.TargetPath, Message: message, SuggestedTarget: suggestedTarget,
 	})
 }
@@ -49,7 +58,7 @@ func appendOrganizationConflict(result *OrganizationPlanInspection, candidate Or
 var subtitleFlagSuffixPattern = regexp.MustCompile(`(?i)\.(forced|default|sdh)$`)
 var subtitleLanguageSuffixPattern = regexp.MustCompile(`(?i)\.[a-z]{2,3}(?:-[a-z]{2})?$`)
 
-func splitSubtitleDestination(destination string) (string, string) {
+func SplitSubtitleDestination(destination string) (string, string) {
 	extension := filepath.Ext(destination)
 	stem := strings.TrimSuffix(destination, extension)
 	dir := filepath.Dir(destination)
@@ -73,11 +82,11 @@ func splitSubtitleDestination(destination string) (string, string) {
 	return filepath.Join(dir, remaining), tail + extension
 }
 
-func previewConflictDestination(destination string, reserved map[string]bool, kind ...string) (string, error) {
+func PreviewConflictDestination(destination string, reserved map[string]bool, kind ...string) (string, error) {
 	extension := filepath.Ext(destination)
 	base := strings.TrimSuffix(destination, extension)
 	if len(kind) > 0 && strings.EqualFold(strings.TrimSpace(kind[0]), "subtitle") {
-		base, extension = splitSubtitleDestination(destination)
+		base, extension = SplitSubtitleDestination(destination)
 	}
 	for index := 2; index < 10000; index++ {
 		candidate := fmt.Sprintf("%s (%d)%s", base, index, extension)
@@ -94,18 +103,18 @@ func previewConflictDestination(destination string, reserved map[string]bool, ki
 	return "", errors.New("could not find an available numeric filename suffix")
 }
 
-func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCandidate, behavior ...string) (OrganizationPlanInspection, error) {
+func InspectPlan(root string, candidates []PlanCandidate, behavior ...string) (PlanInspection, error) {
 	validatedRoot, err := libraryscan.ValidateRoot(root)
 	if err != nil {
-		return OrganizationPlanInspection{}, err
+		return PlanInspection{}, err
 	}
-	result := OrganizationPlanInspection{Root: validatedRoot, Conflicts: []OrganizationPlanConflict{}}
+	result := PlanInspection{Root: validatedRoot, Conflicts: []PlanConflict{}}
 	conflictBehavior := "stop"
-	if len(behavior) > 0 && validRenameConflictBehavior(behavior[0]) {
+	if len(behavior) > 0 && validConflictBehavior(behavior[0]) {
 		conflictBehavior = behavior[0]
 	}
-	sources := make(map[string]OrganizationPlanCandidate, len(candidates))
-	targets := make(map[string][]OrganizationPlanCandidate, len(candidates))
+	sources := make(map[string]PlanCandidate, len(candidates))
+	targets := make(map[string][]PlanCandidate, len(candidates))
 	reservedOrganizationTargets := make(map[string]bool, len(candidates))
 	selectedSourceKeys := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
@@ -126,49 +135,49 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 		candidate.SourcePath = filepath.Clean(strings.TrimSpace(candidate.SourcePath))
 		candidate.TargetPath = filepath.Clean(strings.TrimSpace(candidate.TargetPath))
 		if candidate.SourcePath == "." || candidate.TargetPath == "." {
-			return OrganizationPlanInspection{}, errors.New("organization plan source and target paths are required")
+			return PlanInspection{}, errors.New("organization plan source and target paths are required")
 		}
 		rawTargetCleaned := candidate.TargetPath
 		sourceAbsolute, sourceErr := filepath.Abs(candidate.SourcePath)
 		if sourceErr != nil {
-			return OrganizationPlanInspection{}, errors.New("organization plan contains an invalid path")
+			return PlanInspection{}, errors.New("organization plan contains an invalid path")
 		}
 		candidate.SourcePath = sourceAbsolute
 		if filepath.IsAbs(rawTargetCleaned) && libraryscan.PathInsideRoot(validatedRoot, rawTargetCleaned) {
 			if err := libraryscan.ValidateTargetPathName(validatedRoot, rawTargetCleaned); err != nil {
 				candidate.TargetPath = rawTargetCleaned
-				appendOrganizationConflict(&result, candidate, "unsafe-target-path", err.Error(), "")
+				appendPlanConflict(&result, candidate, "unsafe-target-path", err.Error(), "")
 				continue
 			}
 		}
 		targetAbsolute, targetErr := filepath.Abs(rawTargetCleaned)
 		if targetErr != nil {
-			return OrganizationPlanInspection{}, errors.New("organization plan contains an invalid path")
+			return PlanInspection{}, errors.New("organization plan contains an invalid path")
 		}
 		candidate.TargetPath = targetAbsolute
 		if !libraryscan.PathInsideRoot(validatedRoot, sourceAbsolute) {
-			appendOrganizationConflict(&result, candidate, "source-outside-root", "Source path is outside the selected library root.", "")
+			appendPlanConflict(&result, candidate, "source-outside-root", "Source path is outside the selected library root.", "")
 			continue
 		}
 		if !libraryscan.PathInsideRoot(validatedRoot, targetAbsolute) {
-			appendOrganizationConflict(&result, candidate, "target-outside-root", "Target path is outside the selected library root.", "")
+			appendPlanConflict(&result, candidate, "target-outside-root", "Target path is outside the selected library root.", "")
 			continue
 		}
 		if err := libraryscan.ValidateExistingPathComponents(validatedRoot, sourceAbsolute); err != nil {
-			appendOrganizationConflict(&result, candidate, "unsafe-source-path", err.Error(), "")
+			appendPlanConflict(&result, candidate, "unsafe-source-path", err.Error(), "")
 			continue
 		}
 		if err := libraryscan.ValidateTargetPathComponents(validatedRoot, targetAbsolute); err != nil {
-			appendOrganizationConflict(&result, candidate, "unsafe-target-path", err.Error(), "")
+			appendPlanConflict(&result, candidate, "unsafe-target-path", err.Error(), "")
 			continue
 		}
 		info, statErr := os.Lstat(sourceAbsolute)
 		if statErr != nil {
-			appendOrganizationConflict(&result, candidate, "source-unavailable", "Source file is unavailable.", "")
+			appendPlanConflict(&result, candidate, "source-unavailable", "Source file is unavailable.", "")
 			continue
 		}
 		if !info.Mode().IsRegular() {
-			appendOrganizationConflict(&result, candidate, "source-not-file", "Source path is not a regular file.", "")
+			appendPlanConflict(&result, candidate, "source-not-file", "Source path is not a regular file.", "")
 			continue
 		}
 		sourceKey := normalizedOrganizationPath(sourceAbsolute)
@@ -185,16 +194,16 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 				}
 				if conflictBehavior == "suffix" {
 					var suffixErr error
-					suggested, suffixErr = previewConflictDestination(targetAbsolute, reservedOrganizationTargets, candidate.Kind)
+					suggested, suffixErr = PreviewConflictDestination(targetAbsolute, reservedOrganizationTargets, candidate.Kind)
 					if suffixErr != nil {
-						return OrganizationPlanInspection{}, suffixErr
+						return PlanInspection{}, suffixErr
 					}
 					reservedOrganizationTargets[normalizedOrganizationPath(suggested)] = true
 					code, message = "suffix-target", "A numeric suffix will avoid the existing target."
 				}
-				appendOrganizationConflict(&result, candidate, code, message, suggested)
+				appendPlanConflict(&result, candidate, code, message, suggested)
 			} else if !os.IsNotExist(targetErr) {
-				appendOrganizationConflict(&result, candidate, "target-unavailable", targetErr.Error(), "")
+				appendPlanConflict(&result, candidate, "target-unavailable", targetErr.Error(), "")
 			}
 		}
 	}
@@ -208,7 +217,7 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 		entries := targets[key]
 		if len(entries) > 1 {
 			for _, candidate := range entries {
-				appendOrganizationConflict(&result, candidate, "duplicate-target", "Multiple selected files resolve to the same complete target path.", "")
+				appendPlanConflict(&result, candidate, "duplicate-target", "Multiple selected files resolve to the same complete target path.", "")
 			}
 		}
 	}
@@ -225,8 +234,4 @@ func inspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCa
 		}
 	}
 	return result, nil
-}
-
-func (a *App) InspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCandidate, behavior string) (OrganizationPlanInspection, error) {
-	return inspectLibraryOrganizationPlan(root, candidates, behavior)
 }

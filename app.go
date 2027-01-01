@@ -2813,7 +2813,7 @@ func availableConflictDestinationWithFS(destination string, reserved map[string]
 	extension := filepath.Ext(destination)
 	base := strings.TrimSuffix(destination, extension)
 	if len(kind) > 0 && strings.EqualFold(strings.TrimSpace(kind[0]), "subtitle") {
-		base, extension = splitSubtitleDestination(destination)
+		base, extension = libraryorganization.SplitSubtitleDestination(destination)
 	}
 	for index := 2; index < 10000; index++ {
 		candidate := fmt.Sprintf("%s (%d)%s", base, index, extension)
@@ -2855,7 +2855,7 @@ func propagateSubtitleName(initialVideoName, finalVideoName, sidecarName string)
 			}
 		}
 	}
-	_, tail := splitSubtitleDestination(sidecarBase)
+	_, tail := libraryorganization.SplitSubtitleDestination(sidecarBase)
 	return finalStem + tail
 }
 
