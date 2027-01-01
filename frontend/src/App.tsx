@@ -2859,6 +2859,11 @@ export default function App() {
       return;
     const session = workspaceSessionRef.current;
     const targetRoot = libraryPreviewRoot;
+    setOrganizationResultMessage("");
+    setOrganizationWatcherWarning("");
+    if (!organizationRecoveryUnresolved) {
+      setOrganizationRecoveryWarning("");
+    }
     setOrganizationPlanLoading(true);
     setStatus("Checking filenames and destination folders...");
     try {
@@ -3052,6 +3057,9 @@ export default function App() {
         .map((row) => row.proposedPath);
       librarySelectedPathsRef.current = videoTargets;
       librarySelectedFoldersRef.current = [];
+      const applyWatcherWarningSuffix = watcherWarningParts.length
+        ? ` Watcher warning: ${watcherWarningParts.join("; ")}.`
+        : "";
       try {
         const preview = (await api.previewLibraryFolder(
           String(response?.root || targetRoot),
@@ -3071,14 +3079,14 @@ export default function App() {
         setOrganizationPlanOpen(false);
         setOrganizationPlan(null);
         setStatus(
-          `Organized ${result.completed?.length || candidates.length} file${(result.completed?.length || candidates.length) === 1 ? "" : "s"} and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}. Undo is available.`,
+          `Organized ${result.completed?.length || candidates.length} file${(result.completed?.length || candidates.length) === 1 ? "" : "s"} and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}. Undo is available.${applyWatcherWarningSuffix}`,
         );
       } catch (refreshError) {
         if (session !== workspaceSessionRef.current) return;
         setOrganizationPlanOpen(false);
         setOrganizationPlan(null);
         setStatus(
-          `Organization completed, but the library could not be refreshed: ${cleanStatusError(refreshError)}. Undo is still available.`,
+          `Organization completed, but the library could not be refreshed: ${cleanStatusError(refreshError)}. Undo is still available.${applyWatcherWarningSuffix}`,
         );
       }
       playSuccessSound();
@@ -3160,9 +3168,9 @@ export default function App() {
         playErrorSound();
         return;
       }
-      setOrganizationResultMessage(
-        formatLibraryOrganizationUndoSuccessMessage(result),
-      );
+      const undoSuccessMessage =
+        formatLibraryOrganizationUndoSuccessMessage(result);
+      setOrganizationResultMessage(undoSuccessMessage);
       libraryRefreshPendingRef.current = false;
       if (
         session !== workspaceSessionRef.current ||
@@ -3207,15 +3215,41 @@ export default function App() {
         await applyLibraryPreview(selectedPreview, true, session);
         if (session !== workspaceSessionRef.current) return;
         libraryOrganizationUndoPathsRef.current = [];
+        const cleanupWarningIndex = undoSuccessMessage.indexOf(
+          "(directory cleanup warnings:",
+        );
+        const undoWarningSuffix = [
+          cleanupWarningIndex >= 0
+            ? undoSuccessMessage.slice(cleanupWarningIndex).trim()
+            : "",
+          watcherWarningParts.length
+            ? `Watcher warning: ${watcherWarningParts.join("; ")}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
         setOrganizationPlanOpen(false);
         setOrganizationPlan(null);
         setStatus(
-          `Library organization undone and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}.`,
+          `Library organization undone and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}.${undoWarningSuffix ? ` ${undoWarningSuffix}` : ""}`,
         );
       } catch (refreshError) {
         if (session !== workspaceSessionRef.current) return;
+        const cleanupWarningIndex = undoSuccessMessage.indexOf(
+          "(directory cleanup warnings:",
+        );
+        const undoWarningSuffix = [
+          cleanupWarningIndex >= 0
+            ? undoSuccessMessage.slice(cleanupWarningIndex).trim()
+            : "",
+          watcherWarningParts.length
+            ? `Watcher warning: ${watcherWarningParts.join("; ")}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
         setStatus(
-          `Library organization was undone, but the restored files could not be reloaded: ${cleanStatusError(refreshError)}. Refresh the library to try again.`,
+          `Library organization was undone, but the restored files could not be reloaded: ${cleanStatusError(refreshError)}. Refresh the library to try again.${undoWarningSuffix ? ` ${undoWarningSuffix}` : ""}`,
         );
       }
       playSuccessSound();
@@ -5661,15 +5695,23 @@ export default function App() {
 
     try {
       if (updateState === "checking") return;
+      const previousAvailableVersion =
+        updateState === "available" ? (updateInfo?.latestVersion ?? "") : "";
       setUpdateState("checking");
       setUpdateMessage("Checking for updates...");
       try {
         const result = (await api.checkForUpdates()) as UpdateInfo;
+        const redundantManualRecheck =
+          manual &&
+          Boolean(previousAvailableVersion) &&
+          result?.latestVersion === previousAvailableVersion;
         setUpdateInfo(result);
         if (result?.updateAvailable) {
           setUpdateState("available");
           setUpdateMessage(`Version ${result.latestVersion} is available`);
-          setUpdateDialogOpen(true);
+          if (!redundantManualRecheck) {
+            setUpdateDialogOpen(true);
+          }
         } else if (result?.latestVersion) {
           setUpdateState("current");
           setUpdateMessage(`Rensaku is up to date (v${result.currentVersion})`);
@@ -7516,6 +7558,7 @@ export default function App() {
               : updateMessage
           }
           onCheckUpdates={() => void checkForUpdates(true)}
+          onViewUpdate={() => setUpdateDialogOpen(true)}
           settingsDataBusy={settingsDataBusy}
           onResetDefaults={resetSettingsDraft}
           onExportSettings={() => void exportSettingsBackup()}

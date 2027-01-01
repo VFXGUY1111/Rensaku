@@ -165,11 +165,36 @@ function VideoActionIcon({ action }: { action: OrganizationPlanAction }) {
   }
 }
 
+type BannerTone = "danger" | "warning" | "success";
+
+function resultBannerTone(message: string): BannerTone {
+  const clean = String(message ?? "").trim();
+  if (/^(?:could not\b|failed\b)|\b(?:incomplete|unavailable)\b/i.test(clean)) {
+    return "danger";
+  }
+  if (/\bwarning(?:s)?\b|\bskipped\b/i.test(clean)) {
+    return "warning";
+  }
+  return "success";
+}
+
+function calloutBoxClass(tone: BannerTone) {
+  switch (tone) {
+    case "danger":
+      return "border-[color-mix(in_srgb,var(--danger)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--danger)_10%,var(--surface))]! text-[var(--danger)]!";
+    case "warning":
+      return "border-[color-mix(in_srgb,var(--warning)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))]! text-[var(--warning)]!";
+    case "success":
+      return "border-[color-mix(in_srgb,var(--success)_45%,var(--border))]! bg-[color-mix(in_srgb,var(--success)_10%,var(--surface))]! text-[var(--success)]!";
+  }
+}
+
 function formatOrganizationDestinationLabel(value: string) {
-  return String(value || ".")
+  const parts = String(value ?? "")
+    .trim()
     .split(/[\\/]+/)
-    .filter(Boolean)
-    .join(" › ");
+    .filter((part) => part && part !== ".");
+  return parts.length ? parts.join(" › ") : "Current folder";
 }
 
 export function LibraryOrganizationPlanDialog({
@@ -386,7 +411,7 @@ export function LibraryOrganizationPlanDialog({
                           <FolderTree className="h-3.5! w-3.5! shrink-0!" />
                           <code
                             className="truncate!"
-                            title={row.relativeDestination}
+                            title={row.relativeDestination || "Current folder"}
                           >
                             {formatOrganizationDestinationLabel(
                               row.relativeDestination,
@@ -483,26 +508,54 @@ export function LibraryOrganizationPlanDialog({
 
           <footer className="grid! gap-3! border-t! border-[var(--border)]! px-5! py-3.5!">
             {recoveryWarning ? (
-              <p className="m-0! text-[11.5px]! text-[var(--warning)]!">
-                {recoveryWarning}
-              </p>
+              <div
+                role="alert"
+                className={`flex! items-start! gap-2.5! rounded-lg! border! px-3! py-2! text-[11.5px]! leading-[1.45]! ${calloutBoxClass("warning")}`}
+              >
+                <AlertTriangle className="mt-0.5! h-4! w-4! shrink-0!" />
+                <span className="min-w-0! flex-1!">{recoveryWarning}</span>
+              </div>
             ) : null}
             {watcherWarning ? (
-              <p className="m-0! text-[11.5px]! text-[var(--warning)]!">
-                Watcher warning: {watcherWarning}
-              </p>
+              <div
+                role="alert"
+                className={`flex! items-start! gap-2.5! rounded-lg! border! px-3! py-2! text-[11.5px]! leading-[1.45]! ${calloutBoxClass("warning")}`}
+              >
+                <AlertTriangle className="mt-0.5! h-4! w-4! shrink-0!" />
+                <span className="min-w-0! flex-1!">
+                  Watcher warning: {watcherWarning}
+                </span>
+              </div>
             ) : null}
+            {resultMessage
+              ? (() => {
+                  const tone = resultBannerTone(resultMessage);
+                  const Icon =
+                    tone === "success" ? CheckCircle2 : AlertTriangle;
+                  return (
+                    <div
+                      role={tone === "success" ? "status" : "alert"}
+                      aria-live="polite"
+                      className={`flex! items-start! gap-2.5! rounded-lg! border! px-3! py-2! text-[11.5px]! leading-[1.45]! ${calloutBoxClass(tone)}`}
+                    >
+                      <Icon className="mt-0.5! h-4! w-4! shrink-0!" />
+                      <span className="min-w-0! flex-1! text-[var(--text)]!">
+                        {resultMessage}
+                      </span>
+                    </div>
+                  );
+                })()
+              : null}
             <div className="flex! items-center! justify-between! gap-3!">
               <span
-                className={`min-w-0! flex-1! text-[11.5px]! ${
-                  resultMessage ? "text-[var(--text)]!" : "text-[var(--muted)]!"
-                }`}
+                className="min-w-0! flex-1! text-[11.5px]! text-[var(--muted)]!"
                 aria-live="polite"
               >
-                {resultMessage ||
-                  (plan && plan.counts.actionable === 0
+                {plan && (plan.counts.blocked > 0 || plan.hasBlockingConflicts)
+                  ? "Resolve the blocked items above before applying changes."
+                  : plan && plan.counts.actionable === 0
                     ? "No video or subtitle changes are needed."
-                    : "Rensaku will use exactly the video and subtitle changes shown above.")}
+                    : "Rensaku will use exactly the video and subtitle changes shown above."}
               </span>
               <div className="flex! items-center! gap-2!">
                 {canUndo ? (

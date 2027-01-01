@@ -66,6 +66,7 @@ type Props = {
   updateState: import("../types/updates").UpdateCheckState;
   updateMessage: string;
   onCheckUpdates: () => void;
+  onViewUpdate?: () => void;
   settingsDataBusy: boolean;
   onResetDefaults: () => void;
   onExportSettings: () => void;
@@ -255,6 +256,7 @@ export function SettingsDialog(p: Props) {
                   updateState={p.updateState}
                   updateMessage={p.updateMessage}
                   onCheckUpdates={p.onCheckUpdates}
+                  onViewUpdate={p.onViewUpdate}
                   settingsDataBusy={p.settingsDataBusy}
                   onExportSettings={p.onExportSettings}
                   onRestoreSettings={p.onRestoreSettings}
