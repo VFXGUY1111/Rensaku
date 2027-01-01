@@ -17,6 +17,7 @@ export function AboutSettingsTab({
   updateState,
   updateMessage,
   onCheckUpdates,
+  onViewUpdate,
   settingsDataBusy,
   onExportSettings,
   onRestoreSettings,
@@ -31,6 +32,7 @@ export function AboutSettingsTab({
   updateState: UpdateCheckState;
   updateMessage: string;
   onCheckUpdates: () => void;
+  onViewUpdate?: () => void;
   settingsDataBusy: boolean;
   onExportSettings: () => void;
   onRestoreSettings: () => void;
@@ -112,19 +114,35 @@ export function AboutSettingsTab({
             </div>
           </div>
 
-          <button
-            type="button"
-            className="inline-flex! h-8! shrink-0! items-center! gap-2! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-3! text-xs!"
-            disabled={updateState === "checking"}
-            onClick={onCheckUpdates}
-          >
-            <RefreshCw
-              className={`h-3.5! w-3.5! ${
-                updateState === "checking" ? "animate-spin" : ""
-              }`}
-            />
-            {updateState === "checking" ? "Checking..." : "Check for updates"}
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {updateState === "available" && onViewUpdate ? (
+              <button
+                type="button"
+                className="inline-flex! h-8! shrink-0! items-center! gap-1.5! rounded-md! border! border-[var(--accent)]! bg-[var(--accent)]! px-3! text-xs! font-[600]! text-[var(--on-accent)]! hover:border-[var(--accent-hover)]! hover:bg-[var(--accent-hover)]!"
+                onClick={onViewUpdate}
+              >
+                <Download className="h-3.5! w-3.5!" />
+                View update
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="inline-flex! h-8! shrink-0! items-center! gap-2! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-3! text-xs!"
+              disabled={updateState === "checking"}
+              onClick={onCheckUpdates}
+            >
+              <RefreshCw
+                className={`h-3.5! w-3.5! ${
+                  updateState === "checking" ? "animate-spin" : ""
+                }`}
+              />
+              {updateState === "checking"
+                ? "Checking..."
+                : updateState === "available"
+                  ? "Check again"
+                  : "Check for updates"}
+            </button>
+          </div>
         </div>
       </div>
       <div className="grid gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
