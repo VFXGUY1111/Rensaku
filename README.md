@@ -132,6 +132,8 @@ Rensaku/
 │   ├── libraryorganization/
 │   ├── libraryscan/
 │   ├── metadata/
+│   ├── secrets/
+│   ├── settings/
 │   └── update/
 ├── scripts/
 │   └── build-windows-release.ps1

@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
+
+const REVIEW_LOADING_INDICATOR_DELAY_MS = 150;
 
 type SidebarActionsProps = {
   message: string;
@@ -27,6 +30,21 @@ export function SidebarActions({
   onRename,
   onUndo,
 }: SidebarActionsProps) {
+  const [showCheckingState, setShowCheckingState] = useState(false);
+
+  useEffect(() => {
+    if (!organizationPlanLoading) {
+      setShowCheckingState(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowCheckingState(true);
+    }, REVIEW_LOADING_INDICATOR_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [organizationPlanLoading]);
+
   const messageClass = hasPendingRenames
     ? "text-[var(--accent-text)]!"
     : canUndo
@@ -44,10 +62,13 @@ export function SidebarActions({
       {showOrganizationPlan ? (
         <button
           className={primaryClass}
-          disabled={organizationPlanLoading}
-          onClick={onPreviewOrganizationPlan}
+          aria-busy={organizationPlanLoading ? "true" : undefined}
+          disabled={showCheckingState}
+          onClick={() => {
+            if (!organizationPlanLoading) onPreviewOrganizationPlan();
+          }}
         >
-          {organizationPlanLoading
+          {showCheckingState
             ? "Checking file changes..."
             : "Review file changes"}
         </button>
