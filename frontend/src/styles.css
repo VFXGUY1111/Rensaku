@@ -75,11 +75,12 @@
 }
 
 .rensaku-dialog-overlay[data-state="open"] {
-  animation: rensaku-dialog-overlay-in 200ms ease-out;
+  animation: rensaku-dialog-overlay-in 180ms cubic-bezier(0.22, 1, 0.36, 1)
+    forwards;
 }
 
 .rensaku-dialog-overlay[data-state="closed"] {
-  animation: rensaku-dialog-overlay-out 200ms ease-in;
+  animation: rensaku-dialog-overlay-out 160ms ease-out forwards;
 }
 
 .rensaku-dialog-content {
@@ -88,16 +89,91 @@
 }
 
 .rensaku-dialog-content[data-state="open"] {
-  animation: rensaku-dialog-content-in 200ms ease-out;
+  animation: rensaku-dialog-content-in 180ms cubic-bezier(0.22, 1, 0.36, 1)
+    forwards;
 }
 
 .rensaku-dialog-content[data-state="closed"] {
-  animation: rensaku-dialog-content-out 200ms ease-in;
+  animation: rensaku-dialog-content-out 160ms ease-out forwards;
+}
+
+@keyframes rensaku-check-draw {
+  from {
+    stroke-dashoffset: 20;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rensaku-state-pop {
+  from {
+    opacity: 1;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes rensaku-success-settle {
+  0% {
+    transform: scale(0.98);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 26%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 0%, transparent);
+  }
+}
+
+.rensaku-stateful-btn[data-state="idle"] {
+  transition:
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 100ms ease-out;
+}
+
+.rensaku-stateful-btn[data-state="loading"] {
+  transition: transform 100ms ease-out;
+}
+
+.rensaku-stateful-btn[data-state="success"] {
+  transition: none;
+  animation: rensaku-success-settle 200ms cubic-bezier(0.22, 1, 0.36, 1)
+    forwards;
+}
+
+.rensaku-stateful-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.rensaku-state-label {
+  animation: rensaku-state-pop 120ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.rensaku-check-path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  animation: rensaku-check-draw 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .rensaku-dialog-overlay,
   .rensaku-dialog-content {
     animation-duration: 0.01ms !important;
+  }
+
+  .rensaku-stateful-btn,
+  .rensaku-stateful-btn[data-state="idle"],
+  .rensaku-stateful-btn[data-state="loading"],
+  .rensaku-stateful-btn[data-state="success"],
+  .rensaku-state-label,
+  .rensaku-check-path {
+    animation: none !important;
+    transition: none !important;
+    stroke-dashoffset: 0;
   }
 }

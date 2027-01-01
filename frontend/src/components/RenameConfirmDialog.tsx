@@ -1,7 +1,12 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { useRef } from "react";
+import { StatefulActionButton } from "./StatefulActionButton";
+import type { ActionButtonState } from "../utils/dialogActionMotion.js";
 
-const actionButton =
-  "inline-flex! h-[31px]! min-h-[31px]! min-w-28! items-center! justify-center! gap-1.5! rounded-[5px]! border! px-[9px]! py-1! text-[12.5px]! leading-[1.2]! font-[550]! transition-[background-color,border-color,color,transform]! duration-120! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]! active:scale-[0.985]!";
+const actionButtonBase =
+  "inline-flex! h-[31px]! min-h-[31px]! min-w-28! items-center! justify-center! gap-1.5! rounded-[5px]! border! px-[9px]! py-1! text-[12.5px]! leading-[1.2]! font-[550]! focus-visible:border-[var(--accent)]! focus-visible:outline-none! focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]!";
+
+const actionButton = `${actionButtonBase} transition-[background-color,border-color,color,transform]! duration-120! active:scale-[0.985]!`;
 
 type RenameConfirmDialogProps = {
   open: boolean;
@@ -22,6 +27,7 @@ type RenameConfirmDialogProps = {
   conflictBehavior: "stop" | "skip" | "suffix";
   folderOrganizationEnabled: boolean;
   folderOrganizationDestination: string;
+  confirmState?: ActionButtonState;
   onConfirm: () => void;
 };
 
@@ -40,23 +46,69 @@ export function RenameConfirmDialog({
   conflictBehavior,
   folderOrganizationEnabled,
   folderOrganizationDestination,
+  confirmState = "idle",
   onConfirm,
 }: RenameConfirmDialogProps) {
+  const frozenRef = useRef({
+    ready,
+    selectedCount,
+    actionLabel,
+    subtitleCount,
+    subtitleOnly,
+    title,
+    season,
+    seasonLabel,
+    folderOrganizationEnabled,
+    folderOrganizationDestination,
+  });
+  if (open && confirmState === "idle") {
+    frozenRef.current = {
+      ready,
+      selectedCount,
+      actionLabel,
+      subtitleCount,
+      subtitleOnly,
+      title,
+      season,
+      seasonLabel,
+      folderOrganizationEnabled,
+      folderOrganizationDestination,
+    };
+  }
+  const view =
+    confirmState === "idle"
+      ? {
+          ready,
+          selectedCount,
+          actionLabel,
+          subtitleCount,
+          subtitleOnly,
+          title,
+          season,
+          seasonLabel,
+          folderOrganizationEnabled,
+          folderOrganizationDestination,
+        }
+      : frozenRef.current;
   const moveOnly =
-    folderOrganizationEnabled && ready === 0 && subtitleCount === 0;
-  const totalRenameCount = moveOnly ? selectedCount : ready + subtitleCount;
+    view.folderOrganizationEnabled &&
+    view.ready === 0 &&
+    view.subtitleCount === 0;
+  const totalRenameCount = moveOnly
+    ? view.selectedCount
+    : view.ready + view.subtitleCount;
   const matchedSubtitleOnlyRename =
-    !subtitleOnly && ready === 0 && subtitleCount > 0;
-  const selectedSubtitleOnlyRename = subtitleOnly && ready > 0;
+    !view.subtitleOnly && view.ready === 0 && view.subtitleCount > 0;
+  const selectedSubtitleOnlyRename = view.subtitleOnly && view.ready > 0;
   const summaryCountLabel = moveOnly
-    ? `${selectedCount} file${selectedCount === 1 ? "" : "s"}`
+    ? `${view.selectedCount} file${view.selectedCount === 1 ? "" : "s"}`
     : selectedSubtitleOnlyRename
-      ? `${ready} subtitle file${ready === 1 ? "" : "s"}`
+      ? `${view.ready} subtitle file${view.ready === 1 ? "" : "s"}`
       : matchedSubtitleOnlyRename
-        ? `${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
-        : `${ready} file${ready === 1 ? "" : "s"}${
-            subtitleCount
-              ? ` + ${subtitleCount} subtitle file${subtitleCount === 1 ? "" : "s"}`
+        ? `${view.subtitleCount} subtitle file${view.subtitleCount === 1 ? "" : "s"}`
+        : `${view.ready} file${view.ready === 1 ? "" : "s"}${
+            view.subtitleCount
+              ? ` + ${view.subtitleCount} subtitle file${view.subtitleCount === 1 ? "" : "s"}`
               : ""
           }`;
   return (
@@ -76,28 +128,29 @@ export function RenameConfirmDialog({
             className="m-0! text-[var(--muted)]! leading-6!"
           >
             {moveOnly
-              ? `Rensaku will move ${selectedCount} selected file${selectedCount === 1 ? "" : "s"}.`
+              ? `Rensaku will move ${view.selectedCount} selected file${view.selectedCount === 1 ? "" : "s"}.`
               : selectedSubtitleOnlyRename
-                ? `Rensaku will rename ${ready} selected subtitle file${ready === 1 ? "" : "s"}.`
+                ? `Rensaku will rename ${view.ready} selected subtitle file${view.ready === 1 ? "" : "s"}.`
                 : matchedSubtitleOnlyRename
-                  ? `Rensaku will rename ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}.`
-                  : `Rensaku will rename ${ready} selected file${ready === 1 ? "" : "s"}${
-                      subtitleCount
-                        ? ` and ${subtitleCount} matched subtitle file${subtitleCount === 1 ? "" : "s"}`
+                  ? `Rensaku will rename ${view.subtitleCount} matched subtitle file${view.subtitleCount === 1 ? "" : "s"}.`
+                  : `Rensaku will rename ${view.ready} selected file${view.ready === 1 ? "" : "s"}${
+                      view.subtitleCount
+                        ? ` and ${view.subtitleCount} matched subtitle file${view.subtitleCount === 1 ? "" : "s"}`
                         : ""
                     }.`}{" "}
-            {folderOrganizationEnabled
-              ? `Files and matched subtitles will move into ${folderOrganizationDestination}.`
+            {view.folderOrganizationEnabled
+              ? `Files and matched subtitles will move into ${view.folderOrganizationDestination}.`
               : "Only filenames will change."}
           </Dialog.Description>
 
           <div className="my-[18px]! mb-[22px]! grid! gap-[5px]! rounded-lg! border! border-[var(--border)]! bg-[var(--surface)]! px-4! py-3.5!">
             <strong className="min-w-0! overflow-hidden! text-ellipsis! whitespace-nowrap!">
-              {title || "Selected show"}
+              {view.title || "Selected show"}
             </strong>
             <span className="text-[var(--muted)]!">
-              {seasonLabel || `Season ${String(season).padStart(2, "0")}`} ·{" "}
-              {summaryCountLabel}
+              {view.seasonLabel ||
+                `Season ${String(view.season).padStart(2, "0")}`}{" "}
+              · {summaryCountLabel}
             </span>
           </div>
 
@@ -188,31 +241,38 @@ export function RenameConfirmDialog({
               <Dialog.Close asChild>
                 <button
                   type="button"
-                  className={`${actionButton} border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]! hover:border-[var(--border-strong)]! hover:bg-[var(--surface-hover)]!`}
+                  disabled={confirmState === "loading"}
+                  className={`${actionButton} border-[var(--border)]! bg-[var(--surface)]! text-[var(--text)]! hover:border-[var(--border-strong)]! hover:bg-[var(--surface-hover)]! disabled:cursor-not-allowed! disabled:opacity-50!`}
                 >
                   Cancel
                 </button>
               </Dialog.Close>
             ) : null}
-            <button
-              type="button"
-              className={`${actionButton} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]! hover:border-[var(--accent-hover)]! hover:bg-[var(--accent-hover)]! active:border-[var(--accent-pressed)]! active:bg-[var(--accent-pressed)]!`}
-              onClick={() => {
-                if (
-                  conflictBehavior === "stop" &&
-                  duplicateTargets.length > 0
-                ) {
-                  onOpenChange(false);
-                  return;
+            {conflictBehavior === "stop" && duplicateTargets.length > 0 ? (
+              <button
+                type="button"
+                className={`${actionButton} border-[var(--accent)]! bg-[var(--accent)]! text-[var(--on-accent)]! hover:border-[var(--accent-hover)]! hover:bg-[var(--accent-hover)]! active:border-[var(--accent-pressed)]! active:bg-[var(--accent-pressed)]!`}
+                onClick={() => onOpenChange(false)}
+              >
+                Close
+              </button>
+            ) : (
+              <StatefulActionButton
+                state={confirmState}
+                variant="primary"
+                idleLabel={view.actionLabel}
+                loadingLabel={moveOnly ? "Organizing..." : "Renaming..."}
+                successLabel={
+                  moveOnly
+                    ? "Organized"
+                    : view.folderOrganizationEnabled
+                      ? "Done"
+                      : "Renamed"
                 }
-
-                onConfirm();
-              }}
-            >
-              {conflictBehavior === "stop" && duplicateTargets.length > 0
-                ? "Close"
-                : actionLabel}
-            </button>
+                className={`${actionButtonBase} min-w-[144px]!`}
+                onClick={onConfirm}
+              />
+            )}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

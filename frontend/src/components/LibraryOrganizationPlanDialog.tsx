@@ -6,11 +6,12 @@ import {
   CircleSlash2,
   FolderInput,
   FolderTree,
-  Loader2,
   PencilLine,
   RotateCcw,
   X,
 } from "lucide-react";
+import { StatefulActionButton } from "./StatefulActionButton";
+import type { ActionButtonState } from "../utils/dialogActionMotion.js";
 import type {
   LibraryOrganizationPlan,
   LibraryOrganizationPlanRow,
@@ -203,6 +204,8 @@ export function LibraryOrganizationPlanDialog({
   root,
   onClose,
   executing,
+  applyState = "idle",
+  undoState = "idle",
   canUndo,
   resultMessage,
   recoveryWarning,
@@ -215,6 +218,8 @@ export function LibraryOrganizationPlanDialog({
   root: string;
   onClose: () => void;
   executing: boolean;
+  applyState?: ActionButtonState;
+  undoState?: ActionButtonState;
   canUndo: boolean;
   resultMessage: string;
   recoveryWarning: string;
@@ -558,15 +563,18 @@ export function LibraryOrganizationPlanDialog({
                     : "Rensaku will use exactly the video and subtitle changes shown above."}
               </span>
               <div className="flex! items-center! gap-2!">
-                {canUndo ? (
-                  <button
-                    type="button"
-                    className="inline-flex! h-9! items-center! gap-2! rounded-md! border! border-[var(--border)]! bg-[var(--surface)]! px-4! text-[12.5px]!"
+                {(canUndo && applyState === "idle") || undoState !== "idle" ? (
+                  <StatefulActionButton
+                    state={undoState}
+                    variant="secondary"
+                    idleIcon={<RotateCcw className="h-4! w-4!" />}
+                    idleLabel="Undo file changes"
+                    loadingLabel="Undoing..."
+                    successLabel="Undone"
+                    className="inline-flex! h-9! min-w-[152px]! items-center! justify-center! gap-2! rounded-md! border! px-4! text-[12.5px]!"
                     onClick={onUndo}
-                    disabled={executing}
-                  >
-                    <RotateCcw className="h-4! w-4!" /> Undo file changes
-                  </button>
+                    disabled={executing || applyState !== "idle"}
+                  />
                 ) : null}
                 <button
                   type="button"
@@ -576,35 +584,49 @@ export function LibraryOrganizationPlanDialog({
                 >
                   Close
                 </button>
-                <button
-                  type="button"
-                  className="inline-flex! h-9! items-center! gap-2! rounded-md! border! border-[var(--accent)]! bg-[var(--accent)]! px-4! text-[12.5px]! font-[600]! text-[var(--on-accent)]! disabled:cursor-not-allowed! disabled:opacity-50!"
-                  onClick={onApply}
-                  disabled={
-                    executing ||
-                    canUndo ||
-                    Boolean(recoveryWarning) ||
-                    Boolean(plan?.hasBlockingConflicts) ||
-                    !plan ||
-                    plan.counts.actionable === 0
-                  }
-                >
-                  {executing ? (
-                    <Loader2 className="h-4! w-4! animate-spin!" />
-                  ) : null}
-                  {executing
-                    ? "Applying changes..."
-                    : plan &&
-                        plan.counts.move +
-                          plan.counts.renameAndMove +
-                          plan.counts.subtitleMove +
-                          plan.counts.subtitleRenameAndMove >
-                          0
-                      ? "Rename and move files"
-                      : plan && videoChanges === 0 && subtitleChanges > 0
-                        ? "Rename subtitles"
-                        : "Rename files"}
-                </button>
+                {(() => {
+                  const hasMoves = Boolean(
+                    plan &&
+                    plan.counts.move +
+                      plan.counts.renameAndMove +
+                      plan.counts.subtitleMove +
+                      plan.counts.subtitleRenameAndMove >
+                      0,
+                  );
+                  const subtitleOnlyChanges = Boolean(
+                    plan && videoChanges === 0 && subtitleChanges > 0,
+                  );
+                  const idleLabel = hasMoves
+                    ? "Rename and move files"
+                    : subtitleOnlyChanges
+                      ? "Rename subtitles"
+                      : "Rename files";
+                  const successLabel = hasMoves ? "Renamed & moved" : "Renamed";
+                  const minWidth = hasMoves
+                    ? "min-w-[186px]!"
+                    : "min-w-[142px]!";
+                  return (
+                    <StatefulActionButton
+                      state={applyState}
+                      variant="primary"
+                      idleLabel={idleLabel}
+                      loadingLabel="Applying..."
+                      successLabel={successLabel}
+                      className={`inline-flex! h-9! ${minWidth} items-center! justify-center! gap-2! rounded-md! border! px-4! text-[12.5px]!`}
+                      onClick={onApply}
+                      disabled={
+                        executing ||
+                        undoState !== "idle" ||
+                        (applyState === "idle" &&
+                          (canUndo ||
+                            Boolean(recoveryWarning) ||
+                            Boolean(plan?.hasBlockingConflicts) ||
+                            !plan ||
+                            plan.counts.actionable === 0))
+                      }
+                    />
+                  );
+                })()}
               </div>
             </div>
           </footer>

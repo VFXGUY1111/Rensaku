@@ -23,6 +23,12 @@ import { LibraryOrganizationPlanDialog } from "./components/LibraryOrganizationP
 import { MetadataSearchDialog } from "./components/MetadataSearchDialog";
 import { ProviderErrorDialog } from "./components/ProviderErrorDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
+import {
+  createActionCloseScheduler,
+  effectiveSuccessHoldMs,
+  type ActionButtonState,
+  type DialogActionKey,
+} from "./utils/dialogActionMotion.js";
 import type { UpdateCheckState, UpdateInfo } from "./types/updates";
 import {
   providerFailureFromError,
@@ -746,6 +752,46 @@ export default function App() {
   const updateCheckFeedbackTimerRef = useRef<number | null>(null);
   const [manualUpdateFeedbackActive, setManualUpdateFeedbackActive] =
     useState(false);
+  const [organizationApplyState, setOrganizationApplyState] =
+    useState<ActionButtonState>("idle");
+  const [organizationUndoState, setOrganizationUndoState] =
+    useState<ActionButtonState>("idle");
+  const [renameConfirmState, setRenameConfirmState] =
+    useState<ActionButtonState>("idle");
+  const actionCloseSchedulerRef = useRef<ReturnType<
+    typeof createActionCloseScheduler
+  > | null>(null);
+  if (!actionCloseSchedulerRef.current) {
+    actionCloseSchedulerRef.current = createActionCloseScheduler();
+  }
+  const cancelDialogActionClose = (key?: DialogActionKey) => {
+    if (key) actionCloseSchedulerRef.current?.cancel(key);
+    else actionCloseSchedulerRef.current?.cancelAll();
+  };
+  const scheduleDialogActionClose = (
+    key: DialogActionKey,
+    session: number,
+    closeFn: () => void,
+  ) => {
+    actionCloseSchedulerRef.current?.schedule(
+      key,
+      effectiveSuccessHoldMs(),
+      () => {
+        if (session !== workspaceSessionRef.current) return;
+        closeFn();
+      },
+    );
+  };
+  useEffect(() => {
+    return () => {
+      actionCloseSchedulerRef.current?.cancelAll();
+    };
+  }, []);
+  useEffect(() => {
+    if (renameConfirmOpen) {
+      setRenameConfirmState("idle");
+    }
+  }, [renameConfirmOpen]);
   const statusTimerRef = useRef<number | null>(null);
   const statusVersionRef = useRef(0);
   const [statusWarningDetails, setStatusWarningDetails] =
@@ -2859,6 +2905,10 @@ export default function App() {
       return;
     const session = workspaceSessionRef.current;
     const targetRoot = libraryPreviewRoot;
+    cancelDialogActionClose("apply");
+    cancelDialogActionClose("undo");
+    setOrganizationApplyState("idle");
+    setOrganizationUndoState("idle");
     setOrganizationResultMessage("");
     setOrganizationWatcherWarning("");
     if (!organizationRecoveryUnresolved) {
@@ -2988,6 +3038,9 @@ export default function App() {
     const undoSelectionPaths = organizationUndoSelectionPaths(appliedPlan.rows);
     const candidates = organizationCandidates(appliedPlan);
     if (!candidates.length) return;
+    cancelDialogActionClose("apply");
+    cancelDialogActionClose("undo");
+    setOrganizationApplyState("loading");
     setOrganizationExecuting(true);
     setOrganizationResultMessage("");
     if (!organizationRecoveryUnresolved) {
@@ -3037,18 +3090,20 @@ export default function App() {
             conflictBehavior: settings.renameConflictBehavior,
           }),
         );
+        setOrganizationApplyState("idle");
         playErrorSound();
         return;
       }
-      setOrganizationResultMessage(
-        "Organization completed successfully. No further video or subtitle changes are needed.",
-      );
       libraryRefreshPendingRef.current = false;
       libraryOrganizationUndoPathsRef.current = undoSelectionPaths;
       if (
         session !== workspaceSessionRef.current ||
         !sameLibraryPath(libraryPreviewRoot, response?.root || targetRoot)
       ) {
+        setOrganizationResultMessage(
+          "Organization completed successfully. No further video or subtitle changes are needed.",
+        );
+        setOrganizationApplyState("idle");
         playSuccessSound();
         return;
       }
@@ -3076,18 +3131,22 @@ export default function App() {
         );
         await applyLibraryPreview(selectedPreview, true, session);
         if (session !== workspaceSessionRef.current) return;
-        setOrganizationPlanOpen(false);
-        setOrganizationPlan(null);
         setStatus(
           `Organized ${result.completed?.length || candidates.length} file${(result.completed?.length || candidates.length) === 1 ? "" : "s"} and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}. Undo is available.${applyWatcherWarningSuffix}`,
         );
+        setOrganizationApplyState("success");
+        scheduleDialogActionClose("apply", session, () => {
+          setOrganizationPlanOpen(false);
+        });
       } catch (refreshError) {
         if (session !== workspaceSessionRef.current) return;
-        setOrganizationPlanOpen(false);
-        setOrganizationPlan(null);
         setStatus(
           `Organization completed, but the library could not be refreshed: ${cleanStatusError(refreshError)}. Undo is still available.${applyWatcherWarningSuffix}`,
         );
+        setOrganizationApplyState("success");
+        scheduleDialogActionClose("apply", session, () => {
+          setOrganizationPlanOpen(false);
+        });
       }
       playSuccessSound();
     } catch (error) {
@@ -3111,6 +3170,7 @@ export default function App() {
           conflictBehavior: settings.renameConflictBehavior,
         }),
       );
+      setOrganizationApplyState("idle");
       setOrganizationResultMessage(
         formatLibraryOrganizationFailureMessage(null, error),
       );
@@ -3124,6 +3184,9 @@ export default function App() {
     if (!effectiveCanOrganizationUndo || organizationExecuting) return;
     const session = workspaceSessionRef.current;
     const initialRoot = organizationUndoRoot || libraryPreviewRoot;
+    cancelDialogActionClose("apply");
+    cancelDialogActionClose("undo");
+    setOrganizationUndoState("loading");
     setOrganizationExecuting(true);
     try {
       const response = await api.undoLibraryOrganization();
@@ -3165,17 +3228,19 @@ export default function App() {
             result,
           }),
         );
+        setOrganizationUndoState("idle");
         playErrorSound();
         return;
       }
       const undoSuccessMessage =
         formatLibraryOrganizationUndoSuccessMessage(result);
-      setOrganizationResultMessage(undoSuccessMessage);
       libraryRefreshPendingRef.current = false;
       if (
         session !== workspaceSessionRef.current ||
         !sameLibraryPath(libraryPreviewRoot, targetRoot)
       ) {
+        setOrganizationResultMessage(undoSuccessMessage);
+        setOrganizationUndoState("idle");
         playSuccessSound();
         return;
       }
@@ -3228,11 +3293,13 @@ export default function App() {
         ]
           .filter(Boolean)
           .join(" ");
-        setOrganizationPlanOpen(false);
-        setOrganizationPlan(null);
         setStatus(
           `Library organization undone and reloaded ${selectedPreview.scanResult.rows.length} video${selectedPreview.scanResult.rows.length === 1 ? "" : "s"}.${undoWarningSuffix ? ` ${undoWarningSuffix}` : ""}`,
         );
+        setOrganizationUndoState("success");
+        scheduleDialogActionClose("undo", session, () => {
+          setOrganizationPlanOpen(false);
+        });
       } catch (refreshError) {
         if (session !== workspaceSessionRef.current) return;
         const cleanupWarningIndex = undoSuccessMessage.indexOf(
@@ -3248,6 +3315,8 @@ export default function App() {
         ]
           .filter(Boolean)
           .join(" ");
+        setOrganizationResultMessage(undoSuccessMessage);
+        setOrganizationUndoState("idle");
         setStatus(
           `Library organization was undone, but the restored files could not be reloaded: ${cleanStatusError(refreshError)}. Refresh the library to try again.${undoWarningSuffix ? ` ${undoWarningSuffix}` : ""}`,
         );
@@ -3267,6 +3336,7 @@ export default function App() {
           `Automatic folder monitoring could not be restored: ${cleanStatusError(reconcileOutcome.error)}`,
         );
       }
+      setOrganizationUndoState("idle");
       recordDiagnostic(
         buildLibraryOrganizationDiagnosticEntry({
           operation: "Undo library organization",
@@ -5397,6 +5467,8 @@ export default function App() {
       return;
     }
     const session = workspaceSessionRef.current;
+    cancelDialogActionClose("rename");
+    setRenameConfirmState("loading");
     fileOpRunningRef.current = true;
     setFileOpRunning(true);
     try {
@@ -5419,9 +5491,9 @@ export default function App() {
       const resolvedConflicts = Number(result?.resolvedConflicts ?? 0);
       const renamedCount = renamedPairs.length;
 
-      setRenameConfirmOpen(false);
-
       if (renamedCount <= 0) {
+        setRenameConfirmState("idle");
+        setRenameConfirmOpen(false);
         setStatus("No filename or folder changes were needed.");
         return;
       }
@@ -5536,7 +5608,12 @@ export default function App() {
       );
 
       playSuccessSound();
+      setRenameConfirmState("success");
+      scheduleDialogActionClose("rename", session, () => {
+        setRenameConfirmOpen(false);
+      });
     } catch (error) {
+      setRenameConfirmState("idle");
       const rollbackKind = classifyDirectRenameWatcherRollbackError(error);
       const watcherStopped =
         rollbackKind === "rolled-back-watcher-stopped" ||
@@ -7429,15 +7506,20 @@ export default function App() {
           plan={organizationPlan}
           root={libraryPreviewRoot}
           executing={organizationExecuting}
+          applyState={organizationApplyState}
+          undoState={organizationUndoState}
           canUndo={effectiveCanOrganizationUndo}
           resultMessage={organizationResultMessage}
           recoveryWarning={organizationRecoveryWarning}
           watcherWarning={organizationWatcherWarning}
           onApply={() => void applyLibraryOrganization()}
           onUndo={() => void undoLibraryOrganization()}
-          onClose={() =>
-            !organizationExecuting && setOrganizationPlanOpen(false)
-          }
+          onClose={() => {
+            if (organizationExecuting) return;
+            cancelDialogActionClose("apply");
+            cancelDialogActionClose("undo");
+            setOrganizationPlanOpen(false);
+          }}
         />
         <LibraryReviewDialog
           open={libraryReviewOpen}
@@ -7493,13 +7575,18 @@ export default function App() {
               .join(", ")})`;
           })()}
           duplicateTargets={duplicateRenameTargets}
-          onOpenChange={setRenameConfirmOpen}
+          onOpenChange={(next) => {
+            if (!next && renameConfirmState === "loading") return;
+            if (!next) cancelDialogActionClose("rename");
+            setRenameConfirmOpen(next);
+          }}
           conflictBehavior={settings.renameConflictBehavior}
           folderOrganizationEnabled={pendingFolderOrganization}
           folderOrganizationDestination={renderOrganizedDestination(
             settings.folderOrganizationTemplate,
             { title, season, provider: provider.name, rows },
           )}
+          confirmState={renameConfirmState}
           onConfirm={() => void rename()}
         />
 
