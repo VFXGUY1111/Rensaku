@@ -778,3 +778,26 @@ func TestExecuteAndUndoLibraryOrganizationErrorMessages(t *testing.T) {
 		}
 	})
 }
+
+func TestInspectLibraryOrganizationPlanDoesNotMutateAppState(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "E01.mkv")
+	if err := os.WriteFile(source, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp("test")
+	app.folder = root
+	app.undo = []RenamePair{{Old: "old", New: "new"}}
+	originalFolder := app.folder
+	originalUndo := append([]RenamePair(nil), app.undo...)
+	result, err := app.InspectLibraryOrganizationPlan(root, []OrganizationPlanCandidate{{SourcePath: source, TargetPath: filepath.Join(root, "Season 01", "E01.mkv")}}, "stop")
+	if err != nil || !result.Safe {
+		t.Fatalf("inspection = %+v, %v", result, err)
+	}
+	if app.folder != originalFolder {
+		t.Fatalf("folder changed: %q", app.folder)
+	}
+	if len(app.undo) != len(originalUndo) || app.undo[0] != originalUndo[0] {
+		t.Fatalf("undo changed: %+v", app.undo)
+	}
+}

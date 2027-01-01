@@ -12,6 +12,26 @@ import (
 	"rensaku/internal/libraryscan"
 )
 
+type OrganizationPlanCandidate struct {
+	SourcePath string `json:"sourcePath"`
+	TargetPath string `json:"targetPath"`
+	Kind       string `json:"kind,omitempty"`
+}
+
+type OrganizationPlanConflict struct {
+	Code            string `json:"code"`
+	SourcePath      string `json:"sourcePath"`
+	TargetPath      string `json:"targetPath"`
+	Message         string `json:"message"`
+	SuggestedTarget string `json:"suggestedTarget,omitempty"`
+}
+
+type OrganizationPlanInspection struct {
+	Root      string                     `json:"root"`
+	Conflicts []OrganizationPlanConflict `json:"conflicts"`
+	Safe      bool                       `json:"safe"`
+}
+
 type ExecuteLibraryOrganizationRequest struct {
 	Root       string                      `json:"root"`
 	Candidates []OrganizationPlanCandidate `json:"candidates"`
@@ -263,6 +283,36 @@ func (a *App) ClearLibraryOrganizationUndo() {
 	}
 	a.organizationTransaction = nil
 	a.organizationWatchState = organizationWatcherState{}
+}
+
+func (a *App) InspectLibraryOrganizationPlan(root string, candidates []OrganizationPlanCandidate, behavior string) (OrganizationPlanInspection, error) {
+	planCandidates := make([]libraryorganization.PlanCandidate, len(candidates))
+	for i, candidate := range candidates {
+		planCandidates[i] = libraryorganization.PlanCandidate{
+			SourcePath: candidate.SourcePath,
+			TargetPath: candidate.TargetPath,
+			Kind:       candidate.Kind,
+		}
+	}
+	inspected, err := libraryorganization.InspectPlan(root, planCandidates, behavior)
+	if err != nil {
+		return OrganizationPlanInspection{}, err
+	}
+	conflicts := make([]OrganizationPlanConflict, len(inspected.Conflicts))
+	for i, conflict := range inspected.Conflicts {
+		conflicts[i] = OrganizationPlanConflict{
+			Code:            conflict.Code,
+			SourcePath:      conflict.SourcePath,
+			TargetPath:      conflict.TargetPath,
+			Message:         conflict.Message,
+			SuggestedTarget: conflict.SuggestedTarget,
+		}
+	}
+	return OrganizationPlanInspection{
+		Root:      inspected.Root,
+		Conflicts: conflicts,
+		Safe:      inspected.Safe,
+	}, nil
 }
 
 func validateOrganizationExecutionRoot(root string) error {
