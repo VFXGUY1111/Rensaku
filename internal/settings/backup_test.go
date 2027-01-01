@@ -1,4 +1,4 @@
-package main
+package settings
 
 import (
 	"encoding/json"
@@ -10,9 +10,9 @@ import (
 )
 
 func TestSettingsBackupNamingRoundTrip(t *testing.T) {
-	original := SettingsBackup{
+	original := Backup{
 		Version:               1,
-		Settings:              defaultSettings(),
+		Settings:              Defaults(),
 		AddedFonts:            []string{"Example Font"},
 		CustomNaming:          "{series_title} S{season:02}E{episode:02}",
 		FilenameFormat:        "custom",
@@ -27,7 +27,7 @@ func TestSettingsBackupNamingRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var restored SettingsBackup
+	var restored Backup
 	if err := json.Unmarshal(data, &restored); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestSettingsBackupNamingRoundTrip(t *testing.T) {
 }
 
 func TestBackupSafeSettingsExcludesProviderSecrets(t *testing.T) {
-	safe := backupSafeSettings(Settings{
+	safe := BackupSafe(Settings{
 		TMDB: "tmdb-secret", TVDB: "tvdb-secret", OMDB: "omdb-secret",
 		MAL: "mal-secret", AniDBUsername: "anidb-user",
 		RememberAniDBPassword: true,
@@ -63,9 +63,9 @@ func TestBackupSafeSettingsExcludesProviderSecrets(t *testing.T) {
 func TestWriteSettingsBackupPlainJSONAtomicAndNoSecrets(t *testing.T) {
 	dir := t.TempDir()
 	backupPath := filepath.Join(dir, "rensaku-settings-backup.json")
-	backup := SettingsBackup{
+	backup := Backup{
 		Version: 1,
-		Settings: backupSafeSettings(normalizeSettings(Settings{
+		Settings: BackupSafe(Normalize(Settings{
 			TMDB:                  "tmdb-secret",
 			TVDB:                  "tvdb-secret",
 			OMDB:                  "omdb-secret",
@@ -77,7 +77,7 @@ func TestWriteSettingsBackupPlainJSONAtomicAndNoSecrets(t *testing.T) {
 		CustomNaming: "{series_title} S{season:02}E{episode:02}",
 	}
 
-	if err := writeSettingsBackup(backupPath, backup); err != nil {
+	if err := WriteBackup(backupPath, backup); err != nil {
 		t.Fatalf("initial writeSettingsBackup failed: %v", err)
 	}
 	raw, err := os.ReadFile(backupPath)
@@ -94,7 +94,7 @@ func TestWriteSettingsBackupPlainJSONAtomicAndNoSecrets(t *testing.T) {
 		}
 	}
 
-	var restored SettingsBackup
+	var restored Backup
 	if err := json.Unmarshal(raw, &restored); err != nil {
 		t.Fatalf("unmarshal backup: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestWriteSettingsBackupPlainJSONAtomicAndNoSecrets(t *testing.T) {
 	assertNoTempFiles(t, dir)
 
 	backup.CustomNaming = "{series_title} - {episode:02}"
-	if err := writeSettingsBackup(backupPath, backup); err != nil {
+	if err := WriteBackup(backupPath, backup); err != nil {
 		t.Fatalf("overwrite writeSettingsBackup failed: %v", err)
 	}
 	raw2, err := os.ReadFile(backupPath)
@@ -121,7 +121,7 @@ func TestWriteSettingsBackupPlainJSONAtomicAndNoSecrets(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(blockedDir, "nested"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSettingsBackup(blockedDir, backup); err == nil {
+	if err := WriteBackup(blockedDir, backup); err == nil {
 		t.Fatal("expected writeSettingsBackup failure over non-empty directory")
 	}
 	if runtime.GOOS != "windows" {
