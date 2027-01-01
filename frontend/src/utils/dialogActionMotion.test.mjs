@@ -140,3 +140,40 @@ test("PR #94 source contracts: zero-dependency keyframes, reduced-motion, no sca
     assert.doesNotMatch(match[0], /setOrganizationPlan\(null\)/);
   }
 });
+
+test("PR #98: SidebarActions delays checking indicator by 150ms while guarding clicks at 0ms, and README lists all internal packages", () => {
+  const sidebarSrc = readFileSync(
+    new URL("../components/SidebarActions.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(sidebarSrc, /REVIEW_LOADING_INDICATOR_DELAY_MS\s*=\s*150/);
+  assert.match(sidebarSrc, /setTimeout\(/);
+  assert.match(sidebarSrc, /clearTimeout\(/);
+  assert.match(sidebarSrc, /setShowCheckingState\(false\)/);
+  assert.match(
+    sidebarSrc,
+    /aria-busy=\{organizationPlanLoading \? "true" : undefined\}/,
+  );
+  assert.match(sidebarSrc, /disabled=\{showCheckingState\}/);
+  assert.doesNotMatch(sidebarSrc, /disabled=\{organizationPlanLoading\}/);
+  assert.match(
+    sidebarSrc,
+    /if \(!organizationPlanLoading\) onPreviewOrganizationPlan\(\);/,
+  );
+
+  const readmeSrc = readFileSync(
+    new URL("../../../README.md", import.meta.url),
+    "utf8",
+  );
+  for (const pkg of [
+    "folderwatch/",
+    "libraryorganization/",
+    "libraryscan/",
+    "metadata/",
+    "secrets/",
+    "settings/",
+    "update/",
+  ]) {
+    assert.ok(readmeSrc.includes(pkg), `README.md missing internal/${pkg}`);
+  }
+});
