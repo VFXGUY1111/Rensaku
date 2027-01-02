@@ -160,6 +160,67 @@
   animation: rensaku-check-draw 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.rensaku-checkbox:active:not(:disabled) {
+  transform: none;
+}
+
+.rensaku-checkbox::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  scale: 0.7;
+  pointer-events: none;
+  transition:
+    scale 300ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rensaku-checkbox[data-state="checked"]::before,
+.rensaku-checkbox[data-state="indeterminate"]::before {
+  opacity: 1;
+  scale: 1;
+}
+
+.rensaku-checkbox-tick {
+  stroke-width: 2.25;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 300ms cubic-bezier(0, 0, 0.58, 1),
+    opacity 300ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+.rensaku-checkbox[data-state="checked"] .rensaku-checkbox-tick {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 300ms cubic-bezier(0, 0, 0.58, 1) 200ms,
+    opacity 300ms cubic-bezier(0, 0, 0.58, 1) 200ms;
+}
+
+.rensaku-checkbox-dash {
+  stroke-width: 2.25;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 240ms cubic-bezier(0, 0, 0.58, 1),
+    opacity 240ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+.rensaku-checkbox[data-state="indeterminate"] .rensaku-checkbox-dash {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 240ms cubic-bezier(0, 0, 0.58, 1),
+    opacity 240ms cubic-bezier(0, 0, 0.58, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rensaku-dialog-overlay,
   .rensaku-dialog-content {
@@ -175,5 +236,19 @@
     animation: none !important;
     transition: none !important;
     stroke-dashoffset: 0;
+  }
+
+  .rensaku-checkbox,
+  .rensaku-checkbox-tick,
+  .rensaku-checkbox-dash {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .rensaku-checkbox::before,
+  .rensaku-checkbox[data-state="checked"]::before,
+  .rensaku-checkbox[data-state="indeterminate"]::before {
+    scale: 1;
+    transition: none !important;
   }
 }
