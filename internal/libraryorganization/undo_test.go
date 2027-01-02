@@ -482,7 +482,7 @@ func TestUndoIncompleteForwardRecoveryRetainsIncompleteStatus(t *testing.T) {
 	}
 }
 
-func TestPR65UndoDirectoryCleanupSafety(t *testing.T) {
+func TestUndoDirectoryCleanupSafety(t *testing.T) {
 	t.Run("failed_recreate_non_empty_parent_preserved_without_lockout", func(t *testing.T) {
 		root := t.TempDir()
 		source := fixture(t, root, "Downloads/Nested/A.mkv", "alpha")
@@ -860,7 +860,7 @@ func TestPR65UndoDirectoryCleanupSafety(t *testing.T) {
 	})
 }
 
-func TestPR66UndoOwnershipBoundaryAndRemovedDirectories(t *testing.T) {
+func TestUndoOwnershipBoundaryAndRemovedDirectories(t *testing.T) {
 	t.Run("preexisting_empty_show_survives_undo_while_created_season_removed", func(t *testing.T) {
 		root := t.TempDir()
 		preexistingShow := filepath.Join(root, "Show")

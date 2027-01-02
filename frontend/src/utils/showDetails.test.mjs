@@ -1126,7 +1126,7 @@ test("synchronous cache hit sets cachedInstant while async loads and resets pres
   assert.equal(fallbackRescued.cachedInstant, false);
   assert.equal(fallbackRescued.generation, 2);
 });
-test("Option 2 season count helpers distinguish complete, provisional, loading, error, and ongoing series totals", () => {
+test("season count helpers distinguish complete, provisional, loading, error, and ongoing series totals", () => {
   const now2026Dec = Date.UTC(2026, 11, 17);
 
   const jjk = {
@@ -3055,7 +3055,7 @@ test("AniDB Show Details eligibility, anime labels, sections, score badge, pagin
   ]);
 });
 
-test("Fix A: Show Details main-tab focus-visible and TMDB logo button styling contracts", () => {
+test("Show Details main-tab focus-visible and TMDB logo button styling contracts", () => {
   const cssSrc = readFileSync(
     new URL("../components/show-details/showDetails.css", import.meta.url),
     "utf8",

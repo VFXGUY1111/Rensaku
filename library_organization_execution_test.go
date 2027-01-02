@@ -386,7 +386,7 @@ func TestLibraryOrganizationUndoRootLifecycle(t *testing.T) {
 	}
 }
 
-func TestPR65OrganizationWatcherLifecycle(t *testing.T) {
+func TestOrganizationWatcherLifecycle(t *testing.T) {
 	watcherFolderOf := func(app *App) string {
 		app.watcherMu.Lock()
 		defer app.watcherMu.Unlock()
@@ -525,7 +525,7 @@ func TestPR65OrganizationWatcherLifecycle(t *testing.T) {
 	})
 }
 
-func TestPR66PreviewWatcherScopingAndOperationalErrors(t *testing.T) {
+func TestPreviewWatcherScopingAndOperationalErrors(t *testing.T) {
 	libraryWatcherFolderOf := func(app *App) string {
 		app.watcherMu.Lock()
 		defer app.watcherMu.Unlock()

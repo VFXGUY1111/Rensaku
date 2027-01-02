@@ -690,7 +690,7 @@ func createLibOrgTestJunction(t *testing.T, link, target string) {
 	}
 }
 
-func TestPR65TransactionDirectoryCleanupSafety(t *testing.T) {
+func TestTransactionDirectoryCleanupSafety(t *testing.T) {
 	t.Run("partial_mkdir_non_empty_parent_preserved_without_lockout", func(t *testing.T) {
 		root := t.TempDir()
 		source := fixture(t, root, "A.mkv", "alpha")
@@ -1085,7 +1085,7 @@ func TestPR65TransactionDirectoryCleanupSafety(t *testing.T) {
 	})
 }
 
-func TestPR66TransactionRecoveryAndRollbackSafety(t *testing.T) {
+func TestTransactionRecoveryAndRollbackSafety(t *testing.T) {
 	t.Run("leftover_temporary_path_lstat_error_locks_recovery", func(t *testing.T) {
 		root := t.TempDir()
 		source := fixture(t, root, "A.mkv", "alpha")
