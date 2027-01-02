@@ -177,3 +177,45 @@ test("PR #98: SidebarActions delays checking indicator by 150ms while guarding c
     assert.ok(readmeSrc.includes(pkg), `README.md missing internal/${pkg}`);
   }
 });
+
+test("PR #99: AppCheckbox matches Animate UI v2.5 static-box inner fill bloom + sleek 24x24 SVG draw with reduced-motion", () => {
+  const checkboxSrc = readFileSync(
+    new URL("../components/AppCheckbox.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(checkboxSrc, /rensaku-checkbox/);
+  assert.match(checkboxSrc, /relative!/);
+  assert.match(checkboxSrc, /isolate!/);
+  assert.match(checkboxSrc, /forceMount/);
+  assert.match(checkboxSrc, /viewBox="0 0 24 24"/);
+  assert.match(checkboxSrc, /d="M5 14L8\.5 17\.5L19 6\.5"/);
+  assert.match(checkboxSrc, /pathLength=\{1\}/);
+  assert.match(checkboxSrc, /rensaku-checkbox-tick/);
+  assert.match(checkboxSrc, /rensaku-checkbox-dash/);
+  assert.doesNotMatch(checkboxSrc, /from "lucide-react"/);
+
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(styles, /rensaku-checkbox-pop/);
+  assert.match(styles, /\.rensaku-checkbox:active:not\(:disabled\)/);
+  assert.match(
+    styles,
+    /\.rensaku-checkbox::before[\s\S]*scale:\s*0\.7[\s\S]*scale 300ms cubic-bezier\(0\.4, 0, 0\.2, 1\),[\s\S]*opacity 300ms cubic-bezier\(0\.4, 0, 0\.2, 1\)/,
+  );
+  assert.match(styles, /\.rensaku-checkbox\[data-state="checked"\]::before/);
+  assert.match(
+    styles,
+    /\.rensaku-checkbox\[data-state="checked"\] \.rensaku-checkbox-tick[\s\S]*300ms cubic-bezier\(0, 0, 0\.58, 1\) 200ms/,
+  );
+  assert.match(styles, /stroke-dasharray:\s*1;/);
+  assert.match(
+    styles,
+    /\.rensaku-checkbox\[data-state="indeterminate"\] \.rensaku-checkbox-dash/,
+  );
+  assert.match(
+    styles,
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.rensaku-checkbox::before[\s\S]*scale:\s*1/,
+  );
+});
