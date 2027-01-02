@@ -112,7 +112,7 @@ test("formatSidebarSeasonUnit, resolveDisplayedSidebarSeason, and resolveMappedI
   });
 });
 
-test("Phase 2 thresholds, season/part filtering, imported-only toggle, and selection preservation", () => {
+test("season selector thresholds, season/part filtering, imported-only toggle, and selection preservation", () => {
   assert.equal(SEASON_SEARCH_THRESHOLD, 10);
   assert.equal(SEASON_QUICK_JUMP_THRESHOLD, 10);
   assert.equal(shouldEnableSeasonSearch(9), false);
@@ -194,7 +194,7 @@ test("Phase 2 thresholds, season/part filtering, imported-only toggle, and selec
   assert.equal(resolveListboxKeyNavigation("ArrowDown", 0, 0), null);
 });
 
-test("Phase 2 horizontal scroll boundary, reveal, wheel, and quick-jump label helpers", () => {
+test("season selector horizontal scroll boundary, reveal, wheel, and quick-jump label helpers", () => {
   assert.deepEqual(
     resolveHorizontalScrollMetrics({
       scrollLeft: 0,
@@ -351,7 +351,7 @@ test("Phase 2 horizontal scroll boundary, reveal, wheel, and quick-jump label he
   );
 });
 
-test("SeasonSelect and polished-select.css Phase 1 + Phase 2 layout, ARIA combobox, preview, and dismissal contracts", () => {
+test("SeasonSelect and polished-select.css layout, ARIA combobox, preview, and dismissal contracts", () => {
   const ss = read("../components/SeasonSelect.tsx");
   assert.doesNotMatch(ss, /@radix-ui\/react-select/);
   assert.match(ss, /aria-label=\{unitLabel\}/);
@@ -417,7 +417,7 @@ test("SeasonSelect and polished-select.css Phase 1 + Phase 2 layout, ARIA combob
   );
 });
 
-test("SidebarEpisodeControls, App, useResizableSidebar, and ShowDetailsEpisodesTab Phase 1 + Phase 2 contracts", () => {
+test("SidebarEpisodeControls, App, useResizableSidebar, and ShowDetailsEpisodesTab layout and keyboard contracts", () => {
   const sc = read("../components/SidebarEpisodeControls.tsx");
   assert.match(
     sc,

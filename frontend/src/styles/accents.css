@@ -1,5 +1,5 @@
 /* =========================================================
-   SpotiFLAC accent collection
+   Accent color collection
    Dark and Pure black use the dark colors by default.
    ========================================================= */
 
@@ -145,7 +145,7 @@
   --accent-shift: white;
 }
 
-/* Option 2: SpotiFLAC-inspired checked toggle thumbs (non-text >= 3.0:1).
+/* High-contrast checked toggle thumbs (non-text >= 3.0:1).
  * Uses :is(...) so specificity is (0,2,0): beats base [data-accent] (0,1,0)
  * across Dark, Pure Black, and System-Dark, while losing cleanly to existing
  * (0,3,0) Light/System-Light white-thumb rules (keeping Light Lime #ffffff).
@@ -206,7 +206,7 @@
 }
 
 /* =========================================================
-   SpotiFLAC light-mode accent values
+   Light-mode accent values
    Note: Light rose uses #ffffff + black shift so it passes >=4.5:1
    under naive sRGB clip (4.51:1), CSS Color 4 deltaEOK<0.02 (4.70:1),
    and pure OKLCH chroma reduction (4.73:1); #000000 drops to 4.44-4.47:1

@@ -126,7 +126,7 @@ test("parseReleaseNoteInline handles bold, inline code, safe https links, and bl
   );
 });
 
-test("PR #93 UI source contracts: UpdateDialog, AboutSettingsTab, and LibraryOrganizationPlanDialog", () => {
+test("UI source contracts: UpdateDialog, AboutSettingsTab, and LibraryOrganizationPlanDialog", () => {
   const updateDialog = readFileSync(
     new URL("../components/UpdateDialog.tsx", import.meta.url),
     "utf8",

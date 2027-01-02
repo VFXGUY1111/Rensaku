@@ -936,7 +936,7 @@ func TestRenameOrganizedPhase2TargetRevalidationAndRecovery(t *testing.T) {
 	})
 }
 
-func TestPR64DirectoryCleanupOwnershipAndWatcherReliability(t *testing.T) {
+func TestDirectoryCleanupOwnershipAndWatcherReliability(t *testing.T) {
 	watcherFolderOf := func(app *App) string {
 		app.watcherMu.Lock()
 		defer app.watcherMu.Unlock()
@@ -1171,7 +1171,7 @@ func TestPR64DirectoryCleanupOwnershipAndWatcherReliability(t *testing.T) {
 				restoreIdx < 0 ||
 				warnIdx >= restoreIdx ||
 				!strings.HasSuffix(msg, ")") {
-				t.Fatalf("PR #62 trailing clause broken by cleanup warning: %q", msg)
+				t.Fatalf("undo trailing clause broken by cleanup warning: %q", msg)
 			}
 			if watcherFolderOf(app) != "" {
 				t.Fatalf("expected stale watcher stopped, got %q", watcherFolderOf(app))
@@ -1241,7 +1241,7 @@ func TestPR64DirectoryCleanupOwnershipAndWatcherReliability(t *testing.T) {
 		}
 		err := app.undoWithFS(fs)
 		if err == nil || !strings.HasPrefix(err.Error(), "all files were restored, but failed to restore original folder watcher: unavailable") {
-			t.Fatalf("expected PR #61 watcher restart error, got %v", err)
+			t.Fatalf("expected watcher restart error, got %v", err)
 		}
 		if len(watcherDuringRemove) != 2 {
 			t.Fatalf("expected 2 directory removals, got %d", len(watcherDuringRemove))
@@ -1277,7 +1277,7 @@ func TestPR64DirectoryCleanupOwnershipAndWatcherReliability(t *testing.T) {
 		}
 		err := app.undoWithFS(fs)
 		if err == nil || !strings.HasPrefix(err.Error(), "all files were restored, but failed to restore original folder watcher: unavailable") {
-			t.Fatalf("expected PR #61 watcher restart error, got %v", err)
+			t.Fatalf("expected watcher restart error, got %v", err)
 		}
 		if !sameCleanPath(watcherFolderOf(app), otherRoot) {
 			t.Fatalf("unrelated watcher must remain active on %q, got %q", otherRoot, watcherFolderOf(app))

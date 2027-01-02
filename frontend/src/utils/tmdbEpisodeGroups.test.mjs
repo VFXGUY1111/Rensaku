@@ -2660,7 +2660,7 @@ test("Season dropdown label polish removes duplicated Season 1 prefix, displays 
   assert.match(scSrc, /partLabelMode=\{seasonPartLabelMode\}/);
 });
 
-test("Priority 1: unchecked files calculate canonical identity across complete inventory while updating only included rows across Original Seasons, Story Arcs, Production, Digital, Saga Española, and AOT", async () => {
+test("unchecked files calculate canonical identity across complete inventory while updating only included rows across Original Seasons, Story Arcs, Production, Digital, Saga Española, and AOT", async () => {
   const mkEp = (id, partSeason, num, origS, origE, title) => ({
     id: String(id),
     season: partSeason,
@@ -3118,7 +3118,7 @@ test("Priority 1: unchecked files calculate canonical identity across complete i
   );
 });
 
-test("Priority 2 & Priority 3: activeGroupDetails coordinator deduplicates in-flight fetches, prevents retries on empty/401/429/network failures across edits, handles rapid group switches, supports credential recovery & explicit refresh, and resolves focusedHasImportedFiles", async () => {
+test("activeGroupDetails coordinator deduplicates in-flight fetches, prevents retries on empty/401/429/network failures across edits, handles rapid group switches, supports credential recovery & explicit refresh, and resolves focusedHasImportedFiles", async () => {
   const states = [];
   const coord = createActiveGroupDetailsCoordinator((s) => states.push(s));
 
@@ -3290,7 +3290,7 @@ test("Priority 2 & Priority 3: activeGroupDetails coordinator deduplicates in-fl
     }),
   );
 
-  // 7. Priority 3: focusedHasImportedFiles uses verified hasFiles[season] when available, falls back otherwise.
+  // 7. focusedHasImportedFiles uses verified hasFiles[season] when available, falls back otherwise.
   const verifiedSummary = {
     verified: true,
     hidePhantomSeasons: true,
@@ -3933,7 +3933,7 @@ test("mismatch deferral allows exploring TMDB Episode Groups for S02-only and S0
   assert.match(appSrc, /hasCanonicalSequenceImport/);
 });
 
-test("Fix A-D: real JJK 15/23 S02-only and S02+S03 subsets succeed across Original Seasons, Saga Española, and Story Arcs while blocking competing, small, untitled, wrong-show, and corrupt mappings with truthful diagnostics and independent Part 1..7 labels", async () => {
+test("real JJK 15/23 S02-only and S02+S03 subsets succeed across Original Seasons, Saga Española, and Story Arcs while blocking competing, small, untitled, wrong-show, and corrupt mappings with truthful diagnostics and independent Part 1..7 labels", async () => {
   const mkEp = (id, partSeason, num, origS, origE, title) => ({
     id: String(id),
     season: partSeason,
@@ -4184,7 +4184,7 @@ test("Fix A-D: real JJK 15/23 S02-only and S02+S03 subsets succeed across Origin
         : "35 files mapped (S02–S03)",
     );
 
-    // Saga Española (Fix A)
+    // Saga Española
     const sagaRes = evaluateEpisodeGroupTitleLoadSafety({
       rows: subsetRows,
       selectedGroup: sagaSumMeta,
@@ -4209,7 +4209,7 @@ test("Fix A-D: real JJK 15/23 S02-only and S02+S03 subsets succeed across Origin
     assert.equal(sagaUi.partLabelMode, "season");
     assert.equal(sagaUi.labels[2], "23 files selected");
 
-    // Story Arcs (Fix B — dominant offset 24 passes BOTH stages consistently!)
+    // Story Arcs — dominant offset 24 passes BOTH stages consistently
     const arcRes = evaluateEpisodeGroupTitleLoadSafety({
       rows: subsetRows,
       selectedGroup: arcSumMeta,
@@ -4262,7 +4262,7 @@ test("Fix A-D: real JJK 15/23 S02-only and S02+S03 subsets succeed across Origin
     false,
   );
 
-  // 4. Fix C truthful diagnostics when low-confidence (12/23 < 13) -> reports 12 of 23, NOT "0 of 5" vs Vs. Mahito!
+  // 4. truthful diagnostics when low-confidence (12/23 < 13) -> reports 12 of 23, NOT "0 of 5" vs Vs. Mahito!
   const weakS2 = s2Rows.map((r, i) => {
     if (i === 5 || i === 6 || i === 7) {
       return {
@@ -4363,7 +4363,7 @@ test("Fix A-D: real JJK 15/23 S02-only and S02+S03 subsets succeed across Origin
     false,
   );
 
-  // 8. Untitled subset on Story Arcs blocks AND retains structural Part 1..7 labels with NO fabricated counts (Fix D)!
+  // 8. Untitled subset on Story Arcs blocks AND retains structural Part 1..7 labels with NO fabricated counts!
   const untitledS2 = s2Rows.map((r) => ({
     ...r,
     original: `S02E${String(r.episode).padStart(2, "0")}.mkv`,
@@ -5325,7 +5325,7 @@ test("resolveEpisodeGroupCardBadges preserves season 0 for Specials with nullish
   );
 });
 
-test("Batch 4 (B5 + defaults parity): clamps invalid season when returning to Original Seasons and aligns system/sky fallbacks", () => {
+test("clamps invalid season when returning to Original Seasons and aligns system/sky fallbacks", () => {
   // JJK S02-only returning to Original Seasons ([S1: 59]) clamps 2 -> 1 immediately.
   assert.equal(
     clampSeasonToProviderDetails(2, [{ season: 1, episodes: 59 }]),

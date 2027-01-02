@@ -196,7 +196,7 @@ function parseAccentSections(css) {
     "shared [data-accent] block must appear BEFORE individual accent rules to avoid source-order trap",
   );
 
-  const [darkPart, afterDark] = css.split("SpotiFLAC light-mode accent values");
+  const [darkPart, afterDark] = css.split("Light-mode accent values");
   assert.ok(afterDark, "missing light-mode section marker in accents.css");
   const [lightPart, sysPart] = afterDark.split("System mode:");
   assert.ok(sysPart, "missing system-mode section marker in accents.css");
@@ -480,7 +480,7 @@ test("--accent-text (>=4.5:1) and --accent-icon (>=3.0:1) pass across all 18 acc
   }
 });
 
-test("PR A source contracts: LibraryHeader, migrated accent text/icon sites, and untouched Fix A rules", () => {
+test("LibraryHeader, migrated accent text/icon sites, and Show Details focus-ring contracts", () => {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
   const libHeader = read("../components/LibraryHeader.tsx");
   assert.equal(
@@ -695,7 +695,7 @@ test("themes.css semantic status tokens (--success, --warning, --danger, --move)
   }
 });
 
-test("PR B source contracts: hardcoded status colors removed, dark-only surfaces themed, and PR #69 contracts preserved", () => {
+test("semantic status colors, themed dark surfaces, and accent contrast contracts", () => {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
   const banned = [
     "#21ce9f",
@@ -756,15 +756,13 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
   const { sharedDecls, dark, light, sysLight } =
     parseAccentSections(accentsCss);
   assert.equal(sharedDecls["--switch-thumb-on"], "var(--on-accent)");
-  // 1 shared + 3 Option 2 + 7 tinted dark (:is) rules + 1 Light + 1 System-Light = 13
+  // 1 shared + 3 dark thumb groups + 7 tinted dark (:is) rules + 1 Light + 1 System-Light = 13
   assert.equal((accentsCss.match(/--switch-thumb-on:/g) || []).length, 13);
   assert.equal(Object.keys(dark).length, 18);
   assert.equal(Object.keys(light).length, 18);
   assert.equal(Object.keys(sysLight).length, 18);
 
-  const [darkPart, afterDark] = accentsCss.split(
-    "SpotiFLAC light-mode accent values",
-  );
+  const [darkPart, afterDark] = accentsCss.split("Light-mode accent values");
   assert.ok(afterDark);
   const [lightPart, sysPart] = afterDark.split("System mode:");
   assert.ok(sysPart);
@@ -780,7 +778,7 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
   const darkWhiteMatch = darkPart.match(
     /\[data-accent\]:is\(([\s\S]*?)\)\s*\{([^}]*)\}/,
   );
-  assert.ok(darkWhiteMatch, "missing Option 2 Dark white-thumb :is(...) rule");
+  assert.ok(darkWhiteMatch, "missing Dark white-thumb :is(...) rule");
   assert.ok(darkWhiteMatch.index > darkYellowIdx);
   const darkWhiteAccents = [
     ...darkWhiteMatch[1].matchAll(/\[data-accent="([a-z]+)"\]/g),
@@ -804,7 +802,7 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
   const darkLimeMatch = darkPart.match(
     /\[data-accent\]:is\(\s*\[data-accent="lime"\]\s*\)\s*\{([^}]*)\}/,
   );
-  assert.ok(darkLimeMatch, "missing Option 2 Dark lime-thumb :is(...) rule");
+  assert.ok(darkLimeMatch, "missing Dark lime-thumb :is(...) rule");
   assert.ok(darkLimeMatch.index > darkYellowIdx);
   assert.equal(
     parseDecls(darkLimeMatch[1])["--switch-thumb-on"],
@@ -814,10 +812,7 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
   const yellowThumbMatch = darkPart.match(
     /\[data-accent\]:is\(\s*\[data-accent="yellow"\]\s*\)\s*\{([^}]*)\}/,
   );
-  assert.ok(
-    yellowThumbMatch,
-    "missing Option 2 warm yellow-thumb :is(...) rule",
-  );
+  assert.ok(yellowThumbMatch, "missing warm yellow-thumb :is(...) rule");
   assert.ok(yellowThumbMatch.index > darkYellowIdx);
   assert.equal(
     parseDecls(yellowThumbMatch[1])["--switch-thumb-on"],
@@ -842,7 +837,7 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
         `\\[data-accent\\]:is\\(\\s*\\[data-accent="${accent}"\\]\\s*\\)\\s*\\{([^}]*)\\}`,
       ),
     );
-    assert.ok(m, `missing Option 2 tinted :is(...) rule for ${accent}`);
+    assert.ok(m, `missing tinted :is(...) rule for ${accent}`);
     assert.ok(
       m.index > darkYellowIdx,
       `${accent} rule must follow dark yellow`,
@@ -851,7 +846,7 @@ test("toggle switch thumb (--switch-thumb-on) meets >=3.0:1 across all 18 accent
     tintedMatches[accent] = expectedVal;
   }
 
-  // Confirm existing Light & System-Light PR #71 rules stay intact (specificity 0,3,0)
+  // Confirm existing Light & System-Light thumb rules stay intact (specificity 0,3,0)
   const lightThumbMatch = lightPart.match(
     /\[data-theme="light"\]\[data-accent\]:not\(\s*\[data-accent=""\]\s*\):not\(\s*\[data-accent="yellow"\]\s*\)\s*\{([^}]*)\}/,
   );
@@ -1248,7 +1243,7 @@ test("GeneralSettingsTab Switch.Thumb source contracts preserve tracks, dimensio
   );
 });
 
-test("Batch 4: non-neutral System-Dark block matches Dark block tokens including disabled and scrollbar vars", () => {
+test("non-neutral System-Dark block matches Dark block tokens including disabled and scrollbar vars", () => {
   const parseDecls = (body) =>
     Object.fromEntries(
       body

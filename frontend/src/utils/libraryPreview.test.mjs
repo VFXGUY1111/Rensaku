@@ -1278,7 +1278,7 @@ test("sanitizes Windows, UNC, POSIX, and temp paths while preserving OS error re
   );
 });
 
-test("formats Fix B execution failures without duplicate restoration text or bad punctuation", () => {
+test("formats execution failures without duplicate restoration text or bad punctuation", () => {
   assert.equal(
     formatLibraryOrganizationFailureMessage({
       rollbackComplete: true,
@@ -1386,7 +1386,7 @@ test("formats Undo failures and builds sanitized diagnostic entries", () => {
     },
   );
 });
-test("Finding 1: handles parenthesized paths, prose after filenames, arbitrary extensions, spaces, and URLs", () => {
+test("handles parenthesized paths, prose after filenames, arbitrary extensions, spaces, and URLs", () => {
   assert.equal(
     sanitizeLibraryOrganizationError(
       "Could not apply file changes (C:\\Users\\Alice\\Show\\Ep 01.mkv). Read/write error.",
@@ -1467,7 +1467,7 @@ test("Finding 1: handles parenthesized paths, prose after filenames, arbitrary e
   );
 });
 
-test("Finding 2 & wording: sanitizes Undo success cleanup warnings and avoids false restoration/prefix matches", () => {
+test("sanitizes Undo success cleanup warnings and avoids false restoration/prefix matches", () => {
   assert.equal(
     formatLibraryOrganizationUndoSuccessMessage({
       message:

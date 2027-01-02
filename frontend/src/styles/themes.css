@@ -210,7 +210,7 @@
   }
 }
 
-/* Base color families adapted from SpotiFLAC's neutral OKLCH palettes. */
+/* Base color families using neutral OKLCH palettes. */
 [data-base-color="stone"] {
   --base-hue: 56.043;
   --base-chroma: 0.007;
@@ -255,7 +255,7 @@
   --disabled-border: oklch(0.31 var(--base-chroma) var(--base-hue));
 }
 
-/* Exact SpotiFLAC dark tokens mapped directly to Rensaku Pure Black. */
+/* Dark tokens mapped directly to Rensaku Pure Black. */
 
 [data-theme="black"][data-base-color="stone"] {
   --bg: oklch(0.147 0.004 49.25);
@@ -409,7 +409,7 @@ textarea {
     var(--app-font), "Inter", "Segoe UI Variable", "Segoe UI", sans-serif !important;
 }
 
-/* Match SpotiFLAC's dark Settings canvas in Pure Black Base Colors. */
+/* Dark Settings canvas tokens for Pure Black base colors. */
 [data-theme="black"][data-base-color]:not([data-base-color="neutral"])
   .settings-dialog-content,
 [data-theme="black"][data-base-color]:not([data-base-color="neutral"])

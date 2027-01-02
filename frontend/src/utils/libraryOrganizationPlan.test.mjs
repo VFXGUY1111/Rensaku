@@ -986,7 +986,7 @@ test("sanitizes folder-template series titles, quotes with part suffixes, and do
   );
 });
 
-test("PR #90: blocks empty title when filename or folder template uses title, while allowing title-less templates", () => {
+test("blocks empty title when filename or folder template uses title, while allowing title-less templates", () => {
   for (const blankTitle of ["", "   "]) {
     const blocked = buildLibraryOrganizationPlan({
       ...defaults,
@@ -1041,7 +1041,7 @@ test("PR #90: blocks empty title when filename or folder template uses title, wh
   assert.equal(titlelessAllowed.rows[0].relativeDestination, "Season 01");
 });
 
-test("PR #90: App.tsx passes trimmed title to Review plan and updates status on Library auto-refresh", () => {
+test("App.tsx passes trimmed title to Review plan and updates status on Library auto-refresh", () => {
   const appSrc = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(appSrc, /\btitle:\s*title\s*\|\|\s*"Series Title"/);
   assert.match(appSrc, /title:\s*title\.trim\(\)/);

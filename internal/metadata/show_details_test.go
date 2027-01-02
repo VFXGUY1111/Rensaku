@@ -521,7 +521,7 @@ func TestTVmazeEndedShowBackfillsAndBestEffortSkipsRunningShows(t *testing.T) {
 		}
 	})
 }
-func TestTVmazeOption2TargetedBackfillSidebarReuseAndProvisionalCounts(t *testing.T) {
+func TestTVmazeTargetedBackfillSidebarReuseAndProvisionalCounts(t *testing.T) {
 	t.Run("Jujutsu Kaisen S3 ended season backfills targeted 12 regular episodes without claiming final series total", func(t *testing.T) {
 		var s3EpCalls, allEpCalls int
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

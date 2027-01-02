@@ -67,7 +67,7 @@ test("createActionCloseScheduler supports immediate, delayed, replace, cancel, a
   assert.equal(ranUndo, 0);
 });
 
-test("PR #94 source contracts: zero-dependency keyframes, reduced-motion, no scale(0), and safe exit", () => {
+test("dialog action motion contracts: zero-dependency keyframes, reduced-motion, no scale(0), and safe exit", () => {
   const styles = readFileSync(
     new URL("../styles.css", import.meta.url),
     "utf8",
@@ -141,7 +141,7 @@ test("PR #94 source contracts: zero-dependency keyframes, reduced-motion, no sca
   }
 });
 
-test("PR #98: SidebarActions delays checking indicator by 150ms while guarding clicks at 0ms, and README lists all internal packages", () => {
+test("SidebarActions delays checking indicator by 150ms while guarding clicks at 0ms, and README lists all internal packages", () => {
   const sidebarSrc = readFileSync(
     new URL("../components/SidebarActions.tsx", import.meta.url),
     "utf8",
@@ -178,7 +178,7 @@ test("PR #98: SidebarActions delays checking indicator by 150ms while guarding c
   }
 });
 
-test("PR #99: AppCheckbox matches Animate UI v2.5 static-box inner fill bloom + sleek 24x24 SVG draw with reduced-motion", () => {
+test("AppCheckbox uses static-box inner fill bloom + sleek 24x24 SVG draw with reduced-motion", () => {
   const checkboxSrc = readFileSync(
     new URL("../components/AppCheckbox.tsx", import.meta.url),
     "utf8",
